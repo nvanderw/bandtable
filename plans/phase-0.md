@@ -67,7 +67,7 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
   - `[workspace]` with `members = ["crates/*", "xtask"]` and `exclude = ["fuzz"]`;
   - `[workspace.package]` with `edition = "2024"` and the license;
   - `[workspace.dependencies]`, empty: there are no third-party crates unless the project owner approves one (AGENTS.md §12).
-- `rust-toolchain.toml`: `channel = "stable"`, components `rustfmt` and `clippy`, target `wasm32-unknown-unknown`.
+- `rust-toolchain.toml`: an exact release (`channel = "1.100.0"`), components `rustfmt` and `clippy`, target `wasm32-unknown-unknown`. `rust-version` in `Cargo.toml` names the same release.
 - `.cargo/config.toml` sets `[alias] xtask = "run --package xtask --"`.
 - Crates created now: `mt-core`, `mt-io`, `mt-synth`, `mt-cli` (bin, hand-written argument parsing), `mt-server` (lib + bin) and `xtask`.
   - Each starts with a module doc comment stating its responsibility and the crates it may depend on (AGENTS.md §1).
@@ -108,13 +108,15 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - **`clippy::redundant_pub_crate` is allowed workspace-wide.** It demands `pub` in private modules, which contradicts both `unreachable_pub` (denied) and the `pub(crate)`-by-default rule. The reason is recorded in `Cargo.toml`.
 - **`clippy::multiple_crate_versions` is allowed workspace-wide**, because `cargo deny` bans duplicates and records exceptions in `deny.toml`.
 - **The `no_std` lints are denied in `mt-synth/src/lib.rs`, not in the workspace table**, because they would flag every `std` crate.
-- **`unsafe_code = "forbid"` cannot be overridden locally.** Step 0.10's `mt-synth-wasm` will therefore have to opt out of `[lints] workspace = true` and carry its own lint table.
+- **`unsafe_code` is `deny`, not `forbid`.** `forbid` cannot be overridden locally, so step 0.10's `mt-synth-wasm` would have had to opt out of every workspace lint. The one crate with `unsafe` would then have been the least checked. Instead it keeps `[lints] workspace = true` and states `#![expect(unsafe_code, reason = "…")]` at its root. `#[allow]` is denied, so no other crate can opt out quietly.
+- **The toolchain is pinned to an exact release** (`1.100.0`), and `rust-version` matches it. The first version of 0.1 used `stable` with MSRV 1.85. But the workspace denies whole clippy groups, so each new release could turn old commits red, and 1.85 was never tested. Upgrades are their own commit (AGENTS.md §3, "Development environments").
+- **`deny.toml` sets `allow-wildcard-paths = true`.** A path dependency between our crates has no version, and `wildcards = "deny"` rejected it. This was verified with cargo-deny 0.22.1 by adding `mt-core` as a path dependency of `mt-io` in a throwaway copy. Without the setting, step 0.4 or 0.6 would have failed `cargo deny check`.
 - **No license is set.** None has been chosen, so `[workspace.package]` has `publish = false` and `deny.toml` ignores private crates. Revisit when a license is chosen.
 - **`mt-io` has no dependency on `mt-core` yet.** The new `unused_dependencies` cargo lint warns on an unused dependency. Add it with the first use.
 - **`mt-cli`, `mt-server` and `xtask` parse their arguments by hand, and `xtask` has no error crate.** The project owner made "minimal external libraries, invent it ourselves" a hard rule after 0.1 was first committed (AGENTS.md §12), so `clap` and `anyhow` were removed. Only `--help` and `--version` exist; `--scores` and `--port` arrive with 0.11.
 - **`deny.toml` is the dependency ledger.** `[bans] allow` lists our own crates, so any other crate fails `cargo deny check`. Tested with a throwaway dependency. A new workspace crate must be added to that list when it is created.
 - `clippy.toml` also sets `doc-valid-idents` for proper names such as MusicXML.
-- `rust-toolchain.toml` makes rustup update `stable` and install the wasm target on first use.
+- `rust-toolchain.toml` makes rustup install the pinned release and the wasm target on first use.
 - On Windows, building needs the Windows SDK, and Smart App Control blocks freshly built executables. Verification here ran under WSL2 (Ubuntu), with `CARGO_TARGET_DIR` on the Linux filesystem.
 
 ## 0.2 Pitch and interval
@@ -135,17 +137,23 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 - `Interval` is the group ℤ²: `Add`, `Sub`, `Neg` and `ZERO`. Arithmetic is checked, per AGENTS.md §3.
 - Pitches form an affine space over it: `SpelledPitch − SpelledPitch → Interval`, and `SpelledPitch + Interval → Option<SpelledPitch>`. Internally a pitch maps to ℤ² coordinates measured from C0.
 - `Interval::fifths() = 7·semitones − 12·steps` is the homomorphism onto the line of fifths (P5 ↦ 1, M2 ↦ 2, A1 ↦ 7, P8 ↦ 0).
-- `Interval` also has `quality()` (P/M/m/A^n/d^n), `simple()` (compound reduction, using `rem_euclid`) and `inverted()`.
+- `Interval` also has `quality()` (P/M/m/A^n/d^n), `simple()` (compound reduction) and `inverted()`.
+- **Direction is kept.** An interval with negative steps is descending. `simple()` reduces the *magnitude* and keeps the sign: `simple(i) = sign(i) · simple(|i|)`, where |i| negates both coordinates when steps < 0. For steps of 0 (unisons), the sign comes from the semitones.
+  - Applying `rem_euclid` to a descending interval directly is wrong: it turns a descending M3 (−2, −4) into an ascending m6 (5, 8).
+  - The `rem_euclid` reduction applies to |i|: steps mod 7, and the semitones lowered by 12 for each octave removed.
+  - P8 reduces to P1. A d8 (7, 11) reduces to (0, −1), a "diminished unison" of magnitude zero steps. That is mathematically consistent, and `quality()` reports it as d1.
+- **Checked arithmetic makes this a partial group.** ℤ² is a group, but checked `i32` arithmetic is not. The laws hold wherever every operation is defined, and the test generators draw from a range where nothing overflows (|steps| ≤ 10⁶).
 - `Display` uses ♯/♭/𝄪/𝄫. `FromStr` accepts ASCII (`C#4`, `Bb3`, `Fx5`, `M3`, `d7`).
 - `SpelledPitch::to_midi() → Result<MidiNote, _>` is the lossy projection. **There is no inverse.**
 
 **Acceptance**
 
-- [ ] The `proptest` strategies for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `proptest` feature.
-- [ ] Proptest: associativity, identity, inverses and commutativity of `Interval`.
-- [ ] Proptest: `tpc(p + i) = tpc(p) + i.fifths()`; `midi(p + i) = midi(p) + i.semitones` when in range; `(p + i) − p = i`.
-- [ ] Proptest: `simple()` is idempotent; `i.simple() + i.inverted() = P8` for simple, non-unison intervals; `FromStr ∘ Display` is the identity.
-- [ ] Known values: F♯4 − C4 = A4; G♭4 − C4 = d5; C5 − B♯4 = d2; C♯4 ≠ D♭4 although their MIDI numbers are equal.
+- [ ] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (see "Dependency policy" below). The generator matches published test vectors. The crate is in AGENTS.md §1 and in the `deny.toml` ledger.
+- [ ] Generators for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `testing` feature.
+- [ ] Property: associativity, identity, inverses and commutativity of `Interval`.
+- [ ] Property: `tpc(p + i) = tpc(p) + i.fifths()`; `midi(p + i) = midi(p) + i.semitones` when in range; `(p + i) − p = i`.
+- [ ] Property: `simple()` is idempotent and odd (`simple(−i) = −simple(i)`); `i.simple() + i.inverted() = P8` for ascending simple intervals that are not unisons; `FromStr ∘ Display` is the identity.
+- [ ] Known values: F♯4 − C4 = A4; G♭4 − C4 = d5; C5 − B♯4 = d2; C♯4 ≠ D♭4 although their MIDI numbers are equal; the simple form of a descending M10 is a descending M3, not an ascending m6.
 
 ## 0.3 Time and meter
 
@@ -153,10 +161,11 @@ Modules: `mt-core/src/time/` and `mt-core/src/meter/` (`time_signature`, `hierar
 
 **Time types**
 
-- `Time(Ratio<i64>)` is a position in whole notes, where 0 is the start of the first notated event (the start of the pickup, if there is one).
-- `Duration(Ratio<i64>)` is ≥ 0, enforced by its constructor.
-- `Time + Duration → Time`, and `Time::duration_since(Time) → Option<Duration>`.
-- `num-rational` panics on overflow, so the public operations are checked. Importers also bound denominators (reject anything over 2²⁰).
+- `Rational` is our own exact fraction over `i64`, always in lowest terms with a positive denominator. Every operation is checked and returns `None` on overflow; nothing panics. This replaces the `num-rational` crate (AGENTS.md §12).
+- `Time(Rational)` is a position in whole notes, where 0 is the start of the first notated event (the start of the pickup, if there is one).
+- `Duration(Rational)` is ≥ 0, enforced by its constructor.
+- `Time + Duration → Option<Time>`, and `Time::duration_since(Time) → Option<Duration>`.
+- Importers also bound denominators, rejecting anything over 2²⁰.
 
 **Meter**
 
@@ -168,20 +177,29 @@ Modules: `mt-core/src/time/` and `mt-core/src/meter/` (`time_signature`, `hierar
 
 **Measures**
 
-- `Measure` has:
-  - `index: MeasureIndex`, a 0-based count of every measure.
-  - `number: Option<MeasureNumber>`, the notated number. This follows DCML's `mc` vs `mn` distinction.
+- `Measure` is one **measure unit**, the stretch between two barlines. It has:
+  - `index: MeasureIndex`, a 0-based count of every unit.
+  - `number: MeasureNumber`, the notated bar number. Several units can share one number.
   - `start: Time`, `nominal: Duration`, `actual: Duration`.
   - `barline: Barline` (regular, double, final, repeat-start, repeat-end, repeat-both).
-- A pickup has no notated number and gets number 0, as MusicXML's `implicit="yes"` and music21 do.
-- **Incomplete measures are not only first and last.** In `chor001.krn`, bar 7 (2 beats in 3/4) ends at a repeat sign and complements the 1-beat pickup. Validation therefore accepts `actual < nominal` at the start, at the end, and next to repeat or section barlines. Anywhere else it's a violation. `actual > nominal` is always a violation.
+  - This is DCML's distinction between `mc` (unit) and `mn` (notated number).
+- **Numbering rule.**
+  - A pickup before the first numbered barline gets number 0, as DCML, music21 and MusicXML's `implicit="yes"` measures do.
+  - A unit that starts at an *unnumbered* barline, such as a repeat sign in the middle of a bar, keeps the number of the bar it continues.
+- **Incomplete measures are not only first and last.** The real case that motivated this is `chor001.krn` (3/4, checked against craigsapp/bach-370-chorales on 2026-11-24):
+  - The piece starts with a 1-beat pickup (number 0).
+  - Notated bar 7 is split by the repeat sign `=:|!`. Two beats come before it: unit "7a", which closes section A and complements the pickup when A repeats. One beat comes after it: unit "7b", number 7, the upbeat into section B, before `=8`.
+  - The final bar 21 has 2 beats and complements 7b.
+- So validation accepts `actual < nominal` at the start, at the end, and next to repeat or section barlines. Anywhere else it's a violation. `actual > nominal` is always a violation.
+- Validation also checks that the units sharing one number add up to at most `nominal`.
 
 **Acceptance**
 
-- [ ] Proptest: a tuplet of n notes of value d/n sums to exactly d, for any n and d; `Time` and `Duration` arithmetic never panics (it returns `None` on overflow).
+- [ ] Property: `Rational` field laws (associativity, commutativity, distributivity, inverses) wherever the checked operations succeed; results are always in lowest terms; nothing panics on any input, including `i64::MIN`.
+- [ ] Property: a tuplet of n notes of value d/n sums to exactly d, for any n and d; `Time` and `Duration` arithmetic never panics (it returns `None` on overflow).
 - [ ] Metric weights for 2/2, 3/4, 4/4, 6/8 and 9/8 match hand-computed grids.
-- [ ] Proptest: every level of a generated `Meter` divides the level above it.
-- [ ] Validation tests for a pickup, a short bar before a repeat sign, a short bar in the middle (a violation) and an overfull bar (a violation).
+- [ ] Property: every level of a generated `Meter` divides the level above it.
+- [ ] Validation tests for a pickup, a bar split by a mid-bar repeat sign (two units, one number, as in `chor001.krn`), a short bar in the middle (a violation) and an overfull bar (a violation).
 
 ## 0.4 Score IR
 
@@ -201,7 +219,10 @@ Modules: `mt-core/src/key/` (`key_signature`, `mode`) and `mt-core/src/score/` (
 `Part { name, abbreviation, staves: Vec<Staff>, voices: Vec<Voice> }`.
 
 - **Voices belong to parts, not staves.** Each event carries its `StaffId`, so a voice that crosses staves (piano music) is representable. This keeps voices, staves and parts as three separate things (AGENTS.md §2).
-- `Staff` holds its clef and key-signature timelines. Key signatures are per staff, because transposing instruments differ.
+- `Staff` holds its clef, key-signature and **transposition** timelines. Key signatures are per staff, because transposing instruments differ.
+- **Pitches are written pitches.** A `Transposition` is a spelled `Interval` from written to sounding pitch (B♭ clarinet: M2 down, (−1, −2)). It comes from MusicXML `<transpose>` (`diatonic`, `chromatic`, `octave-change`), which by the MusicXML spec "represents what must be added to a written pitch to get a correct sounding pitch". Kern's `*ITr…` / `*Tr…` records are `Unsupported` in Phase 0. Kern corpora are normally encoded at sounding pitch, and the chorales never use them. Their sign convention gets checked against the Humdrum reference before they are supported. The sounding pitch is written + transposition, an exact spelled operation, and every analysis or playback view uses it (AGENTS.md §2).
+- **An octave clef is not a transposition.** It changes only how the staff is displayed. Kern writes the tenor of `chor001.krn` (`*clefGv2`) at sounding pitch. The kern-vs-MusicXML twin test (0.8) checks that our MusicXML reading of an octave clef agrees.
+- A `Voice` has a **span**: the times in which it exists. A kern sub-spine exists from its `*^` to its `*v`, and a MusicXML voice exists wherever it has events. Gaps inside a span are allowed when the source marks them: a MusicXML `<forward>`, or an invisible kern rest. A voice does not have to fill every measure of the piece.
 
 **Events**
 
@@ -225,8 +246,8 @@ Modules: `mt-core/src/key/` (`key_signature`, `mode`) and `mt-core/src/score/` (
 **Construction**
 
 - `ScoreBuilder` is the only way to make a `Score`. `build()` returns `Result<Score, Vec<Violation>>` and checks that:
-  - events within a voice are sorted and don't overlap;
-  - voices fill their measures, or the gaps are covered by rests;
+  - events within a voice are sorted and don't overlap. A grace note has zero duration and sorts before the main note at the same onset;
+  - inside its span, each voice accounts for every measure: by events, rests or explicit gaps. Outside its span it has nothing;
   - notes crossing a barline are tied;
   - ties match;
   - measures pass the 0.3 rules.
@@ -234,15 +255,17 @@ Modules: `mt-core/src/key/` (`key_signature`, `mode`) and `mt-core/src/score/` (
 
 **Sounding view**
 
-- `sounding_notes(&Score) → Result<Vec<SoundingNote>, TieError>` merges tie chains into one sounding note. Each sounding note keeps `notes: Vec<NoteId>` back to its notated notes, plus part, voice and fermata.
+- `sounding_notes(&Score) → Result<Vec<SoundingNote>, TieError>` merges tie chains into one sounding note, at sounding pitch (written + the staff's transposition). Each sounding note keeps `notes: Vec<NoteId>` back to its notated notes, plus part, voice and fermata.
 - A tie must join notes with the same *spelled* pitch in the same voice. A tie between enharmonics or across voices is a typed error with the measure and voice. Step 0.13 shows whether real data needs anything more lenient.
 - Grace notes stay in the notated view, but in Phase 0 they're left out of the sounding view and of the measure sums.
 
 **Acceptance**
 
-- [ ] A `proptest` strategy generates valid scores, via the builder, for use by later steps.
-- [ ] Proptest: every score the builder accepts passes `validate()`. Sounding notes preserve total sounding duration per voice and never overlap within a voice.
+- [ ] A generator (in-house harness, `testing` feature) produces valid scores via the builder, for use by later steps. It includes voices with partial spans and staves with transpositions.
+- [ ] Property: every score the builder accepts passes `validate()`. Sounding notes preserve total sounding duration per voice and never overlap within a voice.
 - [ ] Tie chains across barlines, chords with some notes tied, and an enharmonic tie (an error) are tested.
+- [ ] A voice that exists for only two beats of a measure (a sub-spine) is accepted. A gap with no rest and no explicit gap inside a span is a violation.
+- [ ] A B♭-clarinet staff (transposition (−1, −2)): written D5 sounds as C5, and written F♯4 sounds as E4 (not F♭4). Its written key signature of two sharps corresponds to concert C major.
 - [ ] Every `Violation` variant has a test that triggers it.
 - [ ] A unison between two voices stays two sounding notes.
 - [ ] `unfold` with `[A,A,B]` repeats section A's events with shifted onsets.
@@ -271,8 +294,8 @@ Module: `mt-core/src/performance/` (`seconds`, `tempo_map`, `options`, `piano_ro
 
 **Acceptance**
 
-- [ ] Proptest: `seconds_at` increases strictly with time, for any tempo map with positive tempos.
-- [ ] Proptest: the piano roll has one note per sounding note, with `start < end`.
+- [ ] Property: the exact (rational) seconds increase strictly with time, for any tempo map with positive tempos. After conversion, `seconds_at` is monotone non-decreasing. It is not strictly increasing, because two distinct rationals can round to the same `f64`.
+- [ ] Property: the piano roll has one note per sounding note of positive duration, with `start ≤ end` after conversion and `start < end` in exact seconds.
 - [ ] A tempo change mid-piece, and a fermata stretch that shifts later onsets, give hand-computed seconds.
 - [ ] A unison between two voices gives two roll notes.
 
@@ -282,8 +305,12 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 
 **`record` and `spine`: the Humdrum spine engine**
 
-- Input is `&str`. Both `\n` and `\r\n` are accepted, because downloaded corpora may have either.
+- Input is `&[u8]`, decoded explicitly (AGENTS.md §6):
+  - Valid UTF-8 is read as UTF-8, after skipping a BOM. Anything else is read as ISO-8859-1, with a warning, because older Humdrum files use it.
+  - The two copies of `chor001.krn` differ: the `main` branch writes umlauts as `&auml;`, while the older `master` copy has literal umlauts.
+- Both `\n` and `\r\n` are accepted, because downloaded corpora may have either.
 - Record types: `!!!KEY: value` reference records, `!!` global and `!` local comments, `*` interpretations, `=` barlines, and data.
+- HTML character entities in reference records (`&auml;`, `&ouml;`, `&uuml;`, `&szlig;`, `&amp;`, …) are decoded from a fixed table. An unknown entity is kept verbatim, with a warning. Reference records are kept raw as well, because the license and edition records (`!!!YEC`, `!!!YEM`, `!!!EED`, `!!!YOR`) are provenance.
 - Tab-separated fields, with spine-path tracking through `*^` (split), `*v` (join adjacent), `*x` (exchange), `*+` (add) and `*-` (terminate). `.` is a null token.
 - Non-`**kern` spines (`**dynam`, `**text`, `**fb`, `**harm`) are tracked for structure and their content ignored. `**harm` and `**fb` will matter in Phase 2.
 
@@ -302,15 +329,16 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 **`interpretation`**
 
 - Interpretations handled: `*M3/4`, `*k[f#]`, `*G:` / `*g:` / `*d:dor`, `*MM100`, `*clef…`, `*I"Name`, `*I'abbr`, `*Ivox`, `*staffN`, `*partN`, `*>[…]`, `*>norep[…]`, `*>Label`.
-- Barlines: `=`, `=N`, `==`, `=:|!`, `=!|:`, `=:|!|:`.
+- Barlines: `=`, `=N`, `==`, `=:|!`, `=!|:`, `=:|!|:`. Every barline starts a new measure unit. Only a numbered one starts a new bar number (0.3's numbering rule).
 - Unknown interpretations go into `ParseReport.warnings`. They are not errors.
+- An interpretation that would change what the notes *mean* is not "unknown": it is a typed `Unsupported` error, never a warning. This covers transpositions (`*ITr…`, `*Tr…`) and non-standard key signatures.
 
 **`to_score`: mapping spines to the IR**
 
 - Each initial `**kern` spine is a staff. `*partN` / `*staffN` group staves into parts; without them, each spine is its own part.
 - **Kern lists spines from the bottom staff up** (`chor001.krn` goes bass, tenor, alto, soprano). The parts are reversed into top-down score order.
 - Sub-spines created by `*^` become additional voices of that staff's part, numbered left to right (layer 1 = leftmost, as Verovio does).
-- Notes before the first numbered barline form the pickup, if they're shorter than a full measure.
+- Notes before the first numbered barline form the pickup (number 0), if they're shorter than a full measure. After a mid-bar repeat sign, the remaining notes up to the next numbered barline form a unit that keeps the current bar number (`chor001.krn`, bar 7, see 0.3).
 
 **`error`**
 
@@ -319,23 +347,27 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 
 **Fixtures**
 
-- In `tests/fixtures/kern/`, written by us, CC0, and listed in `tests/fixtures/LICENSES.md`:
-  - `pickup_repeat.krn`: anacrusis, an incomplete bar at a repeat sign, expansion labels.
+- In `tests/fixtures/kern/`, written by us, CC0, and listed in `tests/fixtures/LICENSES.md`.
+  - Each fixture is original music, or our own encoding of a public-domain printed edition. `LICENSES.md` names that edition.
+  - Never transcribe a fixture from the CC BY-NC-SA chorale encodings in `data/` (AGENTS.md §6).
+- The fixtures:
+  - `pickup_repeat.krn`: anacrusis, a bar split by a mid-bar repeat sign (as in `chor001.krn`), expansion labels.
   - `spine_split.krn`
   - `ties_chords.krn`
   - `tuplets.krn` (`12`, `3%2`)
   - `accidentals.krn` (double accidentals, B♯/C♭ across octaves)
   - `fermatas_grace.krn`
+  - `latin1_entities.krn`: ISO-8859-1 bytes and `&auml;` entities in reference records. Our own text, CC0.
 
 **Acceptance**
 
 - [ ] Each submodule has unit tests for its own grammar: the spine engine on spine-only inputs, the token parser on tokens alone.
-- [ ] Proptest: the token parser round-trips with a token printer (`parse ∘ print = id`) on generated tokens.
-- [ ] Proptest: a generated `Score` (from 0.4's strategy), printed as kern by a test-only writer and parsed again, gives back the same score.
+- [ ] Property: the token parser round-trips with a token printer (`parse ∘ print = id`) on generated tokens.
+- [ ] Property: a generated `Score` (from 0.4's generator), printed as kern by a test-only writer and parsed again, gives back the same score.
 - [ ] Each fixture has a test asserting its full expected IR.
-- [ ] Proptest: the parser never panics on arbitrary input, or on fixtures with lines mutated, and terminates within a time bound.
-- [ ] A CRLF copy of each fixture parses to the same IR as the LF original.
-- [ ] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`), with the fixtures as its seed corpus.
+- [ ] Property: the parser never panics on arbitrary bytes, or on fixtures with lines mutated, and terminates within a bound on work proportional to input size.
+- [ ] Each fixture, converted to CRLF **at test time** (never committed; see `.gitattributes`), parses to the same IR as the LF original.
+- [ ] Only if the owner approves `libfuzzer-sys` (see "Dependency policy"): `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`), with the fixtures as its seed corpus. Otherwise this item is dropped, and the never-panic property above carries the guarantee.
 
 ## 0.7 MIDI
 
@@ -346,11 +378,13 @@ Module: `mt-io/src/midi/` (`export`, `import`).
 - Uses PPQ 960 (= 2⁶·3·5). Ticks come straight from rational time.
 - An onset that can't be represented at that resolution (a septuplet, for example) is rounded, and the rounding is reported, not hidden.
 - Format 1: track 0 holds tempo, time-signature and key-signature meta events; one track and one channel per part, with the part name as the track name.
+- **Channel 10 (index 9) is skipped.** General MIDI reserves it for percussion, so a part there would play as drums. That leaves 15 channels, and a score with more than 15 parts is a typed `Unsupported` error in Phase 0.
+- Note numbers come from *sounding* pitch (0.4).
 - The SMF key-signature meta event needs a major/minor flag. It comes from an editorial key annotation if there is one, and is otherwise major. That makes the export lossy, and the loss is documented.
 
 **Import: `SMF → PianoRoll` only**
 
-- Pairs note-ons with note-offs first-in-first-out for the same pitch, and treats a note-on with velocity 0 as a note-off.
+- Pairs note-ons with note-offs first-in-first-out per (track, channel, pitch), and treats a note-on with velocity 0 as a note-off.
 - Reads tempo changes, and supports formats 0 and 1. SMPTE time division is `Unsupported`.
 - Note-ons that are never closed are ended at the end of the track, with a warning.
 - Voices are (track, channel) pairs.
@@ -358,10 +392,10 @@ Module: `mt-io/src/midi/` (`export`, `import`).
 
 **Acceptance**
 
-- [ ] Proptest: for generated scores, `Score → SMF → PianoRoll` matches `Score → PianoRoll` (same pitches and order, onsets within one tick).
-- [ ] Proptest: import never panics on arbitrary bytes.
-- [ ] Unit tests: running status, a velocity-0 note-off, overlapping notes on the same pitch, a note-on that is never closed.
-- [ ] A fuzz target for import builds.
+- [ ] Property: for generated scores, `Score → SMF → PianoRoll` matches `Score → PianoRoll` (same pitches and order, onsets within one tick).
+- [ ] Property: import never panics on arbitrary bytes, including declared chunk lengths larger than the input.
+- [ ] Unit tests: running status, a velocity-0 note-off, overlapping notes on the same pitch, the same pitch on two channels, a note-on that is never closed, and export that never uses channel index 9.
+- [ ] Only if `libfuzzer-sys` is approved: a fuzz target for import builds.
 
 ## 0.8 MusicXML import
 
@@ -370,18 +404,25 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 **Inputs**
 
 - `score-partwise` only. `score-timewise` is `Unsupported`.
-- `.musicxml` / `.xml`, and `.mxl` (zip, via `META-INF/container.xml`) using the `zip` crate.
-- Parsed with streaming `quick-xml`.
+- `.musicxml` / `.xml`, and `.mxl` (ZIP, via `META-INF/container.xml`).
+- Parsed by our own streaming XML reader (AGENTS.md §12). `.mxl` needs ZIP and Inflate: we write them, or the owner approves a crate, or `.mxl` is deferred (see "Dependency policy").
+
+**Untrusted input** (AGENTS.md §6)
+
+- Encoding: UTF-8, with or without a BOM, or UTF-16 with a BOM. Anything else is `Unsupported`. Some Finale exports are UTF-16.
+- A `<!DOCTYPE>` is skipped, and its external DTD is never fetched. An internal subset that declares entities is rejected. Only `&lt; &gt; &amp; &quot; &apos;` and numeric character references are decoded. This rules out external-entity and entity-expansion attacks.
+- `.mxl` is read in memory and never extracted, so entry names cannot traverse paths. It is rejected over 1,024 entries, or over 64 MiB decompressed in total, or if an entry inflates past its declared size.
 
 **Elements handled**
 
 - From `part-list`: part names.
-- `measure`: `number`, and `implicit="yes"` for a pickup.
+- `measure`: `number`, and `implicit="yes"` for a pickup. MusicXML's `number` is a token, not an integer, and can be `"12a"` or `"X1"`. In Phase 0 a value that is not a non-negative integer is `Unsupported`. An `implicit` measure that continues a split bar takes the number of the bar it continues (0.3).
 - `attributes`:
   - `divisions`;
   - `key` (`fifths`, `mode`);
   - `time` (`senza-misura` is `Unsupported`);
-  - `clef` and `staves`.
+  - `clef` and `staves`. `clef-octave-change` is display-only (0.4);
+  - **`transpose`** (`diatonic`, `chromatic`, `octave-change`, optional `number` for one staff), which becomes the staff's `Transposition`. `double` is `Unsupported`.
 - `note`:
   - `pitch` (`step`, `alter`, `octave`). A fractional `alter` is `Unsupported`.
   - `rest`, `chord`, `voice` and `staff`.
@@ -396,8 +437,10 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 
 - [ ] Each kern fixture in 0.6 has a hand-written MusicXML twin in `tests/fixtures/musicxml/`. Both import to the same IR after normalization (measures, meter, key signatures, sounding notes; ids ignored).
 - [ ] An `.mxl` copy of one fixture imports to the same IR as its `.musicxml` original.
-- [ ] Unit tests for the `backup`/`forward` cursor and for a voice that crosses staves.
-- [ ] Proptest: import never panics on arbitrary bytes, or on fixtures with elements mutated. A fuzz target builds.
+- [ ] Unit tests for the `backup`/`forward` cursor, for a voice that crosses staves, and for a `<forward>` gap inside a voice's span.
+- [ ] A hand-written B♭-clarinet fixture with `<transpose>` gives the same *sounding* notes as a concert-pitch twin.
+- [ ] Hostile-input tests: an external DTD is never fetched; an entity declaration is rejected; a UTF-16 file parses; a ZIP whose entry inflates past its declared size, or past the total limit, is rejected.
+- [ ] Property: import never panics on arbitrary bytes, or on fixtures with elements mutated. Only if `libfuzzer-sys` is approved: a fuzz target builds.
 
 ## 0.9 Synth port
 
@@ -405,7 +448,7 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 **Crate setup**
 
-- `mt-synth` is `#![no_std]` + `alloc`, and uses `libm` for `sin`.
+- `mt-synth` is `#![no_std]` + `alloc`, with our own `sin` (used only when tables are built, never in `render`). Its accuracy against `f64::sin` is tested on the host.
 - It denies `clippy::indexing_slicing` and `clippy::panic`, and also the `no_std` lints (`std_instead_of_core` and the others; AGENTS.md §3).
 
 **Modules**
@@ -430,7 +473,14 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 - Table k holds the shape's harmonics with harmonic *number* ≤ hₖ. For frequency f, use the largest table with hₖ·f ≤ sr/2. For f ≥ sr/2 the voice is silent.
 - The TS version indexed by *count* of harmonics. With odd harmonics only (square, triangle), that let partials through up to about 2× Nyquist, and f > sr/2 gave an index of −1.
 - The TS version also kept one table per harmonic count: about 1,200 tables of 1,024 samples per shape for a 20 Hz floor at 48 kHz, roughly 5 MB per shape. That's too much for a worklet.
-- The port spaces hₖ in thirds of an octave (about 30 tables per shape), with 2,048-sample tables. The trade-off: in the worst case, the top third-octave of harmonics below Nyquist is missing.
+- **A table has its own Nyquist limit.** An N-sample table can hold at most N/2 harmonics.
+  - The first version of this plan used 2,048-sample tables, with hₖ reaching ~1,200 for a 20 Hz floor. Those tables would themselves have aliased, and the TS version's 1,024-sample tables had the same problem.
+  - Linear interpolation also needs headroom. It reconstructs the table with a triangle kernel, whose frequency response is sinc². So harmonic h leaves images at k·N ± h, attenuated by about (h/N)². After resampling, those images land as aliases.
+- **The port uses N = 4,096 samples and caps hₖ at N/8 = 512**, so the top harmonic has at least 8 samples per cycle, and its images are about 36 dB below it. hₖ is spaced in thirds of an octave from 1 to 512: 28 tables per shape, ≈ 460 KB per shape as `f32`, built at startup.
+- **The trade-offs.**
+  - In the worst case, the top third-octave of harmonics below Nyquist is missing.
+  - Below sr/1,024 (47 Hz at 48 kHz), notes lose harmonics above 512.
+  - The lowest chorale bass notes (around C2, 65 Hz) need only ~370 harmonics, so they are unaffected.
 
 **Real-time contract**
 
@@ -444,15 +494,21 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 - `mt_server::playback::events_for(&PianoRoll) → Vec<PlaybackNote { key, start, end, freq_hz, velocity }>` is defined once, in the `mt-server` library. The server sends this list to the browser (0.11), and `mt-cli` depends on `mt-server`'s library to reuse it. AGENTS.md §1 puts this adapter in `mt-server` or `mt-cli`, and allows `mt-cli` to depend on any crate.
 - Frequency is 12-TET from MIDI for now. Because the IR keeps spelled pitch, tunings that depend on spelling (such as meantone) are possible later.
-- `mt-cli render <score> -o out.wav [--bpm N] [--expansion NAME]`: import → `PianoRoll` → playback notes → `SynthEvent`s → 32-bit float WAV via `hound`.
+- `mt-cli render <score> -o out.wav [--bpm N] [--expansion NAME]`: import → `PianoRoll` → playback notes → `SynthEvent`s → 32-bit float WAV, written by our own WAV writer (`WAVE_FORMAT_IEEE_FLOAT`, little-endian).
 - `mt-cli midi <score> -o out.mid`.
 
 **Acceptance**
 
-- [ ] Proptest the band-limit invariant over shape and f ∈ [20, sr/2): the highest harmonic in the chosen table × f ≤ sr/2.
-- [ ] Alias spectrum test: render a 5 kHz square at 48 kHz, FFT it (`rustfft` as a dev-dependency), and assert that energy at the alias frequencies is below −80 dB relative to the fundamental.
+- [ ] Property: both band-limit invariants (AGENTS.md §7), over shape and every f in (0, sr/2):
+  - the highest harmonic in the chosen table × f ≤ sr/2;
+  - every table's highest harmonic ≤ N/8.
+- [ ] Alias spectrum tests, with a small test-only FFT of our own:
+  - Render a 5 kHz square at 48 kHz. Energy at the alias frequencies must be below −80 dB relative to the fundamental.
+  - Render a 40 Hz saw at 48 kHz. Every spectral peak away from the harmonics of 40 Hz must be below −80 dB relative to the fundamental.
+  - The estimate behind that bound: the worst single image is the top harmonic (1/512, −54 dB) attenuated by sinc²(7/8) (−34 dB), so about −88 dB.
+  - The images *summed* over all harmonics come to about −65 dB, so the test bounds each peak, not the total.
 - [ ] Unit tests for each envelope segment, including a retrigger during release.
-- [ ] Model-based proptest of `voice_pool`: random sequences of note-on, note-off and steal agree with a simple reference model (no lost notes, unisons kept, the oldest voice is stolen).
+- [ ] Model-based property test of `voice_pool`: random sequences of note-on, note-off and steal agree with a simple reference model (no lost notes, unisons kept, the oldest voice is stolen).
 - [ ] Zero allocation: an integration test with a counting `#[global_allocator]` asserts that `schedule` and `render` allocate nothing after `new`.
 - [ ] Golden audio: a fixed event list renders to a committed reference (`tests/fixtures/audio/*.f32`, little-endian, under 100 KB) within a tolerance of 1e-5.
   - Regenerate it with `UPDATE_GOLDEN=1`.
@@ -467,7 +523,11 @@ Crate: `mt-synth-wasm`, plus `xtask/src/wasm/`.
 **A new crate, `mt-synth-wasm`**
 
 - A `cdylib` that depends only on `mt-synth`.
-- This is the only crate allowed `unsafe`, because it exports a C ABI. Every unsafe block carries a `// SAFETY:` comment (`undocumented_unsafe_blocks`).
+- This is the only crate allowed `unsafe`, because it exports a C ABI.
+  - It keeps `[lints] workspace = true`, and states `#![expect(unsafe_code, reason = "C ABI for the AudioWorklet")]` at its root (0.1 departures).
+  - Exports use edition 2024's `#[unsafe(no_mangle)]`.
+  - Every unsafe block carries a `// SAFETY:` comment (`undocumented_unsafe_blocks`).
+- After `synth_new`, nothing allocates, so the WASM memory never grows. A growth would detach the worklet's `Float32Array` view, so the loader re-creates the view if `memory.buffer` has changed.
 - **AGENTS.md §1's layering table is updated in the same commit.** Keeping the FFI out of `mt-synth` keeps that crate free of `unsafe` and independent of any target.
 
 **No `wasm-bindgen`**
@@ -489,7 +549,8 @@ Crate: `mt-synth-wasm`, plus `xtask/src/wasm/`.
 
 **Build**
 
-- `cargo xtask wasm` builds with `--release --target wasm32-unknown-unknown` and `panic = "abort"`, then copies the module into `web/public/` using `std::fs`. There's no npm script and no `cp`.
+- `cargo xtask wasm` builds with `--release --target wasm32-unknown-unknown`, then copies the module into `web/public/` using `std::fs`. There's no npm script and no `cp`.
+- That target already aborts on panic. A workspace `panic = "abort"` profile setting is not used, because Cargo profiles are workspace-wide and it would change native release builds too.
 - Size budget: under 200 KB. Tables are generated at startup, not embedded.
 
 **Acceptance**
@@ -505,25 +566,40 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Command line:** `mt-server --scores <dir> [--port 3000]`.
 
+**HTTP:** our own HTTP/1.1 over `std::net`, one thread per connection, unless the owner approves a crate (see "Dependency policy"). It is local only (AGENTS.md §8):
+
+- binds `127.0.0.1`, with no option to bind other addresses in Phase 0;
+- answers 421 to a `Host` header other than `localhost:<port>` or `127.0.0.1:<port>`, which blocks DNS rebinding;
+- accepts `GET` only;
+- answers 431 when the request line and headers exceed 16 KiB.
+
+**Attribution** (AGENTS.md §6)
+
+- The scores directory must contain an `ATTRIBUTION.txt`, and the server refuses to start without one. Its text is in every `ScoreView`, and the web shell shows it.
+- `chor001.krn` names no license, so the license has to come from outside the score file. The repository's `LICENSE.txt` gives CC BY-NC-SA 4.0.
+- Phase 1's manifest replaces this file with per-file licenses.
+
 **Routes**
 
 - `GET /api/scores` lists the `.krn`, `.musicxml` and `.mxl` files as `{ id, title }`, sorted.
-- `GET /api/scores/{id}` returns `ScoreView { meta, roll, playback }`.
+- `GET /api/scores/{id}` returns `ScoreView { meta, attribution, roll, playback }`.
   - Only ids from the listing are accepted, so there's no path traversal.
   - Parse errors return 422 with the typed error message.
-  - Parsing runs in `spawn_blocking`.
-- A static fallback serves `web/dist` with `tower-http` `ServeDir`.
+  - Parsing runs off the connection's critical path, on a worker thread.
+- A static fallback serves `web/dist`, again only for paths in a listing built at startup.
 
 **Wire types**
 
-- DTOs in `wire` derive `Serialize` and `ts_rs::TS`, mapping from `mt-core` types. `mt-core` doesn't depend on serde or ts-rs.
-- `cargo xtask codegen` writes the TS types to `web/src/generated/` (with LF line endings).
+- DTOs in `wire` map from `mt-core` types and write JSON with our own writer. `mt-core` knows nothing about JSON.
+- `cargo xtask codegen` writes the TS types to `web/src/generated/` (with LF line endings), from a description of the DTOs kept in Rust.
 - `cargo xtask check` fails if the files on disk differ from a fresh generation.
 
 **Acceptance**
 
-- [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (proptest).
-- [ ] Route tests via `tower::ServiceExt::oneshot` against the fixtures directory: listing, a successful view, a 422, and a rejected unknown id (including `../` ids).
+- [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with our own JSON parser in tests).
+- [ ] Route tests that call the request handler directly, without a socket, against the fixtures directory: listing, a successful view with attribution, a 422, a rejected unknown id (including `../` and percent-encoded `..%2f` ids), a foreign `Host` (421) and an oversized header (431).
+- [ ] Property: the HTTP request parser never panics on arbitrary bytes.
+- [ ] The server refuses to start on a scores directory with no `ATTRIBUTION.txt`.
 - [ ] `cargo xtask codegen` is idempotent, and its staleness check is part of `cargo xtask check`.
 
 ## 0.12 Web shell
@@ -539,7 +615,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 | `src/audio/transport.ts` | `AudioContext`; compiles the WASM; creates the worklet node; posts the playback notes with the start offset on play; clears on stop |
 | `src/audio/synth-worklet.ts` | Instantiates the module; `process()` copies `synth_render`'s output into the output buffer |
 | `src/score_picker/` | Lists scores and loads one |
-| `src/generated/` | `ts-rs` output. Never edited by hand |
+| `src/generated/` | `cargo xtask codegen` output. Never edited by hand |
 
 **Rules**
 
@@ -547,8 +623,10 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 - The playhead is `ctx.currentTime − t0`, drawn on `requestAnimationFrame`, with auto-scroll.
 - The worklet is a separate Vite entry, loaded with `new URL('./synth-worklet.ts', import.meta.url)`.
 - In dev, Vite proxies `/api` to `localhost:3000`. In production, `mt-server` serves `web/dist`.
+- The page is always opened as `http://localhost:<port>`. That is a secure context, which AudioWorklet requires.
+- The attribution from `ScoreView` is always visible under the piano roll.
 
-**Tooling** ([AGENTS.md §3, Linting](../AGENTS.md#linting))
+**Tooling** ([AGENTS.md §3, Linting](../AGENTS.md#linting)). Every tool below is an npm package, so each needs the owner's approval first (see "Dependency policy").
 
 - The strict `tsconfig.json` flags.
 - ESLint flat config (`strictTypeChecked`, `stylisticTypeChecked`), with warnings as errors.
@@ -558,10 +636,15 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 
 **Acceptance**
 
-- [ ] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests via `fast-check`.
+- [ ] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests (`fast-check` if approved, otherwise a small seeded generator of our own).
 - [ ] `vite build` bundles the worklet and the WASM correctly. Check the built output, not only dev mode.
 - [ ] `cargo xtask check` includes the web checks, and they pass.
-- [ ] Manual check: load `chor001.krn` and confirm that the four voices are colored, bar 1 starts after a one-beat pickup, the repeat is played according to the expansion, and the audio is in sync with the playhead.
+- [ ] Manual check: load `chor001.krn` and confirm these:
+  - the four voices are colored;
+  - bar 1 starts after a one-beat pickup;
+  - the repeat is played according to the expansion `[A,A,B]`, and bar 7's one-beat second half leads into bar 8;
+  - the attribution is shown;
+  - the audio is in sync with the playhead.
 
 ## 0.13 Exit check
 
@@ -572,9 +655,12 @@ Module: `mt-cli/src/check/`.
 **Corpus test**
 
 - An `#[ignore]`d integration test runs the check over `data/bach-370-chorales/kern/`. If that folder is missing, it skips with a message.
-- Expect 370 files; there is no `chor150.krn`.
+- Expect 370 files; there is no `chor150.krn`. That edition omits no. 150 (checked against the repository on 2026-11-24).
 
-**Getting the data:** the README explains the manual step, `git clone https://github.com/craigsapp/bach-370-chorales data/bach-370-chorales`, and states its license. Fetch code waits for Phase 1's `mt-corpus`.
+**Getting the data:** the README explains the manual steps and states the license (CC BY-NC-SA 4.0, from the repository's `LICENSE.txt`). Fetch code waits for Phase 1's `mt-corpus`. The steps:
+
+- `git clone https://github.com/craigsapp/bach-370-chorales data/bach-370-chorales`. That checks out the default branch, `main`.
+- Create `data/bach-370-chorales/kern/ATTRIBUTION.txt` with the text the README gives (0.11).
 
 **Fixing failures:** fix what the check finds. Each fix gets a fixture of our own that reproduces it. The commit message records the error counts before and after.
 
@@ -590,9 +676,13 @@ Module: `mt-cli/src/check/`.
 ## Decisions
 
 - **MusicXML stays in Phase 0.** The exit criterion only needs `**kern`, but the kern-vs-MusicXML equivalence test (0.8) is a cheap, objective oracle for the IR. If Phase 0 drags, 0.8 is the step to move to Phase 1.
-- **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" above.
+- **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" below. It is local only: it binds `127.0.0.1` and checks `Host` (0.11).
 - **Minimal external libraries, written in-house** (AGENTS.md §12), and **the most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both were set by the project owner after 0.1 was first committed.
-- **Committed fixtures are our own encodings.** The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only.
+- **Committed fixtures are our own encodings**, of original music or of public-domain printed editions. The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only, and no fixture is transcribed from them.
+- **Whatever the server shows carries its attribution** (0.11, AGENTS.md §6).
+- **The IR stores written pitch plus a per-staff transposition.** Sounding pitch is derived, and spelled (0.4).
+- **Measure units and bar numbers are separate.** A bar split by a repeat sign is two units with one number (0.3).
+- **Wavetables respect the table's own Nyquist limit** as well as the output's (0.9).
 - **Voices belong to parts, and staff is per event** (0.4). This allows cross-staff voices.
 - **`Score` can only be made through a validating builder** (0.4).
 - **Key designations in sources are editorial annotations, not ground truth** (0.4).
@@ -604,9 +694,9 @@ Module: `mt-cli/src/check/`.
 
 ## Dependency policy: what it changes in later steps
 
-AGENTS.md §12 makes writing it ourselves the default, and an approved third-party crate the exception. Where a step below names a crate, the rule wins. Each step starts from the in-house column. A step that really needs the crate asks the project owner first and records the approval (§12); nothing below is approved yet.
+AGENTS.md §12 makes writing it ourselves the default, and an approved third-party crate the exception. The steps above have been rewritten to the in-house default. This table records what the original plan named, and which items still need a decision from the owner. A step that really needs a crate asks the project owner first and records the approval (§12). Nothing below is approved yet.
 
-| Step | The plan names | In-house instead (default), or a decision for the owner |
+| Step | The original plan named | In-house instead (default), or a decision for the owner |
 |---|---|---|
 | 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to AGENTS.md §1 and to the `deny.toml` ledger. |
 | 0.3 | `num-rational` | A checked rational type in `mt-core`, with no panics on overflow. |
@@ -616,19 +706,22 @@ AGENTS.md §12 makes writing it ourselves the default, and an approved third-par
 | 0.9 | `libm`, `hound`, `rustfft` | Our own `sin`, WAV writer and a small test FFT. |
 | 0.11 | `axum`, `tower-http`, serde, `ts-rs` | An HTTP/1.1 server over `std::net`, JSON writing and parsing, and TS type generation in `xtask`. This is the largest piece: **decision for the owner** on scope. |
 | 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | npm packages count too. **Decision for the owner** on which build tools are acceptable. |
-| Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md still names `num-rational`, `quick-xml`, `midly`, `hound`, `axum` and `rmcp`, and is not edited here; those mentions are superseded by AGENTS.md §12. |
+| Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md no longer names crates. |
 
 ## Risks
 
 - **Only Windows x86-64 is available locally.** macOS, Linux and ARM aren't verified until there's CI with an OS matrix. Setting that up needs a remote, and pushing needs the user's go-ahead (AGENTS.md §9). Until then, the cross-platform rules in AGENTS.md §3 are the safeguard.
-- **`cargo fuzz` needs nightly, and libFuzzer support on Windows is limited.** The never-panic proptests run on stable in `cargo test`, so the guarantee doesn't depend on fuzzing. Fuzzing can run under WSL.
-- **`Ratio<i64>` overflow on hostile input.** Mitigated by bounding denominators and using checked arithmetic (0.3, 0.6).
+- **`cargo fuzz` needs nightly, and libFuzzer support on Windows is limited.** The never-panic property tests run on stable in `cargo test`, so the guarantee doesn't depend on fuzzing. Fuzzing, if approved, can run under WSL.
+- **Rational overflow on hostile input.** Mitigated by bounding denominators and using checked arithmetic (0.3, 0.6).
+- **Toolchain upgrades bring new lints.** The pin (0.1) makes an upgrade a deliberate commit, not a surprise. Upgrade every few releases, so that fixing the new lints stays a small job each time.
+- **Hand-written parsers of untrusted formats** (XML, ZIP, HTTP, SMF) are the security surface. Each has never-panic property tests and explicit size limits (AGENTS.md §6).
 - **Maximal clippy (`nursery`, `arithmetic_side_effects`) may be noisy.** Each suppression is a local `#[expect(…, reason)]`. If one lint costs more than it catches, disable it in `Cargo.toml` with a recorded reason. Don't let suppressions pile up.
 - **Scope.** Phase 0 is five subprojects. If it drags, the order to defer is: 0.8 first, then `fermata_stretch`, then the morph LFO.
 
 ## Out of scope for Phase 0
 
-- Corpus manifests and fetching (Phase 1).
+- Corpus manifests, per-file licenses and fetching (Phase 1). Until then `ATTRIBUTION.txt` stands in (0.11).
+- Kern transposition records (`*ITr`, `*Tr`). They are `Unsupported` (0.6).
 - MusicXML export.
 - Unfolding MusicXML repeats.
 - Spelling for MIDI import (Phase 2's L0 model).
