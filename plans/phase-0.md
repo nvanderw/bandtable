@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.2) · **Last updated:** 2026-11-24
+> **Status:** In progress (next: step 0.3) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -18,7 +18,7 @@ Type and module names are proposals. Change them freely, but keep the invariants
 The "Acceptance" list in each step's section must be fully ticked before that step's box is ticked here.
 
 - [x] [0.1 Workspace skeleton, lint config and `xtask`](#01-workspace-skeleton)
-- [ ] [0.2 Pitch and interval](#02-pitch-and-interval)
+- [x] [0.2 Pitch and interval](#02-pitch-and-interval)
 - [ ] [0.3 Time and meter](#03-time-and-meter)
 - [ ] [0.4 Score IR](#04-score-ir)
 - [ ] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
@@ -150,11 +150,19 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 
 - [x] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (`mt-proptest`; see "Dependency policy" below). The generator matches published test vectors (draft-strombergson TC1 for 8 rounds, and the 20-round block function against its zero-key vector). The crate is in AGENTS.md §1 and in the `deny.toml` ledger.
   - Design: generators are plain functions over a `Source` that records every draw, and shrinking works on the recorded draw sequence, so composite generators shrink without per-type code. Shrunk failures are appended to `<crate>/tests/regressions/<property>.txt`, which is committed and replayed first.
-- [ ] Generators for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `testing` feature.
-- [ ] Property: associativity, identity, inverses and commutativity of `Interval`.
-- [ ] Property: `tpc(p + i) = tpc(p) + i.fifths()`; `midi(p + i) = midi(p) + i.semitones` when in range; `(p + i) − p = i`.
-- [ ] Property: `simple()` is idempotent and odd (`simple(−i) = −simple(i)`); `i.simple() + i.inverted() = P8` for ascending simple intervals that are not unisons; `FromStr ∘ Display` is the identity.
-- [ ] Known values: F♯4 − C4 = A4; G♭4 − C4 = d5; C5 − B♯4 = d2; C♯4 ≠ D♭4 although their MIDI numbers are equal; the simple form of a descending M10 is a descending M3, not an ascending m6.
+- [x] Generators for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `testing` feature (`Type::arbitrary`, plus `Interval::arbitrary_musical`).
+- [x] Property: associativity, identity, inverses and commutativity of `Interval`.
+- [x] Property: `tpc(p + i) = tpc(p) + i.fifths()`; `midi(p + i) = midi(p) + i.semitones` when in range; `(p + i) − p = i`.
+- [x] Property: `simple()` is idempotent and odd (`simple(−i) = −simple(i)`); `i.simple() + i.inverted() = P8` for ascending simple intervals that are not unisons; `FromStr ∘ Display` is the identity (on musical intervals, see below).
+- [x] Known values: F♯4 − C4 = A4; G♭4 − C4 = d5; C5 − B♯4 = d2; C♯4 ≠ D♭4 although their MIDI numbers are equal; the simple form of a descending M10 is a descending M3, not an ascending m6.
+
+**Departures from the plan, found while implementing 0.2**
+
+- **A unison has no direction.** The plan said a unison takes its sign from its semitones, and also that (0, −1) is a diminished unison. Those disagree. Direction here comes from the steps only, so (0, −1) is `d1` and (0, 1) is `A1`; `simple`, `quality` and `Display` all agree, and `simple` is still odd and idempotent.
+- **`Interval`'s operators return `Option`.** `a + b` is `Option<Interval>` (as `SpelledPitch + Interval` already was in the plan), because checked arithmetic cannot return a plain `Interval` on overflow. `SpelledPitch − SpelledPitch` is a plain `Interval`: both coordinates stay below about 2³⁰, so it cannot overflow.
+- **`Display ∘ FromStr` is tested on musical intervals** (`Interval::arbitrary_musical`: three octaves, within three semitones of natural size). A string such as `AAAA…A3` for an interval with millions of surplus semitones is correct but absurdly long. The group laws use the wide generator.
+- **`FromStr` does not accept `-` as a flat** (kern's convention), because `-` is the sign of a descending interval and of a negative octave (`C-1`). Kern's own accidentals belong to the kern parser (0.6).
+- **`mt-core` has an optional dependency on `mt-proptest`** (feature `testing`) and a dev-dependency on it. AGENTS.md §1 says so.
 
 ## 0.3 Time and meter
 
