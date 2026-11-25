@@ -367,7 +367,7 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 - [ ] Each fixture has a test asserting its full expected IR.
 - [ ] Property: the parser never panics on arbitrary bytes, or on fixtures with lines mutated, and terminates within a bound on work proportional to input size.
 - [ ] Each fixture, converted to CRLF **at test time** (never committed; see `.gitattributes`), parses to the same IR as the LF original.
-- [ ] Only if the owner approves `libfuzzer-sys` (see "Dependency policy"): `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`), with the fixtures as its seed corpus. Otherwise this item is dropped, and the never-panic property above carries the guarantee.
+- [ ] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`, under WSL or Linux), with the fixtures as its seed corpus. `libfuzzer-sys` is approved (AGENTS.md §12). The never-panic property above still carries the guarantee on every platform.
 
 ## 0.7 MIDI
 
@@ -395,7 +395,7 @@ Module: `mt-io/src/midi/` (`export`, `import`).
 - [ ] Property: for generated scores, `Score → SMF → PianoRoll` matches `Score → PianoRoll` (same pitches and order, onsets within one tick).
 - [ ] Property: import never panics on arbitrary bytes, including declared chunk lengths larger than the input.
 - [ ] Unit tests: running status, a velocity-0 note-off, overlapping notes on the same pitch, the same pitch on two channels, a note-on that is never closed, and export that never uses channel index 9.
-- [ ] Only if `libfuzzer-sys` is approved: a fuzz target for import builds.
+- [ ] A fuzz target for import builds.
 
 ## 0.8 MusicXML import
 
@@ -405,7 +405,7 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 
 - `score-partwise` only. `score-timewise` is `Unsupported`.
 - `.musicxml` / `.xml`, and `.mxl` (ZIP, via `META-INF/container.xml`).
-- Parsed by our own streaming XML reader (AGENTS.md §12). `.mxl` needs ZIP and Inflate: we write them, or the owner approves a crate, or `.mxl` is deferred (see "Dependency policy").
+- Parsed by our own streaming XML reader (AGENTS.md §12). The ZIP container of `.mxl` is read with the approved `zip` crate, in one archive module of `mt-io` that exposes only "the bytes of the root file". Our code enforces the limits of AGENTS.md §6 around it: entry count, declared size, total decompressed size, and a bounded reader.
 
 **Untrusted input** (AGENTS.md §6)
 
@@ -440,7 +440,7 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 - [ ] Unit tests for the `backup`/`forward` cursor, for a voice that crosses staves, and for a `<forward>` gap inside a voice's span.
 - [ ] A hand-written B♭-clarinet fixture with `<transpose>` gives the same *sounding* notes as a concert-pitch twin.
 - [ ] Hostile-input tests: an external DTD is never fetched; an entity declaration is rejected; a UTF-16 file parses; a ZIP whose entry inflates past its declared size, or past the total limit, is rejected.
-- [ ] Property: import never panics on arbitrary bytes, or on fixtures with elements mutated. Only if `libfuzzer-sys` is approved: a fuzz target builds.
+- [ ] Property: import never panics on arbitrary bytes, or on fixtures with elements mutated. A fuzz target builds.
 
 ## 0.9 Synth port
 
@@ -566,7 +566,7 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Command line:** `mt-server --scores <dir> [--port 3000]`.
 
-**HTTP:** our own HTTP/1.1 over `std::net`, one thread per connection, unless the owner approves a crate (see "Dependency policy"). It is local only (AGENTS.md §8):
+**HTTP:** an approved HTTP server crate (AGENTS.md §12). The step starts by choosing it (small, synchronous, few dependencies) and the owner confirms the choice before it is added. The route handler is our own pure function from a request (method, path, headers) to a response, so it is tested without a socket. It is local only (AGENTS.md §8):
 
 - binds `127.0.0.1`, with no option to bind other addresses in Phase 0;
 - answers 421 to a `Host` header other than `localhost:<port>` or `127.0.0.1:<port>`, which blocks DNS rebinding;
@@ -598,7 +598,7 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 - [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with our own JSON parser in tests).
 - [ ] Route tests that call the request handler directly, without a socket, against the fixtures directory: listing, a successful view with attribution, a 422, a rejected unknown id (including `../` and percent-encoded `..%2f` ids), a foreign `Host` (421) and an oversized header (431).
-- [ ] Property: the HTTP request parser never panics on arbitrary bytes.
+- [ ] Property: the route handler never panics on an arbitrary method, path and headers.
 - [ ] The server refuses to start on a scores directory with no `ATTRIBUTION.txt`.
 - [ ] `cargo xtask codegen` is idempotent, and its staleness check is part of `cargo xtask check`.
 
@@ -626,7 +626,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 - The page is always opened as `http://localhost:<port>`. That is a secure context, which AudioWorklet requires.
 - The attribution from `ScoreView` is always visible under the piano roll.
 
-**Tooling** ([AGENTS.md §3, Linting](../AGENTS.md#linting)). Every tool below is an npm package, so each needs the owner's approval first (see "Dependency policy").
+**Tooling** ([AGENTS.md §3, Linting](../AGENTS.md#linting)). Every tool below is an npm package. The TypeScript toolchain is approved (AGENTS.md §12), and it is used in `web/` only.
 
 - The strict `tsconfig.json` flags.
 - ESLint flat config (`strictTypeChecked`, `stylisticTypeChecked`), with warnings as errors.
@@ -636,7 +636,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 
 **Acceptance**
 
-- [ ] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests (`fast-check` if approved, otherwise a small seeded generator of our own).
+- [ ] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests that use a small seeded generator of our own (`fast-check` is not approved).
 - [ ] `vite build` bundles the worklet and the WASM correctly. Check the built output, not only dev mode.
 - [ ] `cargo xtask check` includes the web checks, and they pass.
 - [ ] Manual check: load `chor001.krn` and confirm these:
@@ -677,7 +677,8 @@ Module: `mt-cli/src/check/`.
 
 - **MusicXML stays in Phase 0.** The exit criterion only needs `**kern`, but the kern-vs-MusicXML equivalence test (0.8) is a cheap, objective oracle for the IR. If Phase 0 drags, 0.8 is the step to move to Phase 1.
 - **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" below. It is local only: it binds `127.0.0.1` and checks `Host` (0.11).
-- **Minimal external libraries, written in-house** (AGENTS.md §12), and **the most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both were set by the project owner after 0.1 was first committed.
+- **Minimal external libraries, with the music and audio core always written in-house** (AGENTS.md §12). Infrastructure dependencies approved on 2026-11-25: `zip`, `libfuzzer-sys`, an HTTP server crate and the TypeScript toolchain.
+- **The most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both rules were set by the project owner after 0.1 was first committed.
 - **Committed fixtures are our own encodings**, of original music or of public-domain printed editions. The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only, and no fixture is transcribed from them.
 - **Whatever the server shows carries its attribution** (0.11, AGENTS.md §6).
 - **The IR stores written pitch plus a per-staff transposition.** Sounding pitch is derived, and spelled (0.4).
@@ -694,27 +695,27 @@ Module: `mt-cli/src/check/`.
 
 ## Dependency policy: what it changes in later steps
 
-AGENTS.md §12 makes writing it ourselves the default, and an approved third-party crate the exception. The steps above have been rewritten to the in-house default. This table records what the original plan named, and which items still need a decision from the owner. A step that really needs a crate asks the project owner first and records the approval (§12). Nothing below is approved yet.
+AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) never uses third-party crates. Infrastructure may use the dependencies the owner approved on 2026-11-25: the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), an HTTP server crate chosen at 0.11 (the owner confirms the specific crate), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open except the choice of HTTP crate at 0.11.
 
-| Step | The original plan named | In-house instead (default), or a decision for the owner |
+| Step | The original plan named | Now |
 |---|---|---|
 | 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to AGENTS.md §1 and to the `deny.toml` ledger. |
 | 0.3 | `num-rational` | A checked rational type in `mt-core`, with no panics on overflow. |
-| 0.6 | `cargo fuzz` (libFuzzer) | The never-panic property tests cover the guarantee on stable. The fuzz target needs `libfuzzer-sys`: **decision for the owner**, or drop that acceptance item. |
-| 0.7 | none named | Hand-written standard MIDI file reader and writer. |
-| 0.8 | `quick-xml`, `zip` | A hand-written XML reader. `.mxl` needs ZIP and Inflate: write them, or **decision for the owner**, or defer `.mxl`. |
+| 0.6 | `cargo fuzz` (libFuzzer) | Approved: `libfuzzer-sys`, in `fuzz/` only. The never-panic property tests still carry the guarantee on every platform. |
+| 0.7 | none named | Hand-written standard MIDI file reader and writer (music format: always ours). A fuzz target is added. |
+| 0.8 | `quick-xml`, `zip` | A hand-written XML reader. Approved: the `zip` crate for the `.mxl` container only, with our limits around it. A fuzz target is added. |
 | 0.9 | `libm`, `hound`, `rustfft` | Our own `sin`, WAV writer and a small test FFT. |
-| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | An HTTP/1.1 server over `std::net`, JSON writing and parsing, and TS type generation in `xtask`. This is the largest piece: **decision for the owner** on scope. |
-| 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | npm packages count too. **Decision for the owner** on which build tools are acceptable. |
+| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | Approved: an HTTP server crate, chosen at the start of 0.11 and confirmed by the owner. Still ours: JSON writing and parsing, TS type generation in `xtask`, and the route handler. serde and `ts-rs` are not approved. |
+| 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | Approved: all of them except `fast-check`, in `web/` only. |
 | Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md no longer names crates. |
 
 ## Risks
 
 - **Only Windows x86-64 is available locally.** macOS, Linux and ARM aren't verified until there's CI with an OS matrix. Setting that up needs a remote, and pushing needs the user's go-ahead (AGENTS.md §9). Until then, the cross-platform rules in AGENTS.md §3 are the safeguard.
-- **`cargo fuzz` needs nightly, and libFuzzer support on Windows is limited.** The never-panic property tests run on stable in `cargo test`, so the guarantee doesn't depend on fuzzing. Fuzzing, if approved, can run under WSL.
+- **`cargo fuzz` needs nightly, and libFuzzer support on Windows is limited.** The never-panic property tests run on stable in `cargo test`, so the guarantee doesn't depend on fuzzing. Fuzzing runs under WSL, and is not part of `cargo xtask check`.
 - **Rational overflow on hostile input.** Mitigated by bounding denominators and using checked arithmetic (0.3, 0.6).
 - **Toolchain upgrades bring new lints.** The pin (0.1) makes an upgrade a deliberate commit, not a surprise. Upgrade every few releases, so that fixing the new lints stays a small job each time.
-- **Hand-written parsers of untrusted formats** (XML, ZIP, HTTP, SMF) are the security surface. Each has never-panic property tests and explicit size limits (AGENTS.md §6).
+- **Hand-written parsers of untrusted formats** (XML, SMF, `**kern`) are the security surface, and so are the limits we wrap around the ZIP and HTTP crates. Each has never-panic property tests and explicit size limits (AGENTS.md §6).
 - **Maximal clippy (`nursery`, `arithmetic_side_effects`) may be noisy.** Each suppression is a local `#[expect(…, reason)]`. If one lint costs more than it catches, disable it in `Cargo.toml` with a recorded reason. Don't let suppressions pile up.
 - **Scope.** Phase 0 is five subprojects. If it drags, the order to defer is: 0.8 first, then `fermata_stretch`, then the morph LFO.
 
