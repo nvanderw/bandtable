@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.8) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.9) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -24,7 +24,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
 - [x] [0.6 `**kern` parser](#06-kern-parser)
 - [x] [0.7 MIDI export and import](#07-midi)
-- [ ] [0.8 MusicXML import](#08-musicxml-import)
+- [x] [0.8 MusicXML import](#08-musicxml-import)
 - [ ] [0.9 Synth port and `mt-cli render`](#09-synth-port)
 - [ ] [0.10 WASM build](#010-wasm-build)
 - [ ] [0.11 Server](#011-server)
@@ -491,12 +491,20 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 
 **Acceptance**
 
-- [ ] Each kern fixture in 0.6 has a hand-written MusicXML twin in `tests/fixtures/musicxml/`. Both import to the same IR after normalization (measures, meter, key signatures, sounding notes; ids ignored).
-- [ ] An `.mxl` copy of one fixture imports to the same IR as its `.musicxml` original.
-- [ ] Unit tests for the `backup`/`forward` cursor, for a voice that crosses staves, and for a `<forward>` gap inside a voice's span.
-- [ ] A hand-written B♭-clarinet fixture with `<transpose>` gives the same *sounding* notes as a concert-pitch twin.
-- [ ] Hostile-input tests: an external DTD is never fetched; an entity declaration is rejected; a UTF-16 file parses; a ZIP whose entry inflates past its declared size, or past the total limit, is rejected.
-- [ ] Property: import never panics on arbitrary bytes, or on fixtures with elements mutated. A fuzz target builds.
+- [x] Each kern fixture in 0.6 has a hand-written MusicXML twin in `tests/fixtures/musicxml/`. Both import to the same IR after normalization (measures, meter, key signatures, sounding notes; ids ignored). Seven of the eight do; `latin1_entities.krn` tests reference-record decoding, which MusicXML does not have, so it has no twin.
+- [x] An `.mxl` copy of one fixture imports to the same IR as its `.musicxml` original. The `.mxl` is built at test time (entries written as deflate stored blocks), not committed.
+- [x] Unit tests for the `backup`/`forward` cursor, for a voice that crosses staves, and for a `<forward>` gap inside a voice's span.
+- [x] A hand-written B♭-clarinet fixture with `<transpose>` gives the same *sounding* notes as a concert-pitch twin. Written D5 sounds as C5 and written F♯4 as E4, and the written key of two sharps is concert C major.
+- [x] Hostile-input tests: an external DTD is never fetched (it is skipped, and no code can fetch); an entity declaration is rejected; a UTF-16 file parses; a ZIP whose entry inflates past its declared size, or past the total limit, or has too many entries, is rejected (`archive` unit tests, which can use small limits).
+- [x] Property: import never panics on arbitrary bytes, or on fixtures with elements mutated. A fuzz target builds (`musicxml_import`; 332,399 executions in 40 s under WSL found no crash).
+
+**Departures from the plan, found while implementing 0.8**
+
+- **`zip` 9.8.2 is the first third-party dependency.** Approved by the owner on 2026-11-25. It is used with `default-features = false` and `deflate-flate2-zlib-rs` only: decompression, no encryption, no other codecs and no compressor (the `deflate` feature would have pulled in `zopfli`). It brings about 30 crates, including the target-specific ones (Unix, Windows, wasm32), all recorded in the `deny.toml` ledger. Its licenses (MIT, Apache-2.0, Zlib, Unicode-3.0) are in the allow list, and one `skip` records that `syn` 2 and `syn` 3 are both present (build-time proc-macro helpers). `Cargo.toml` pins it in `[workspace.dependencies]` with the approval comment.
+- **The XML reader builds a small element tree** (iteratively, with a depth limit of 256) rather than streaming events. It is simpler to map, and the input is bounded by the file size.
+- **Voices are runs.** A MusicXML voice number that is absent for a stretch becomes two voices of the IR, each with a contiguous span. `<forward>` becomes an explicit gap and is part of the run.
+- **Measure rules match the kern importer**: a bar longer than the signature, or a short bar between ordinary barlines, takes its own length with a warning; an implicit first measure is bar 0; an implicit measure after a short one keeps its number; the last barline is `Final`.
+- **Parts must have the same number of measures**; each unit is as long as the longest of that measure in any part.
 
 ## 0.9 Synth port
 
