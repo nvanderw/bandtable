@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (next: step 0.1) · **Last updated:** 2026-11-24
+> **Status:** In progress (next: step 0.2) · **Last updated:** 2026-11-24
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -17,7 +17,7 @@ Type and module names are proposals. Change them freely, but keep the invariants
 
 The "Acceptance" list in each step's section must be fully ticked before that step's box is ticked here.
 
-- [ ] [0.1 Workspace skeleton, lint config and `xtask`](#01-workspace-skeleton)
+- [x] [0.1 Workspace skeleton, lint config and `xtask`](#01-workspace-skeleton)
 - [ ] [0.2 Pitch and interval](#02-pitch-and-interval)
 - [ ] [0.3 Time and meter](#03-time-and-meter)
 - [ ] [0.4 Score IR](#04-score-ir)
@@ -79,7 +79,7 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - `clippy.toml`: the `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests` settings, plus the readability thresholds (`too-many-lines-threshold`, `too-many-arguments-threshold`, `excessive-nesting-threshold`).
 - `rustfmt.toml`: `newline_style = "Unix"`, `style_edition = "2024"`.
 - `deny.toml`: advisories, an allow-list of licenses, and a ban on duplicate versions (with recorded exceptions).
-- Lint names change between toolchains. Check each configured lint against the installed clippy (`cargo clippy -- -W help`) so a misspelled lint isn't silently ignored. Denying `unknown_lints` catches this.
+- Lint names change between toolchains. Check each configured lint against the installed clippy (`cargo clippy -- -W help`) so a misspelled lint isn't silently ignored. Denying `unknown_lints` catches typos in `#![deny(...)]` attributes, but **not** in `[workspace.lints]`: see "Departures" below.
 
 **`xtask`** (Rust only; no shell)
 
@@ -97,10 +97,24 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 
 **Acceptance**
 
-- [ ] `cargo xtask check` passes on the empty workspace.
-- [ ] `mt-cli --help` and `mt-server --help` run.
-- [ ] A deliberately bad line (for example an `unwrap()` in library code) fails `cargo xtask check`. Try it, then remove it.
-- [ ] `unknown_lints` is denied, and every configured lint exists in the installed toolchain.
+- [x] `cargo xtask check` passes on the empty workspace.
+- [x] `mt-cli --help` and `mt-server --help` run.
+- [x] A deliberately bad line (for example an `unwrap()` in library code) fails `cargo xtask check`. Try it, then remove it.
+- [x] `unknown_lints` is denied, and every configured lint exists in the installed toolchain. A misspelled lint in `[workspace.lints]` fails `cargo xtask check` (see "Departures" below).
+
+**Departures from the plan, found while implementing 0.1**
+
+- **`unknown_lints = "deny"` does not catch a typo in `[workspace.lints]`.** Cargo passes those as command-line flags, and rustc reports an unknown command-line lint as a plain warning that neither `-D warnings` nor `-D unknown-lints` escalates. The `clippy` step in `xtask` therefore fails when clippy's output contains that warning. In-source `#![deny(clippy::typo)]` is a hard error.
+- **`clippy::redundant_pub_crate` is allowed workspace-wide.** It demands `pub` in private modules, which contradicts both `unreachable_pub` (denied) and the `pub(crate)`-by-default rule. The reason is recorded in `Cargo.toml`.
+- **`clippy::multiple_crate_versions` is allowed workspace-wide**, because `cargo deny` bans duplicates and records exceptions in `deny.toml`.
+- **The `no_std` lints are denied in `mt-synth/src/lib.rs`, not in the workspace table**, because they would flag every `std` crate.
+- **`unsafe_code = "forbid"` cannot be overridden locally.** Step 0.10's `mt-synth-wasm` will therefore have to opt out of `[lints] workspace = true` and carry its own lint table.
+- **No license is set.** None has been chosen, so `[workspace.package]` has `publish = false` and `deny.toml` ignores private crates. Revisit when a license is chosen.
+- **`mt-io` has no dependency on `mt-core` yet.** The new `unused_dependencies` cargo lint warns on an unused dependency. Add it with the first use.
+- **`mt-cli` and `mt-server` accept no options yet.** The `--scores` and `--port` options arrive with 0.11, so the argument structs are empty until a field is read.
+- `clippy.toml` also sets `doc-valid-idents` for proper names such as MusicXML.
+- `rust-toolchain.toml` makes rustup update `stable` and install the wasm target on first use.
+- On Windows, building needs the Windows SDK, and Smart App Control blocks freshly built executables. Verification here ran under WSL2 (Ubuntu), with `CARGO_TARGET_DIR` on the Linux filesystem.
 
 ## 0.2 Pitch and interval
 
