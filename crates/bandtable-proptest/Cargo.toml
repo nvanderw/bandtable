@@ -1,0 +1,10 @@
+[package]
+name = "mt-proptest"
+description = "Seeded ChaCha8 generator and a property-test harness with shrinking and regression files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

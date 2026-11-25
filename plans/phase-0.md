@@ -148,7 +148,8 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 
 **Acceptance**
 
-- [ ] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (see "Dependency policy" below). The generator matches published test vectors. The crate is in AGENTS.md §1 and in the `deny.toml` ledger.
+- [x] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (`mt-proptest`; see "Dependency policy" below). The generator matches published test vectors (draft-strombergson TC1 for 8 rounds, and the 20-round block function against its zero-key vector). The crate is in AGENTS.md §1 and in the `deny.toml` ledger.
+  - Design: generators are plain functions over a `Source` that records every draw, and shrinking works on the recorded draw sequence, so composite generators shrink without per-type code. Shrunk failures are appended to `<crate>/tests/regressions/<property>.txt`, which is committed and replayed first.
 - [ ] Generators for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `testing` feature.
 - [ ] Property: associativity, identity, inverses and commutativity of `Interval`.
 - [ ] Property: `tpc(p + i) = tpc(p) + i.fifths()`; `midi(p + i) = midi(p) + i.semitones` when in range; `(p + i) − p = i`.
