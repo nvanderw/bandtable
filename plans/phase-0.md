@@ -66,10 +66,10 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - The root `Cargo.toml` has:
   - `[workspace]` with `members = ["crates/*", "xtask"]` and `exclude = ["fuzz"]`;
   - `[workspace.package]` with `edition = "2024"` and the license;
-  - `[workspace.dependencies]` pinning every third-party crate in one place.
+  - `[workspace.dependencies]`, empty: there are no third-party crates unless the project owner approves one (AGENTS.md §12).
 - `rust-toolchain.toml`: `channel = "stable"`, components `rustfmt` and `clippy`, target `wasm32-unknown-unknown`.
 - `.cargo/config.toml` sets `[alias] xtask = "run --package xtask --"`.
-- Crates created now: `mt-core`, `mt-io`, `mt-synth`, `mt-cli` (bin, `clap`), `mt-server` (lib + bin) and `xtask`.
+- Crates created now: `mt-core`, `mt-io`, `mt-synth`, `mt-cli` (bin, hand-written argument parsing), `mt-server` (lib + bin) and `xtask`.
   - Each starts with a module doc comment stating its responsibility and the crates it may depend on (AGENTS.md §1).
   - Phase 1+ crates are not created yet.
 
@@ -111,7 +111,8 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - **`unsafe_code = "forbid"` cannot be overridden locally.** Step 0.10's `mt-synth-wasm` will therefore have to opt out of `[lints] workspace = true` and carry its own lint table.
 - **No license is set.** None has been chosen, so `[workspace.package]` has `publish = false` and `deny.toml` ignores private crates. Revisit when a license is chosen.
 - **`mt-io` has no dependency on `mt-core` yet.** The new `unused_dependencies` cargo lint warns on an unused dependency. Add it with the first use.
-- **`mt-cli` and `mt-server` accept no options yet.** The `--scores` and `--port` options arrive with 0.11, so the argument structs are empty until a field is read.
+- **`mt-cli`, `mt-server` and `xtask` parse their arguments by hand, and `xtask` has no error crate.** The project owner made "minimal external libraries, invent it ourselves" a hard rule after 0.1 was first committed (AGENTS.md §12), so `clap` and `anyhow` were removed. Only `--help` and `--version` exist; `--scores` and `--port` arrive with 0.11.
+- **`deny.toml` is the dependency ledger.** `[bans] allow` lists our own crates, so any other crate fails `cargo deny check`. Tested with a throwaway dependency. A new workspace crate must be added to that list when it is created.
 - `clippy.toml` also sets `doc-valid-idents` for proper names such as MusicXML.
 - `rust-toolchain.toml` makes rustup update `stable` and install the wasm target on first use.
 - On Windows, building needs the Windows SDK, and Smart App Control blocks freshly built executables. Verification here ran under WSL2 (Ubuntu), with `CARGO_TARGET_DIR` on the Linux filesystem.
@@ -589,7 +590,8 @@ Module: `mt-cli/src/check/`.
 ## Decisions
 
 - **MusicXML stays in Phase 0.** The exit criterion only needs `**kern`, but the kern-vs-MusicXML equivalence test (0.8) is a cheap, objective oracle for the IR. If Phase 0 drags, 0.8 is the step to move to Phase 1.
-- **The server is `axum`, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later.
+- **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" above.
+- **Minimal external libraries, written in-house** (AGENTS.md §12), and **the most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both were set by the project owner after 0.1 was first committed.
 - **Committed fixtures are our own encodings.** The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only.
 - **Voices belong to parts, and staff is per event** (0.4). This allows cross-staff voices.
 - **`Score` can only be made through a validating builder** (0.4).
@@ -599,6 +601,22 @@ Module: `mt-cli/src/check/`.
 - **The playback adapter lives in the `mt-server` library and `mt-cli` depends on it** (0.9).
 - **There's a new crate, `mt-synth-wasm`, with a raw C ABI and no `wasm-bindgen`.** AGENTS.md §1 is updated in 0.10.
 - **All automation is in `xtask`** (0.1, 0.10, 0.11), so nothing depends on a shell.
+
+## Dependency policy: what it changes in later steps
+
+AGENTS.md §12 makes writing it ourselves the default, and an approved third-party crate the exception. Where a step below names a crate, the rule wins. Each step starts from the in-house column. A step that really needs the crate asks the project owner first and records the approval (§12); nothing below is approved yet.
+
+| Step | The plan names | In-house instead (default), or a decision for the owner |
+|---|---|---|
+| 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to AGENTS.md §1 and to the `deny.toml` ledger. |
+| 0.3 | `num-rational` | A checked rational type in `mt-core`, with no panics on overflow. |
+| 0.6 | `cargo fuzz` (libFuzzer) | The never-panic property tests cover the guarantee on stable. The fuzz target needs `libfuzzer-sys`: **decision for the owner**, or drop that acceptance item. |
+| 0.7 | none named | Hand-written standard MIDI file reader and writer. |
+| 0.8 | `quick-xml`, `zip` | A hand-written XML reader. `.mxl` needs ZIP and Inflate: write them, or **decision for the owner**, or defer `.mxl`. |
+| 0.9 | `libm`, `hound`, `rustfft` | Our own `sin`, WAV writer and a small test FFT. |
+| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | An HTTP/1.1 server over `std::net`, JSON writing and parsing, and TS type generation in `xtask`. This is the largest piece: **decision for the owner** on scope. |
+| 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | npm packages count too. **Decision for the owner** on which build tools are acceptable. |
+| Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md still names `num-rational`, `quick-xml`, `midly`, `hound`, `axum` and `rmcp`, and is not edited here; those mentions are superseded by AGENTS.md §12. |
 
 ## Risks
 
