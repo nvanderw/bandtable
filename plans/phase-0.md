@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.3) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.4) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -19,7 +19,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 
 - [x] [0.1 Workspace skeleton, lint config and `xtask`](#01-workspace-skeleton)
 - [x] [0.2 Pitch and interval](#02-pitch-and-interval)
-- [ ] [0.3 Time and meter](#03-time-and-meter)
+- [x] [0.3 Time and meter](#03-time-and-meter)
 - [ ] [0.4 Score IR](#04-score-ir)
 - [ ] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
 - [ ] [0.6 `**kern` parser](#06-kern-parser)
@@ -204,11 +204,20 @@ Modules: `mt-core/src/time/` and `mt-core/src/meter/` (`time_signature`, `hierar
 
 **Acceptance**
 
-- [ ] Property: `Rational` field laws (associativity, commutativity, distributivity, inverses) wherever the checked operations succeed; results are always in lowest terms; nothing panics on any input, including `i64::MIN`.
-- [ ] Property: a tuplet of n notes of value d/n sums to exactly d, for any n and d; `Time` and `Duration` arithmetic never panics (it returns `None` on overflow).
-- [ ] Metric weights for 2/2, 3/4, 4/4, 6/8 and 9/8 match hand-computed grids.
-- [ ] Property: every level of a generated `Meter` divides the level above it.
-- [ ] Validation tests for a pickup, a bar split by a mid-bar repeat sign (two units, one number, as in `chor001.krn`), a short bar in the middle (a violation) and an overfull bar (a violation).
+- [x] Property: `Rational` field laws (associativity, commutativity, distributivity, inverses) wherever the checked operations succeed; results are always in lowest terms; nothing panics on any input, including `i64::MIN`.
+- [x] Property: a tuplet of n notes of value d/n sums to exactly d, for any n and d; `Time` and `Duration` arithmetic never panics (it returns `None` on overflow).
+- [x] Metric weights for 2/2, 3/4, 4/4, 6/8 and 9/8 match hand-computed grids.
+- [x] Property: every level of a generated `Meter` divides the level above it.
+- [x] Validation tests for a pickup, a bar split by a mid-bar repeat sign (two units, one number, as in `chor001.krn`), a short bar in the middle (a violation) and an overfull bar (a violation).
+
+**Departures from the plan, found while implementing 0.3**
+
+- **`Meter` has a half-measure level in 4/4 and 4/2** (levels 1 → 1/2 → 1/4 → 1/8 → 1/16), so the strong beats 1 and 3 outweigh 2 and 4, as in GTTM's grid. Other simple meters have only the measure and the beat, and the beat then splits in two down to the 16th. The plan did not say; the hand-computed grids in the tests record the choice.
+- **`TimeSignature` is limited to numerators 1–255 and power-of-two denominators up to 128.** That makes every level an exact whole number of 128th notes, so building a `Meter` cannot fail.
+- **`Measure::new` takes a `MeasureLengths { nominal, actual }`**, because clippy's argument limit (5) would otherwise be exceeded.
+- **`MeasureViolation::NumberOverfull` only fires for two or more units sharing a number.** A single overfull unit is already `Overfull`.
+- **The numbering rule is applied by the importers (0.6, 0.8), not here.** `Measure` stores the numbers it is given, and `validate_measures` checks index, contiguity, short and overfull units and shared numbers.
+- `Rational` stays our own, as the plan's dependency table says. The owner may still switch to a math library.
 
 ## 0.4 Score IR
 
