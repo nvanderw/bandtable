@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.7) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.8) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -23,7 +23,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.4 Score IR](#04-score-ir)
 - [x] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
 - [x] [0.6 `**kern` parser](#06-kern-parser)
-- [ ] [0.7 MIDI export and import](#07-midi)
+- [x] [0.7 MIDI export and import](#07-midi)
 - [ ] [0.8 MusicXML import](#08-musicxml-import)
 - [ ] [0.9 Synth port and `mt-cli render`](#09-synth-port)
 - [ ] [0.10 WASM build](#010-wasm-build)
@@ -440,10 +440,18 @@ Module: `mt-io/src/midi/` (`export`, `import`).
 
 **Acceptance**
 
-- [ ] Property: for generated scores, `Score → SMF → PianoRoll` matches `Score → PianoRoll` (same pitches and order, onsets within one tick).
-- [ ] Property: import never panics on arbitrary bytes, including declared chunk lengths larger than the input.
-- [ ] Unit tests: running status, a velocity-0 note-off, overlapping notes on the same pitch, the same pitch on two channels, a note-on that is never closed, and export that never uses channel index 9.
-- [ ] A fuzz target for import builds.
+- [x] Property: for generated scores, `Score → SMF → PianoRoll` matches `Score → PianoRoll` (same pitches and order, onsets within one tick). Checked over `arbitrary_score` with the default tempo, and over `arbitrary_notation_score` (tempo markings) with `fermata_stretch = 2`, so stretched fermata tempos go through the tempo events too. The tolerance is two ticks at the slowest generated tempo (export and import each round once).
+- [x] Property: import never panics on arbitrary bytes, including declared chunk lengths larger than the input, and on exported files with bytes overwritten.
+- [x] Unit tests: running status, a velocity-0 note-off, overlapping notes on the same pitch, the same pitch on two channels, a note-on that is never closed, and export that never uses channel index 9.
+- [x] A fuzz target for import builds (`fuzz/fuzz_targets/midi_import.rs`; 807,543 executions in 30 s under WSL found no crash).
+
+**Departures from the plan, found while implementing 0.7**
+
+- **`mt_core::performance::Performance`** (new) holds the played score, its sounding notes and the tempo map. `PianoRoll::from_score` and the MIDI exporter both use it, so a fermata stretch becomes tempo events in the SMF and both views place notes alike.
+- **The round-trip compares notes by start and end times per (part, key), not as pairs.** Two same-pitch notes of one part, one nested inside the other, are paired differently by first-in-first-out on one channel: MIDI cannot say which ends first. Onsets, ends and pitches all still match within the tolerance.
+- **An exported file's track 0 is the conductor**, so an imported voice's `part` is the track index and part *n* of the score is track *n* + 1.
+- **Imported piano rolls get measures** from the time-signature events (4/4 where there are none) up to the last note, which the plan did not ask for but the roll display needs.
+- A note-off with no note-on is ignored with a warning, and a data byte with its top bit set is an `InvalidEvent`. System messages other than sysex are an error (none appear in files this project writes).
 
 ## 0.8 MusicXML import
 
