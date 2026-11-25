@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.6) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.7) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -22,7 +22,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.3 Time and meter](#03-time-and-meter)
 - [x] [0.4 Score IR](#04-score-ir)
 - [x] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
-- [ ] [0.6 `**kern` parser](#06-kern-parser)
+- [x] [0.6 `**kern` parser](#06-kern-parser)
 - [ ] [0.7 MIDI export and import](#07-midi)
 - [ ] [0.8 MusicXML import](#08-musicxml-import)
 - [ ] [0.9 Synth port and `mt-cli render`](#09-synth-port)
@@ -397,13 +397,25 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 
 **Acceptance**
 
-- [ ] Each submodule has unit tests for its own grammar: the spine engine on spine-only inputs, the token parser on tokens alone.
-- [ ] Property: the token parser round-trips with a token printer (`parse ∘ print = id`) on generated tokens.
-- [ ] Property: a generated `Score` (from 0.4's generator), printed as kern by a test-only writer and parsed again, gives back the same score.
-- [ ] Each fixture has a test asserting its full expected IR.
-- [ ] Property: the parser never panics on arbitrary bytes, or on fixtures with lines mutated, and terminates within a bound on work proportional to input size.
-- [ ] Each fixture, converted to CRLF **at test time** (never committed; see `.gitattributes`), parses to the same IR as the LF original.
-- [ ] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`, under WSL or Linux), with the fixtures as its seed corpus. `libfuzzer-sys` is approved (AGENTS.md §12). The never-panic property above still carries the guarantee on every platform.
+- [x] Each submodule has unit tests for its own grammar: the spine engine on spine-only inputs, the token parser on tokens alone.
+- [x] Property: the token parser round-trips with a token printer (`parse ∘ print = id`) on generated tokens.
+- [x] Property: a generated `Score` (from 0.4's generator), printed as kern by a test-only writer and parsed again, gives back the same score. The generator is `try_arbitrary_notation_score`, restricted to what kern can express (see below).
+- [x] Each fixture has a test asserting its full expected IR.
+- [x] Property: the parser never panics on arbitrary bytes, or on fixtures with lines mutated, and terminates within a bound on work proportional to input size (a 2,000-bar file parses in one pass; every loop advances through the input).
+- [x] Each fixture, converted to CRLF **at test time** (never committed; see `.gitattributes`), parses to the same IR as the LF original.
+- [x] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`, under WSL or Linux), with the fixtures as its seed corpus. `libfuzzer-sys` is approved (AGENTS.md §12). The never-panic property above still carries the guarantee on every platform. Verified under WSL with nightly 2026-11-24 and cargo-fuzz 0.13.2, which the project owner approved installing; a 30-second run (71,449 executions) over the fixtures found no crash.
+
+**Departures from the plan, found while implementing 0.6**
+
+- **Real bugs found by the round-trip property:** after a `*v` removes the earliest-finishing column, the clock must advance to the remaining columns' next onset; and kern can start a sub-spine only at a time where a line exists (the new spine starts at the *next line's* time), so the generator starts a sub-voice only at a note boundary of its part's main voice. A run of adjacent `*v` fields joins them all into one spine (Humdrum's rule), so the test writer joins one part per line.
+- **Notation-shaped generator.** `mt_core::score::try_arbitrary_notation_score` (one staff per part, no transposition, no gaps, first voice spans the piece, one optional sub-voice) is what every notation format can express. 0.7 and 0.8 reuse it.
+- **Bars whose length differs from the time signature** are real music in some editions (`chor130.krn` has an eight-beat bar in 4/4 and a two-beat bar, both marked in the file by `!! 8 beats in this measure`). A unit longer than the time signature, or a short unit between two ordinary barlines, takes its own length as its nominal length, with a warning. Pickups, last bars and bars next to repeat or section barlines keep the time signature's length, so `validate_measures` still catches those mistakes. Fixture: `irregular_bars.krn`.
+- **A data line whose fields are all `.` is ignored with a warning** (`chor177.krn` has one). Fixture-level test: `errors_name_the_line_and_field`.
+- **A quick pre-check of the corpus** (a throwaway test, since removed) parsed 370 of 370 `data/bach-370-chorales` files after those two fixes. 0.13 still owns the full check (sounding notes, piano roll, MIDI round trip) and its acceptance.
+- **`*MM100` is read as quarter notes per minute.** Section labels `*>A` become `Section`s running to the next label; `*>[A,A,B]` and `*>norep[A,B]` become expansions named `default` and `norep`.
+- **`Metadata::reference_records` holds the raw values.** The title (`OTL…` or `title`), composer (`COM`) and catalog number (`SCT`) are entity-decoded; an unknown entity is kept verbatim with a warning.
+- **`latin1_entities.krn` is committed as UTF-8**, since the Write tool cannot make invalid UTF-8; the test turns it into ISO-8859-1 bytes at run time, as it does for CRLF.
+- **Tie checks happen in the parser too**, with line and field, because the builder's `UnmatchedTie` has no line numbers.
 
 ## 0.7 MIDI
 
