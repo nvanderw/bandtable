@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.5) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.6) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -21,7 +21,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.2 Pitch and interval](#02-pitch-and-interval)
 - [x] [0.3 Time and meter](#03-time-and-meter)
 - [x] [0.4 Score IR](#04-score-ir)
-- [ ] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
+- [x] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
 - [ ] [0.6 `**kern` parser](#06-kern-parser)
 - [ ] [0.7 MIDI export and import](#07-midi)
 - [ ] [0.8 MusicXML import](#08-musicxml-import)
@@ -321,10 +321,19 @@ Module: `mt-core/src/performance/` (`seconds`, `tempo_map`, `options`, `piano_ro
 
 **Acceptance**
 
-- [ ] Property: the exact (rational) seconds increase strictly with time, for any tempo map with positive tempos. After conversion, `seconds_at` is monotone non-decreasing. It is not strictly increasing, because two distinct rationals can round to the same `f64`.
-- [ ] Property: the piano roll has one note per sounding note of positive duration, with `start ≤ end` after conversion and `start < end` in exact seconds.
-- [ ] A tempo change mid-piece, and a fermata stretch that shifts later onsets, give hand-computed seconds.
-- [ ] A unison between two voices gives two roll notes.
+- [x] Property: the exact (rational) seconds increase strictly with time, for any tempo map with positive tempos. After conversion, `seconds_at` is monotone non-decreasing. It is not strictly increasing, because two distinct rationals can round to the same `f64`.
+- [x] Property: the piano roll has one note per sounding note of positive duration, with `start ≤ end` after conversion and `start < end` in exact seconds.
+- [x] A tempo change mid-piece, and a fermata stretch that shifts later onsets, give hand-computed seconds.
+- [x] A unison between two voices gives two roll notes.
+
+**Departures from the plan, found while implementing 0.5**
+
+- **The score stores tempo markings** (`Score::tempo_changes`, `TempoChange { at, bpm }`, and `ScoreBuilder::tempo_change`), which 0.4 did not have. Kern's `*MM` (0.6) and MusicXML's `sound tempo` (0.8) need somewhere to go. `unfold` carries them, repeating the tempo in force at the start of a repeated section.
+- **`QuarterBpm` is an exact positive `Rational`**, in `mt_core::time`, and `fermata_stretch` is a `Rational` too (the plan said `1.0`). Everything stays exact until the one conversion to seconds.
+- **`PerformanceOptions` gained `override_bpm: Option<QuarterBpm>`**, for `mt-cli render --bpm`. `default_bpm` (80) applies only where the score has no marking.
+- **The rational → `f64` conversion is our own and correctly rounded** (integer arithmetic, then one rounding to 53 bits with round-half-even). `as` casts are denied, and two separate `f64` conversions followed by a division would not be monotone for very close values. Property-tested for monotonicity and against hardware division where both operands are exact.
+- **`seconds_at` returns `Option<Seconds>`** (`None` on rational overflow) rather than `Seconds`.
+- **`RollNote` has a `voice: RollVoiceId` and the part index**; `PianoRoll::voices` lists `(id, part index, part name)`. Voice ids are positions, so MIDI import (0.7) can number (track, channel) pairs the same way. `PianoRoll::new` and `RollNote::new` are public for that.
 
 ## 0.6 `**kern` parser
 
