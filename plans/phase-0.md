@@ -448,7 +448,7 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 **Crate setup**
 
-- `mt-synth` is `#![no_std]` + `alloc`, with our own `sin` (used only when tables are built, never in `render`). Its accuracy against `f64::sin` is tested on the host.
+- `mt-synth` is `#![no_std]` + `alloc`, and uses the approved `libm` crate for `sin` (AGENTS.md §12). `sin` is used only when tables are built, never in `render`.
 - It denies `clippy::indexing_slicing` and `clippy::panic`, and also the `no_std` lints (`std_instead_of_core` and the others; AGENTS.md §3).
 
 **Modules**
@@ -502,7 +502,7 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 - [ ] Property: both band-limit invariants (AGENTS.md §7), over shape and every f in (0, sr/2):
   - the highest harmonic in the chosen table × f ≤ sr/2;
   - every table's highest harmonic ≤ N/8.
-- [ ] Alias spectrum tests, with a small test-only FFT of our own:
+- [ ] Alias spectrum tests, using `rustfft` as a dev-dependency of `mt-synth` (approved, AGENTS.md §12; the tests link `std` under `cfg(test)`):
   - Render a 5 kHz square at 48 kHz. Energy at the alias frequencies must be below −80 dB relative to the fundamental.
   - Render a 40 Hz saw at 48 kHz. Every spectral peak away from the harmonics of 40 Hz must be below −80 dB relative to the fundamental.
   - The estimate behind that bound: the worst single image is the top harmonic (1/512, −54 dB) attenuated by sinc²(7/8) (−34 dB), so about −88 dB.
@@ -590,13 +590,13 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Wire types**
 
-- DTOs in `wire` map from `mt-core` types and write JSON with our own writer. `mt-core` knows nothing about JSON.
-- `cargo xtask codegen` writes the TS types to `web/src/generated/` (with LF line endings), from a description of the DTOs kept in Rust.
+- DTOs in `wire` map from `mt-core` types and derive `serde::Serialize` and `ts_rs::TS` (both approved, AGENTS.md §12). JSON is written with `serde_json`. `mt-core` knows nothing about serde or JSON.
+- `cargo xtask codegen` has `ts-rs` write the TS types to `web/src/generated/`, and checks that the files have LF line endings.
 - `cargo xtask check` fails if the files on disk differ from a fresh generation.
 
 **Acceptance**
 
-- [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with our own JSON parser in tests).
+- [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with `serde_json` parsing).
 - [ ] Route tests that call the request handler directly, without a socket, against the fixtures directory: listing, a successful view with attribution, a 422, a rejected unknown id (including `../` and percent-encoded `..%2f` ids), a foreign `Host` (421) and an oversized header (431).
 - [ ] Property: the route handler never panics on an arbitrary method, path and headers.
 - [ ] The server refuses to start on a scores directory with no `ATTRIBUTION.txt`.
@@ -677,7 +677,7 @@ Module: `mt-cli/src/check/`.
 
 - **MusicXML stays in Phase 0.** The exit criterion only needs `**kern`, but the kern-vs-MusicXML equivalence test (0.8) is a cheap, objective oracle for the IR. If Phase 0 drags, 0.8 is the step to move to Phase 1.
 - **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" below. It is local only: it binds `127.0.0.1` and checks `Host` (0.11).
-- **Minimal external libraries, with the music and audio core always written in-house** (AGENTS.md §12). Infrastructure dependencies approved on 2026-11-25: `zip`, `libfuzzer-sys`, an HTTP server crate and the TypeScript toolchain.
+- **Minimal external libraries, with the music and audio core always written in-house** (AGENTS.md §12). Dependencies approved on 2026-11-25: math libraries (`libm`, `rustfft`), `zip`, `libfuzzer-sys`, `serde`, `serde_json`, `ts-rs`, an HTTP server crate and the TypeScript toolchain.
 - **The most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both rules were set by the project owner after 0.1 was first committed.
 - **Committed fixtures are our own encodings**, of original music or of public-domain printed editions. The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only, and no fixture is transcribed from them.
 - **Whatever the server shows carries its attribution** (0.11, AGENTS.md §6).
@@ -695,17 +695,17 @@ Module: `mt-cli/src/check/`.
 
 ## Dependency policy: what it changes in later steps
 
-AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) never uses third-party crates. Infrastructure may use the dependencies the owner approved on 2026-11-25: the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), an HTTP server crate chosen at 0.11 (the owner confirms the specific crate), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open except the choice of HTTP crate at 0.11.
+AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) uses no third-party crates except numerical math libraries. Approved by the owner on 2026-11-25: math libraries (`libm` and `rustfft` in 0.9), the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), `serde`, `serde_json` and `ts-rs` (0.11), an HTTP server crate chosen at 0.11 (the owner confirms the specific crate), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open except the choice of HTTP crate at 0.11.
 
 | Step | The original plan named | Now |
 |---|---|---|
 | 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to AGENTS.md §1 and to the `deny.toml` ledger. |
-| 0.3 | `num-rational` | A checked rational type in `mt-core`, with no panics on overflow. |
+| 0.3 | `num-rational` | Still ours: a checked rational type in `mt-core`, with no panics on overflow. `num-rational` panics on overflow, and the score IR needs checked arithmetic. The owner may reverse this, since a math library is now allowed. |
 | 0.6 | `cargo fuzz` (libFuzzer) | Approved: `libfuzzer-sys`, in `fuzz/` only. The never-panic property tests still carry the guarantee on every platform. |
 | 0.7 | none named | Hand-written standard MIDI file reader and writer (music format: always ours). A fuzz target is added. |
 | 0.8 | `quick-xml`, `zip` | A hand-written XML reader. Approved: the `zip` crate for the `.mxl` container only, with our limits around it. A fuzz target is added. |
-| 0.9 | `libm`, `hound`, `rustfft` | Our own `sin`, WAV writer and a small test FFT. |
-| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | Approved: an HTTP server crate, chosen at the start of 0.11 and confirmed by the owner. Still ours: JSON writing and parsing, TS type generation in `xtask`, and the route handler. serde and `ts-rs` are not approved. |
+| 0.9 | `libm`, `hound`, `rustfft` | Approved: `libm` (`sin`) and `rustfft` (test-only FFT), as math libraries. Still ours: the WAV writer, because WAV is an audio file format. |
+| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | Approved: an HTTP server crate, chosen at the start of 0.11 and confirmed by the owner, plus `serde`, `serde_json` and `ts-rs` for the wire DTOs. Still ours: the route handler. |
 | 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | Approved: all of them except `fast-check`, in `web/` only. |
 | Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md no longer names crates. |
 
