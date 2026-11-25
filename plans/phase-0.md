@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.4) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.5) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -20,7 +20,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.1 Workspace skeleton, lint config and `xtask`](#01-workspace-skeleton)
 - [x] [0.2 Pitch and interval](#02-pitch-and-interval)
 - [x] [0.3 Time and meter](#03-time-and-meter)
-- [ ] [0.4 Score IR](#04-score-ir)
+- [x] [0.4 Score IR](#04-score-ir)
 - [ ] [0.5 Tempo map and piano roll](#05-tempo-map-and-piano-roll)
 - [ ] [0.6 `**kern` parser](#06-kern-parser)
 - [ ] [0.7 MIDI export and import](#07-midi)
@@ -279,14 +279,23 @@ Modules: `mt-core/src/key/` (`key_signature`, `mode`) and `mt-core/src/score/` (
 
 **Acceptance**
 
-- [ ] A generator (in-house harness, `testing` feature) produces valid scores via the builder, for use by later steps. It includes voices with partial spans and staves with transpositions.
-- [ ] Property: every score the builder accepts passes `validate()`. Sounding notes preserve total sounding duration per voice and never overlap within a voice.
-- [ ] Tie chains across barlines, chords with some notes tied, and an enharmonic tie (an error) are tested.
-- [ ] A voice that exists for only two beats of a measure (a sub-spine) is accepted. A gap with no rest and no explicit gap inside a span is a violation.
-- [ ] A B♭-clarinet staff (transposition (−1, −2)): written D5 sounds as C5, and written F♯4 sounds as E4 (not F♭4). Its written key signature of two sharps corresponds to concert C major.
-- [ ] Every `Violation` variant has a test that triggers it.
-- [ ] A unison between two voices stays two sounding notes.
-- [ ] `unfold` with `[A,A,B]` repeats section A's events with shifted onsets.
+- [x] A generator (in-house harness, `testing` feature) produces valid scores via the builder, for use by later steps. It includes voices with partial spans and staves with transpositions.
+- [x] Property: every score the builder accepts passes `validate()`. Sounding notes preserve total sounding duration per voice and never overlap within a voice (a voice's chord notes sound together by design, so the property is checked per voice and pitch).
+- [x] Tie chains across barlines, chords with some notes tied, and an enharmonic tie (an error) are tested.
+- [x] A voice that exists for only two beats of a measure (a sub-spine) is accepted. A gap with no rest and no explicit gap inside a span is a violation.
+- [x] A B♭-clarinet staff (transposition (−1, −2)): written D5 sounds as C5, and written F♯4 sounds as E4 (not F♭4). Its written key signature of two sharps corresponds to concert C major.
+- [x] Every `Violation` variant has a test that triggers it.
+- [x] A unison between two voices stays two sounding notes.
+- [x] `unfold` with `[A,A,B]` repeats section A's events with shifted onsets.
+
+**Departures from the plan, found while implementing 0.4**
+
+- **`Score` has `sections: Vec<Section>`** (label, start, end) next to `expansions`. `unfold` needs the extent of each section, and an expansion alone is only a list of labels. An `Expansion` is `{ name, order }`.
+- **A unfolded score has no sections or expansions of its own**, and keeps the *notated* bar numbers, so bars repeat (1, 1, 2). `validate_measures` therefore treats a run of units with one number as a split bar only when every unit in it is short; a run containing a whole measure is a bar played again. Ties that lose their partner at a jump are cleared (the two notes sound separately).
+- **All staves of a part share one transposition in the generator.** Per-staff transpositions are still allowed by the IR, but a tie chain takes the pitch of its first event's staff, so a voice that crosses staves with different transpositions would be inconsistent. Phase 0 does not need that case; `sounding_notes` does not reject it.
+- **The builder checks that a tie has *a* partner in the adjacent event; `sounding_notes` checks that it is the same spelled pitch.** An enharmonic tie, or a tie across voices, passes the builder and is a typed `TieError` (bar, voice, pitch) in the sounding view, as the plan said. Step 0.13 shows whether real data needs anything more lenient.
+- **`SpelledPitch::transposed` and `interval_from`** are the named forms of `+` and `−` (clippy's arithmetic lint rejects the operators on library types).
+- `Staff` has public timeline fields (`clefs`, `key_signatures`, `transpositions`), since they carry no invariant beyond their own ordering.
 
 ## 0.5 Tempo map and piano roll
 
