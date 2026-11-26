@@ -1,0 +1,110 @@
+//! The exported C ABI: four functions over an opaque [`Engine`] handle.
+//!
+//! Every function is a thin wrapper: it checks the handle for null and calls the safe
+//! [`engine`](crate::engine) module, where the logic and its tests live.
+
+use crate::engine::{Engine, NoteRequest, Status};
+
+/// Builds a synth and returns its handle. The handle is never freed: a worklet lives as long as
+/// its page.
+#[unsafe(no_mangle)]
+pub extern "C" fn synth_new(sample_rate: f32) -> *mut Engine {
+    Box::into_raw(Box::new(Engine::new(sample_rate)))
+}
+
+/// Schedules a note, with seconds counted from the next sample to render. Returns a
+/// [`Status`] code.
+///
+/// # Safety
+///
+/// `handle` must be null or a pointer returned by [`synth_new`], with no other reference to it
+/// alive during the call (the worklet is single-threaded).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_schedule(
+    handle: *mut Engine,
+    key: u32,
+    start_seconds: f64,
+    end_seconds: f64,
+    frequency_hz: f32,
+    velocity: f32,
+) -> u32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return Status::NullHandle.code();
+    };
+    engine
+        .schedule(NoteRequest {
+            key,
+            start_seconds,
+            end_seconds,
+            frequency_hz,
+            velocity,
+        })
+        .code()
+}
+
+/// Stops every voice and drops every waiting event.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    if let Some(engine) = unsafe { handle.as_mut() } {
+        engine.clear();
+    }
+}
+
+/// Renders `frames` (at most 128) mono samples and returns a pointer to them, valid until the
+/// next call. Returns null for a null handle or too many frames.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_render(handle: *mut Engine, frames: u32) -> *const f32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return core::ptr::null();
+    };
+    let Ok(frames) = usize::try_from(frames) else {
+        return core::ptr::null();
+    };
+    match engine.render(frames) {
+        Some(_) => engine.buffer_pointer(),
+        None => core::ptr::null(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_null_handle_is_reported_not_dereferenced() {
+        // SAFETY: null is explicitly allowed by every function's contract.
+        let status = unsafe { synth_schedule(core::ptr::null_mut(), 1, 0.0, 1.0, 440.0, 1.0) };
+        assert_eq!(status, Status::NullHandle.code());
+        // SAFETY: as above.
+        unsafe { synth_clear(core::ptr::null_mut()) };
+        // SAFETY: as above.
+        assert!(unsafe { synth_render(core::ptr::null_mut(), 128) }.is_null());
+    }
+
+    #[test]
+    fn the_whole_abi_round_trips_through_a_handle() {
+        let handle = synth_new(8000.0);
+        // SAFETY: `handle` comes from `synth_new` and is used by this thread only.
+        let status = unsafe { synth_schedule(handle, 1, 0.0, 1.0, 440.0, 1.0) };
+        assert_eq!(status, Status::Ok.code());
+        // SAFETY: as above.
+        assert!(!unsafe { synth_render(handle, 128) }.is_null());
+        // SAFETY: as above.
+        assert!(unsafe { synth_render(handle, 129) }.is_null());
+        // SAFETY: as above.
+        unsafe { synth_clear(handle) };
+        // SAFETY: `handle` came from `Box::into_raw` in `synth_new` and is not used again.
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}

@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.10) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.11) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -26,7 +26,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.7 MIDI export and import](#07-midi)
 - [x] [0.8 MusicXML import](#08-musicxml-import)
 - [x] [0.9 Synth port and `mt-cli render`](#09-synth-port)
-- [ ] [0.10 WASM build](#010-wasm-build)
+- [x] [0.10 WASM build](#010-wasm-build)
 - [ ] [0.11 Server](#011-server)
 - [ ] [0.12 Web shell](#012-web-shell)
 - [ ] [0.13 Exit check over all chorales](#013-exit-check)
@@ -629,10 +629,17 @@ Crate: `mt-synth-wasm`, plus `xtask/src/wasm/`.
 
 **Acceptance**
 
-- [ ] The wrapper's logic compiles natively, and its seconds-to-frames conversion and status codes have unit tests.
-- [ ] `cargo xtask wasm` succeeds, and `cargo xtask check` now includes it.
-- [ ] The module size is under budget. `xtask` checks it and fails if it's over.
-- [ ] The AGENTS.md §1 table includes `mt-synth-wasm`.
+- [x] The wrapper's logic compiles natively, and its seconds-to-frames conversion and status codes have unit tests.
+- [x] `cargo xtask wasm` succeeds, and `cargo xtask check` now includes it.
+- [x] The module size is under budget. `xtask` checks it and fails if it's over. (46,960 bytes against 204,800.)
+- [x] The AGENTS.md §1 table includes `mt-synth-wasm`.
+
+**Done (2026-11-25)**
+
+- The safe logic is `mt_synth_wasm::engine` (`Engine`, `Status`, `NoteRequest`), and `ffi` is only null checks and pointer plumbing. Seconds count from the *next sample to render*, via `Synth::frame_after`, so the loader calls `synth_clear` and then schedules the whole piece. A note's on and off events are queued as a pair or not at all, so a full queue cannot leave a note sounding forever.
+- There is no `synth_free`: a worklet lives as long as its page.
+- Not yet verified in a browser: instantiating the module from a worklet is step 0.12's manual check.
+- Verified under WSL2 (Ubuntu): `cargo xtask check` passes, including the WASM build.
 
 ## 0.11 Server
 

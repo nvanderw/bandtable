@@ -1,0 +1,17 @@
+[package]
+name = "mt-synth-wasm"
+description = "C ABI around mt-synth for the browser's AudioWorklet (no wasm-bindgen)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# `cdylib` is the WASM module; `rlib` lets the safe engine be unit tested natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mt-synth = { path = "../mt-synth" }
+
+[lints]
+workspace = true
