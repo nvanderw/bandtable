@@ -784,6 +784,20 @@ Module: `mt-cli/src/check/`.
 - After: **370 of 370 OK** (99,934 notes played with repeats). The `#[ignore]`d corpus test passes under WSL2.
 - The check plays each score's `default` expansion, like the server, and its MIDI round trip compares pitches and onsets within 10 ms.
 
+**More corpora (2026-11-25).** The library for the piano roll grew by two more of Sapp's kern editions, both CC BY-NC-SA 4.0 (`LICENSE.txt` of each repository read on that date; his Beethoven sonatas have none and are not used): `mozart-piano-sonatas` (commit `0f1f49d`, 69 movements) and `joplin` (commit `ad0840e`, 47 rags). They are a harsher test than the chorales (two staves, chords, sub-spines). `mt-cli check` first passed 31 of 69 and 6 of 47. Fixes, each with a regression test in `crates/mt-io/tests/kern_fixtures.rs` or the token tests:
+
+- **A rest may carry a staff position** (`8re`, `4rGG`, `4r-`). It was an error; the pitch is now dropped.
+- **Ties** moved into their own module, `kern/to_score/ties.rs`. A tie from a sub-spine into the chord after a join (`[8G`, then `16c]LL G]`) is routed back to the voice that holds the tied note, so it sustains as written. A tie that opens on a grace note leaves the next note untied. A tie between two staves, a tie end with nothing to end (both alternative endings close one tie) and a tie never closed are now *warnings*, and the note is read as untied; before they rejected the file. Two notes of one chord that continue the same voice's ties are one event.
+- **Policy change:** `KernErrorKind::TieEndWithoutStart` and `TieNeverClosed` are gone, and the two assertions of `errors_name_the_line_and_field` that expected them became warning tests. Reason: in real editions these are legitimate notation (alternative endings, cross-staff ties), not malformed files.
+- `mt-cli check` now groups errors by kind (position and pitch removed from the message), so a corpus gives a short list.
+- After: **Bach 370 of 370, Mozart 65 of 69, Joplin 42 of 47.** Still failing (each a separate, larger gap, not fixed here):
+  - a chord whose notes have different durations (`2dd: 4f#:/ 4a:/`, `8A- 4e-`; 4 files): the IR gives one duration per event, so these need splitting into voices;
+  - a barline inside an untied note (sonata15-3);
+  - an unfolded score with a short measure unit that is not next to a section barline (palmleaf, reflection);
+  - a section label used twice (pleasant);
+  - a tie with no partner in the adjacent event after routing (roseleaf).
+- Cross-staff ties are re-struck, not sustained. Fixing it means ties across voices in the IR.
+
 ---
 
 ## Decisions
