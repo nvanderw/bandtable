@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.9) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.10) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -25,7 +25,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.6 `**kern` parser](#06-kern-parser)
 - [x] [0.7 MIDI export and import](#07-midi)
 - [x] [0.8 MusicXML import](#08-musicxml-import)
-- [ ] [0.9 Synth port and `mt-cli render`](#09-synth-port)
+- [x] [0.9 Synth port and `mt-cli render`](#09-synth-port)
 - [ ] [0.10 WASM build](#010-wasm-build)
 - [ ] [0.11 Server](#011-server)
 - [ ] [0.12 Web shell](#012-web-shell)
@@ -563,22 +563,32 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 **Acceptance**
 
-- [ ] Property: both band-limit invariants (AGENTS.md §7), over shape and every f in (0, sr/2):
+- [x] Property: both band-limit invariants (AGENTS.md §7), over shape and every f in (0, sr/2):
   - the highest harmonic in the chosen table × f ≤ sr/2;
   - every table's highest harmonic ≤ N/8.
-- [ ] Alias spectrum tests, using `rustfft` as a dev-dependency of `mt-synth` (approved, AGENTS.md §12; the tests link `std` under `cfg(test)`):
+- [x] Alias spectrum tests, using `rustfft` as a dev-dependency of `mt-synth` (approved, AGENTS.md §12; the tests link `std` under `cfg(test)`):
   - Render a 5 kHz square at 48 kHz. Energy at the alias frequencies must be below −80 dB relative to the fundamental.
   - Render a 40 Hz saw at 48 kHz. Every spectral peak away from the harmonics of 40 Hz must be below −80 dB relative to the fundamental.
   - The estimate behind that bound: the worst single image is the top harmonic (1/512, −54 dB) attenuated by sinc²(7/8) (−34 dB), so about −88 dB.
   - The images *summed* over all harmonics come to about −65 dB, so the test bounds each peak, not the total.
-- [ ] Unit tests for each envelope segment, including a retrigger during release.
-- [ ] Model-based property test of `voice_pool`: random sequences of note-on, note-off and steal agree with a simple reference model (no lost notes, unisons kept, the oldest voice is stolen).
-- [ ] Zero allocation: an integration test with a counting `#[global_allocator]` asserts that `schedule` and `render` allocate nothing after `new`.
-- [ ] Golden audio: a fixed event list renders to a committed reference (`tests/fixtures/audio/*.f32`, little-endian, under 100 KB) within a tolerance of 1e-5.
+- [x] Unit tests for each envelope segment, including a retrigger during release.
+- [x] Model-based property test of `voice_pool`: random sequences of note-on, note-off and steal agree with a simple reference model (no lost notes, unisons kept, the oldest voice is stolen).
+- [x] Zero allocation: an integration test with a counting `#[global_allocator]` asserts that `schedule` and `render` allocate nothing after `new`.
+- [x] Golden audio: a fixed event list renders to a committed reference (`tests/fixtures/audio/*.f32`, little-endian, under 100 KB) within a tolerance of 1e-5.
   - Regenerate it with `UPDATE_GOLDEN=1`.
   - Any regeneration must be justified in its commit message (AGENTS.md §5).
-- [ ] Determinism: the same events and config give bit-identical output on the same platform.
-- [ ] `mt-cli render` on a fixture produces a WAV, and its duration matches the piano roll.
+- [x] Determinism: the same events and config give bit-identical output on the same platform.
+- [x] `mt-cli render` on a fixture produces a WAV, and its duration matches the piano roll.
+
+**Departures from the plan, found while implementing 0.9**
+
+- **Real bug found by the alias test: wavetable normalization.** The first version scaled each shape so that its *fullest* table peaked at 1. A short partial sum overshoots more than a long one (Gibbs: harmonics 1 and 3 of a square peak about 8% above the full series), so the lower tables exceeded ±1, the master clamp clipped them, and a 5 kHz square showed an alias comb at −54 dB. Each shape is now scaled by the peak over *all* its tables. The test `every_table_has_a_guard_sample_and_none_exceeds_one…` pins this.
+- **The WAV writer is `mt_io::wav`**, not in `mt-cli`: WAV is an audio file format, and `mt-io` is where formats live. It writes mono, 32-bit float, with a `fact` chunk.
+- **`mt_io::import::import_score(file_name, bytes)`** is new. It picks the kern or MusicXML importer by extension and gives one error type, so the CLI (and 0.11's server and 0.13's check) share it.
+- **The playback adapter's frequency is 12-TET in `f64`** (`mt_server::playback::frequency_hz`), and `PlaybackNote` keys are roll positions, so unisons stay separate notes. `mt-cli` turns `PlaybackNote`s into `SynthEvent`s (the server does not depend on `mt-synth`).
+- **`--bpm` takes a whole number** (`QuarterBpm::from_integer`). Render output is 44.1 kHz mono with one second of tail after the last note.
+- **The synth's golden file is 8 kHz, 1 s** (32 KB), generated from a chord progression that also exercises a unison and voice stealing.
+- Verified under WSL2 (Ubuntu): `cargo xtask check` passes (fmt, clippy `-D warnings`, all tests, `cargo deny`). `mt-cli render` and `midi` were also run by hand on `pickup_repeat.krn`. The audio was not listened to.
 
 ## 0.10 WASM build
 

@@ -1,0 +1,352 @@
+//! Voice allocation, release and stealing.
+//!
+//! A note-on takes a free voice if there is one. Otherwise it steals: released voices first (the
+//! oldest of them), and if none is released, the oldest voice. A voice that is stolen while still
+//! sounding fades out over a few milliseconds before the new note starts (no click). A note-off
+//! releases the *oldest* sounding note with that key, so a repeated key is released in order.
+
+use alloc::vec::Vec;
+
+use crate::event_queue::NoteKey;
+use crate::voice::{NoteParams, Voice, VoiceConfig};
+use crate::wavetable::Wavetables;
+
+/// What a voice holds, for observation and tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    /// The note's key.
+    pub key: NoteKey,
+    /// Whether the note has been released and is fading out.
+    pub released: bool,
+    /// When the note was started, in note-on order.
+    pub age: u64,
+}
+
+/// Where a note-on went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allocation {
+    /// The voice that took the note.
+    pub slot: usize,
+    /// The key of a still-sounding note that was cut off to make room, if any. A voice that was
+    /// already released is not a lost note.
+    pub stolen: Option<NoteKey>,
+}
+
+/// A fixed set of voices. Allocated once; nothing here allocates afterwards.
+#[derive(Debug)]
+pub struct VoicePool {
+    voices: Vec<Voice>,
+    next_age: u64,
+}
+
+impl VoicePool {
+    /// `count` free voices with this sound. This allocates.
+    #[must_use]
+    pub fn new(count: usize, config: VoiceConfig, sample_rate: f32) -> Self {
+        let voices = (0..count)
+            .map(|_| Voice::new(config, sample_rate))
+            .collect();
+        Self {
+            voices,
+            next_age: 0,
+        }
+    }
+
+    /// The number of voices.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// `true` for a pool with no voices (every note-on is lost).
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.voices.is_empty()
+    }
+
+    /// What voice `index` holds, or `None` if it is free.
+    #[must_use]
+    pub fn slot(&self, index: usize) -> Option<Slot> {
+        let voice = self.voices.get(index)?;
+        voice.key().map(|key| Slot {
+            key,
+            released: voice.is_released(),
+            age: voice.age(),
+        })
+    }
+
+    /// The number of voices holding a note.
+    #[must_use]
+    pub fn active(&self) -> usize {
+        self.voices.iter().filter(|voice| !voice.is_free()).count()
+    }
+
+    /// Starts a note. `None` only if the pool has no voices.
+    pub(crate) fn note_on(&mut self, params: NoteParams) -> Option<Allocation> {
+        let age = self.next_age;
+        self.next_age = self.next_age.wrapping_add(1);
+        if let Some(slot) = self.voices.iter().position(Voice::is_free) {
+            self.voices.get_mut(slot)?.start(params, age);
+            return Some(Allocation { slot, stolen: None });
+        }
+        let slot = self.victim()?;
+        let voice = self.voices.get_mut(slot)?;
+        let stolen = voice.key().filter(|_| !voice.is_released());
+        voice.steal(params, age);
+        Some(Allocation { slot, stolen })
+    }
+
+    /// The voice to steal: the oldest released one, or else the oldest.
+    fn victim(&self) -> Option<usize> {
+        let oldest = |only_released: bool| {
+            self.voices
+                .iter()
+                .enumerate()
+                .filter(|(_, voice)| voice.is_released() || !only_released)
+                .min_by_key(|(_, voice)| voice.age())
+                .map(|(index, _)| index)
+        };
+        oldest(true).or_else(|| oldest(false))
+    }
+
+    /// Releases the oldest sounding note with `key`. `false` if there is none.
+    pub fn note_off(&mut self, key: NoteKey) -> bool {
+        let target = self
+            .voices
+            .iter()
+            .enumerate()
+            .filter(|(_, voice)| voice.key() == Some(key) && !voice.is_released())
+            .min_by_key(|(_, voice)| voice.age())
+            .map(|(index, _)| index);
+        let Some(voice) = target.and_then(|index| self.voices.get_mut(index)) else {
+            return false;
+        };
+        voice.release();
+        true
+    }
+
+    /// Releases every note.
+    pub fn all_off(&mut self) {
+        for voice in self
+            .voices
+            .iter_mut()
+            .filter(|voice| !voice.is_free() && !voice.is_released())
+        {
+            voice.release();
+        }
+    }
+
+    /// Stops every voice at once.
+    pub fn reset(&mut self) {
+        for voice in &mut self.voices {
+            voice.reset();
+        }
+    }
+
+    /// Adds every voice's next samples to `out`.
+    pub(crate) fn render_add(&mut self, out: &mut [f32], tables: &Wavetables) {
+        for voice in &mut self.voices {
+            voice.render_add(out, tables);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: f32 = 8000.0;
+
+    fn pool(count: usize) -> (VoicePool, Wavetables) {
+        (
+            VoicePool::new(count, VoiceConfig::default(), RATE),
+            Wavetables::new(),
+        )
+    }
+
+    fn params(key: u32, tables: &Wavetables) -> NoteParams {
+        NoteParams {
+            key: NoteKey(key),
+            table_index: tables.table_index_for(440.0, RATE).unwrap(),
+            frequency_hz: 440.0,
+            velocity: 0.8,
+        }
+    }
+
+    #[test]
+    fn notes_take_free_voices_in_order_and_unisons_are_kept() {
+        let (mut pool, tables) = pool(4);
+        for key in [7, 7, 7] {
+            pool.note_on(params(key, &tables));
+        }
+        assert_eq!(pool.active(), 3);
+        let keys: Vec<_> = (0..3).map(|index| pool.slot(index).unwrap().key).collect();
+        assert_eq!(keys, vec![NoteKey(7); 3]);
+        assert_eq!(pool.slot(3), None);
+    }
+
+    #[test]
+    fn a_full_pool_steals_the_oldest_and_reports_it() {
+        let (mut pool, tables) = pool(3);
+        for key in 1..=3 {
+            pool.note_on(params(key, &tables));
+        }
+        let allocation = pool.note_on(params(4, &tables)).unwrap();
+        assert_eq!(
+            allocation,
+            Allocation {
+                slot: 0,
+                stolen: Some(NoteKey(1))
+            }
+        );
+        assert_eq!(pool.slot(0).unwrap().key, NoteKey(4));
+    }
+
+    #[test]
+    fn released_voices_are_stolen_before_sounding_ones_and_are_not_lost_notes() {
+        let (mut pool, tables) = pool(3);
+        for key in 1..=3 {
+            pool.note_on(params(key, &tables));
+        }
+        assert!(pool.note_off(NoteKey(2)));
+        let allocation = pool.note_on(params(4, &tables)).unwrap();
+        assert_eq!(
+            allocation,
+            Allocation {
+                slot: 1,
+                stolen: None
+            }
+        );
+    }
+
+    #[test]
+    fn note_off_releases_the_oldest_sounding_note_of_a_key() {
+        let (mut pool, tables) = pool(4);
+        pool.note_on(params(5, &tables));
+        pool.note_on(params(5, &tables));
+        assert!(pool.note_off(NoteKey(5)));
+        assert!(pool.slot(0).unwrap().released);
+        assert!(!pool.slot(1).unwrap().released);
+        assert!(pool.note_off(NoteKey(5)));
+        assert!(!pool.note_off(NoteKey(5)));
+        assert!(!pool.note_off(NoteKey(99)));
+    }
+
+    #[test]
+    fn an_empty_pool_loses_the_note_without_panicking() {
+        let (mut pool, tables) = pool(0);
+        assert!(pool.is_empty());
+        assert_eq!(pool.note_on(params(1, &tables)), None);
+        assert!(!pool.note_off(NoteKey(1)));
+    }
+
+    /// The reference model: a slot is free, or holds `(key, released, age)`.
+    struct Model {
+        slots: Vec<Option<(u32, bool, u64)>>,
+        next_age: u64,
+    }
+
+    impl Model {
+        fn note_on(&mut self, key: u32) -> Option<u32> {
+            let age = self.next_age;
+            self.next_age = self.next_age.wrapping_add(1);
+            if let Some(free) = self.slots.iter().position(Option::is_none) {
+                self.slots[free] = Some((key, false, age));
+                return None;
+            }
+            let victim = self.oldest(true).or_else(|| self.oldest(false)).unwrap();
+            let (old_key, was_released, _) = self.slots[victim].unwrap();
+            self.slots[victim] = Some((key, false, age));
+            (!was_released).then_some(old_key)
+        }
+
+        fn oldest(&self, released_only: bool) -> Option<usize> {
+            self.slots
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| slot.is_some_and(|(_, released, _)| released || !released_only))
+                .min_by_key(|(_, slot)| slot.map(|(_, _, age)| age))
+                .map(|(index, _)| index)
+        }
+
+        fn note_off(&mut self, key: u32) -> bool {
+            let target = self
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| slot.is_some_and(|(k, released, _)| k == key && !released))
+                .min_by_key(|(_, slot)| slot.map(|(_, _, age)| age))
+                .map(|(index, _)| index);
+            match target {
+                Some(index) => {
+                    self.slots[index].as_mut().unwrap().1 = true;
+                    true
+                }
+                None => false,
+            }
+        }
+
+        fn all_off(&mut self) {
+            for slot in self.slots.iter_mut().flatten() {
+                slot.1 = true;
+            }
+        }
+    }
+
+    #[test]
+    fn random_sequences_agree_with_the_reference_model() {
+        mt_proptest::check!(
+            "synth_voice_pool_model",
+            |source| {
+                let voices = source.usize_in(1, 5);
+                // Few distinct keys, so unisons and repeated keys are common.
+                let ops = source.vec_of(0, 80, |s| {
+                    (
+                        s.usize_in(0, 6),
+                        u32::try_from(s.usize_in(0, 3)).unwrap_or(0),
+                    )
+                });
+                (voices, ops)
+            },
+            |(voices, ops)| agrees_with_model(*voices, ops)
+        );
+    }
+
+    /// Applies one operation to the pool and the model; `true` if their answers agree.
+    fn step(
+        pool: &mut VoicePool,
+        model: &mut Model,
+        tables: &Wavetables,
+        op: usize,
+        key: u32,
+    ) -> bool {
+        match op {
+            0..=3 => {
+                // Only a note that is cut off while still sounding is reported lost.
+                let allocation = pool.note_on(params(key, tables)).unwrap();
+                allocation.stolen.map(|stolen| stolen.0) == model.note_on(key)
+            }
+            4 | 5 => pool.note_off(NoteKey(key)) == model.note_off(key),
+            _ => {
+                pool.all_off();
+                model.all_off();
+                true
+            }
+        }
+    }
+
+    fn agrees_with_model(voices: usize, ops: &[(usize, u32)]) -> bool {
+        let (mut pool, tables) = pool(voices);
+        let mut model = Model {
+            slots: vec![None; voices],
+            next_age: 0,
+        };
+        ops.iter().all(|&(op, key)| {
+            let answers_agree = step(&mut pool, &mut model, &tables, op, key);
+            let observed: Vec<Option<(u32, bool, u64)>> = (0..voices)
+                .map(|i| pool.slot(i).map(|s| (s.key.0, s.released, s.age)))
+                .collect();
+            answers_agree && observed == model.slots
+        })
+    }
+}

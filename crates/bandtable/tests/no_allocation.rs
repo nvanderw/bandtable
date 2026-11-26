@@ -1,0 +1,111 @@
+//! The real-time contract (AGENTS.md §7): after `Synth::new`, `schedule` and `render` allocate
+//! nothing. A counting global allocator watches every allocation made on the test's own thread.
+#![expect(
+    unsafe_code,
+    reason = "a #[global_allocator] must be an `unsafe impl GlobalAlloc`; this one only counts"
+)]
+
+#[cfg(test)]
+mod tests {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    use mt_synth::{EventKind, NoteKey, Synth, SynthConfig, SynthEvent};
+
+    thread_local! {
+        /// Allocations made on this thread. A `const` initializer means the cell itself never
+        /// allocates, which an allocator's own bookkeeping must not do.
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The system allocator, counting the calls that obtain memory.
+    struct Counting;
+
+    fn count() {
+        // `try_with`: the cell may already be destroyed while the thread exits.
+        let _ = ALLOCATIONS.try_with(|cell| cell.set(cell.get().saturating_add(1)));
+    }
+
+    // SAFETY: every method forwards to `System` with the arguments it was given, so `System`'s
+    // contract is upheld unchanged; the counting only touches a thread-local `Cell<usize>`.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            count();
+            // SAFETY: the caller upholds `GlobalAlloc::alloc`'s contract, which `System` shares.
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            // SAFETY: `pointer` and `layout` come from a matching `alloc` call on this allocator,
+            // which forwarded to `System`.
+            unsafe { System.dealloc(pointer, layout) }
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            count();
+            // SAFETY: the caller upholds `GlobalAlloc::alloc_zeroed`'s contract.
+            unsafe { System.alloc_zeroed(layout) }
+        }
+
+        unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            count();
+            // SAFETY: `pointer` and `layout` come from this allocator, and the caller upholds the
+            // rest of `GlobalAlloc::realloc`'s contract.
+            unsafe { System.realloc(pointer, layout, new_size) }
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    fn allocations() -> usize {
+        ALLOCATIONS.with(Cell::get)
+    }
+
+    #[test]
+    fn schedule_and_render_allocate_nothing_after_new() {
+        let config = SynthConfig {
+            voices: 4,
+            queue_capacity: 64,
+            ..SynthConfig::default()
+        };
+        let mut synth = Synth::new(config, 48_000.0);
+        let mut block = vec![0.0_f32; 128];
+
+        // The counter must see an allocation at all, or "zero" below would prove nothing.
+        let probe = allocations();
+        drop(std::hint::black_box(Vec::<u8>::with_capacity(16)));
+        assert!(
+            allocations() > probe,
+            "the counting allocator is not counting"
+        );
+
+        let before = allocations();
+        // More notes than voices, so stealing and its fade-out are exercised too.
+        for key in 0..8_u32 {
+            let start = u64::from(key) * 200;
+            let frequency_hz = 55.0_f32.mul_add(f32::from(u16::try_from(key).unwrap()), 220.0);
+            let on = EventKind::NoteOn {
+                key: NoteKey(key),
+                frequency_hz,
+                velocity: 0.8,
+            };
+            let off = EventKind::NoteOff { key: NoteKey(key) };
+            for (frame, kind) in [(start, on), (start + 900, off)] {
+                synth.schedule(SynthEvent { frame, kind }).unwrap();
+            }
+        }
+        for _ in 0..200 {
+            synth.render(&mut block);
+        }
+        synth.clear();
+        synth.render(&mut block);
+        let after = allocations();
+
+        assert_eq!(after - before, 0, "schedule/render allocated");
+        assert!(
+            block.iter().all(|sample| *sample == 0.0),
+            "clear should silence the synth"
+        );
+    }
+}

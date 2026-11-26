@@ -1,7 +1,11 @@
 //! Standalone wavetable synthesizer for real-time audio.
 //!
 //! Layering (AGENTS.md §1): depends on no other workspace crate, and is `no_std` + `alloc`.
-//! The render path does no allocation, locking, I/O or panicking (AGENTS.md §7).
+//! The render path does no allocation, locking, I/O or panicking (AGENTS.md §7): everything is
+//! allocated in [`Synth::new`], and [`Synth::schedule`] and [`Synth::render`] only use that.
+//!
+//! The synth has its own minimal note-event type ([`SynthEvent`]), keyed by a caller-chosen
+//! [`NoteKey`], not by MIDI number: two voices playing the same pitch are two notes.
 #![no_std]
 // `clippy::std_instead_of_core` and friends would flag every `std` crate, so they are denied
 // here only, where `no_std` makes them meaningful (see the workspace lint table).
@@ -10,3 +14,25 @@
     clippy::std_instead_of_alloc,
     clippy::alloc_instead_of_core
 )]
+
+extern crate alloc;
+#[cfg(test)]
+#[macro_use]
+extern crate std;
+
+mod cast;
+mod envelope;
+mod event_queue;
+mod oscillator;
+mod synth;
+mod voice;
+mod voice_pool;
+mod wavetable;
+
+pub use envelope::{Adsr, AdsrConfig};
+pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
+pub use oscillator::Oscillator;
+pub use synth::{Synth, SynthConfig, note_events};
+pub use voice::VoiceConfig;
+pub use voice_pool::{Allocation, Slot, VoicePool};
+pub use wavetable::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};
