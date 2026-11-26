@@ -1,0 +1,88 @@
+// Runs the real WASM module in Node, the way the worklet does. The module is built by
+// `cargo xtask wasm` into public/, which is git-ignored, so the test is skipped (with a message)
+// until it exists. `cargo xtask check` builds it before the web checks, so there it always runs.
+
+import { existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { PlaybackView } from '../generated/wire';
+import { RENDER_QUANTUM, SynthEngine } from './synth-engine';
+
+const WASM = new URL('../../public/mt_synth.wasm', import.meta.url);
+const built = existsSync(WASM);
+
+function note(key: number, start: number, end: number, frequency: number): PlaybackView {
+  return {
+    key,
+    start_seconds: start,
+    end_seconds: end,
+    frequency_hz: frequency,
+    velocity: 0.8,
+  };
+}
+
+function peak(samples: Float32Array): number {
+  return samples.reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0);
+}
+
+describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
+  const sampleRate = 8000;
+
+  function compiled(): WebAssembly.Module {
+    return new WebAssembly.Module(readFileSync(WASM));
+  }
+
+  function engine(): SynthEngine {
+    return new SynthEngine(compiled(), sampleRate);
+  }
+
+  function renderQuanta(synth: SynthEngine, count: number): Float32Array {
+    const all = new Float32Array(count * RENDER_QUANTUM);
+    for (let index = 0; index < count; index += 1) {
+      const block = new Float32Array(RENDER_QUANTUM);
+      synth.render(block);
+      all.set(block, index * RENDER_QUANTUM);
+    }
+    return all;
+  }
+
+  it('needs no imports, because an AudioWorklet cannot provide any', () => {
+    expect(WebAssembly.Module.imports(compiled())).toEqual([]);
+  });
+
+  it('is silent before a note starts and sounds after it, at the scheduled time', () => {
+    const synth = engine();
+    expect(synth.play([note(1, 0.25, 1, 440)], 0)).toBe(0);
+    // 0.25 s at 8 kHz is frame 2000, which is quantum 15.6: the first 15 quanta are silent.
+    expect(peak(renderQuanta(synth, 15))).toBe(0);
+    expect(peak(renderQuanta(synth, 10))).toBeGreaterThan(0.01);
+  });
+
+  it('starts at the offset: earlier notes are dropped and a sounding one starts at once', () => {
+    const synth = engine();
+    const refused = synth.play([note(1, 0, 1, 440), note(2, 0.5, 3, 660), note(3, 4, 5, 880)], 2);
+    expect(refused).toBe(0);
+    // Note 2 is already sounding at offset 2, so the first quantum is not silent.
+    expect(peak(renderQuanta(synth, 2))).toBeGreaterThan(0.01);
+  });
+
+  it('stops at once', () => {
+    const synth = engine();
+    synth.play([note(1, 0, 10, 440)], 0);
+    renderQuanta(synth, 4);
+    synth.stop();
+    expect(peak(renderQuanta(synth, 1))).toBe(0);
+  });
+
+  it('keeps unisons as two notes and stays in range', () => {
+    const synth = engine();
+    synth.play([note(1, 0, 1, 440), note(2, 0, 1, 440)], 0);
+    const samples = renderQuanta(synth, 20);
+    expect(peak(samples)).toBeGreaterThan(0.01);
+    expect(peak(samples)).toBeLessThanOrEqual(1);
+  });
+
+  it('refuses a note it cannot schedule instead of throwing', () => {
+    const synth = engine();
+    expect(synth.play([note(1, Number.NaN, 1, 440)], 0)).toBe(1);
+  });
+});

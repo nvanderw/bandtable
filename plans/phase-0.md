@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.12) · **Last updated:** 2026-11-25
+> **Status:** In progress (step 0.12 implemented; its manual browser check is open) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -714,7 +714,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 
 - **TS has no music logic.** It doesn't convert MIDI to frequency, and the only time conversion it does is seconds to pixels. Everything else comes from the server.
 - The playhead is `ctx.currentTime − t0`, drawn on `requestAnimationFrame`, with auto-scroll.
-- The worklet is a separate Vite entry, loaded with `new URL('./synth-worklet.ts', import.meta.url)`.
+- The worklet is a separate Vite entry, loaded with `import workletUrl from './synth-worklet.ts?worker&url'` (not `new URL`, which Vite would copy without compiling it).
 - In dev, Vite proxies `/api` to `localhost:3000`. In production, `mt-server` serves `web/dist`.
 - The page is always opened as `http://localhost:<port>`. That is a secure context, which AudioWorklet requires.
 - The attribution from `ScoreView` is always visible under the piano roll.
@@ -729,15 +729,27 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 
 **Acceptance**
 
-- [ ] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests that use a small seeded generator of our own (`fast-check` is not approved).
-- [ ] `vite build` bundles the worklet and the WASM correctly. Check the built output, not only dev mode.
-- [ ] `cargo xtask check` includes the web checks, and they pass.
+- [x] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests that use a small seeded generator of our own (`fast-check` is not approved).
+- [x] `vite build` bundles the worklet and the WASM correctly. Check the built output, not only dev mode.
+- [x] `cargo xtask check` includes the web checks, and they pass.
 - [ ] Manual check: load `chor001.krn` and confirm these:
   - the four voices are colored;
   - bar 1 starts after a one-beat pickup;
   - the repeat is played according to the expansion `[A,A,B]`, and bar 7's one-beat second half leads into bar 8;
   - the attribution is shown;
   - the audio is in sync with the playhead.
+
+**Implemented (2026-11-25); only the manual browser check is open**
+
+- **To run it:** `npm ci --prefix web`, `cargo xtask wasm`, `npm --prefix web run build`, then `cargo run -p mt-server -- --scores data/bach-370-chorales/kern` and open `http://localhost:3000`. (With `npm --prefix web run dev` the page is on 127.0.0.1:5173 and proxies `/api`, but the WASM and the audio need the secure `localhost` origin, so use the server's own port for the check.)
+- **Layout.** `pianoroll/geometry.ts` (pure) and `draw.ts` (canvas), `audio/synth-engine.ts` (the C ABI in plain TS, no browser API), `synth-worklet.ts`, `transport.ts`, `score_picker/{api,picker}.ts`, `main.ts` (about 200 lines of wiring), `testing/seeded.ts` (mulberry32, checked against its published one-function reference). Click seeks, Ctrl-wheel zooms, wheel scrolls, Space plays and stops, and hovering a note shows its voice, pitch and time.
+- **The worklet is loaded with `import url from './synth-worklet.ts?worker&url'`, not `new URL(...)`.** Vite copies a `new URL` target untouched, so the TypeScript would never be compiled. `?worker&url` bundles it to a plain script (checked in `dist/assets/`). The module has no imports, which a test asserts, because a worklet cannot supply any.
+- **The server plays the `default` expansion** (kern `*>[A,A,B]`) when the score has one, so repeats are heard and drawn. This was missing from 0.11: the manual check below would have shown a score played once. A route test now pins it.
+- **The playhead starts at the worklet's `currentTime`** when it handles the `play` message (between render quanta), and the output latency is subtracted for display, so the playhead follows what is heard.
+- **The synth test runs the real WASM in Node** (`synth-engine.test.ts`): silent before a note, sounding after it at the scheduled frame, offsets, stop, unisons, and a refused note. It skips with a message if `web/public/mt_synth.wasm` is missing; `cargo xtask check` builds it first.
+- **Versions.** TypeScript is pinned to 6.0.3 because typescript-eslint 8.74 supports `<6.1`, and the new native TypeScript 7 is outside that. Vitest is 4.1.12, not 5: Vitest 5 requires an even Node major and this machine has Node 25. `@types/node` is not approved, so the one Node API the tests use (`node:fs`) is declared in `src/testing/node-fs.d.ts`.
+- **`cargo xtask check` runs the web checks** (`npm run typecheck`, `lint`, `format:check`, `test`, `build`) after codegen and the WASM build. It fails with the install command if `npm` or `web/node_modules` is missing. Under WSL it reaches Windows' Node through interop (Node is not installed inside WSL), which works.
+- **Not done by me: the manual check.** There is no browser in this environment, and nobody has listened to the audio. Everything above was verified by tests, the built output and `curl` against the running server (`/`, the bundle and `/mt_synth.wasm` are served with the right content types).
 
 ## 0.13 Exit check
 
