@@ -771,10 +771,18 @@ Module: `mt-cli/src/check/`.
 
 **Acceptance**
 
-- [ ] `mt-cli check data/bach-370-chorales/kern` reports 370 of 370 OK, with zero errors.
-- [ ] Every bug found has a regression fixture of our own.
-- [ ] The README's status and getting-started sections are updated.
-- [ ] The exit criterion is met, Phase 0 is ticked in [plans/README.md](README.md), and "Current state" moves to Phase 1.
+- [x] `mt-cli check data/bach-370-chorales/kern` reports 370 of 370 OK, with zero errors.
+- [x] Every bug found has a regression fixture of our own.
+- [x] The README's status and getting-started sections are updated.
+- [ ] The exit criterion is met, Phase 0 is ticked in [plans/README.md](README.md), and "Current state" moves to Phase 1. (Open: "loads, displays and plays" needs the manual browser check of 0.12.)
+
+**Findings of the exit check (2026-11-25)**
+
+- First run: **368 of 370 OK**, 2 errors, both `piano roll: section … does not start and end on barlines` (chor253 section `I`, chor272 section `A`).
+- Cause: these chorales put `*>A`, `*>A2`, `*>B` inside a bar (the repeat starts at beat 3), and `unfold` only copied whole measure units. Fix (`mt-core`, `score/expansion.rs`): a unit that a section boundary cuts is clipped. It keeps its bar number, takes its clipped length, and closes with a `Double` barline, as does the unit before a jump into mid-bar, so the existing validation (short units next to section barlines) holds unchanged. `UnfoldError::SectionNotOnBarlines` is gone because nothing produces it.
+- Regression fixture: `tests/fixtures/kern/mid_bar_sections.krn` (original music; no MusicXML twin, since MusicXML has no section labels), pinned by `sections_that_start_mid_bar_are_played_with_split_bars`.
+- After: **370 of 370 OK** (99,934 notes played with repeats). The `#[ignore]`d corpus test passes under WSL2.
+- The check plays each score's `default` expansion, like the server, and its MIDI round trip compares pitches and onsets within 10 ms.
 
 ---
 
