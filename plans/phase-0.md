@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (next: step 0.11) · **Last updated:** 2026-11-25
+> **Status:** In progress (next: step 0.12) · **Last updated:** 2026-11-25
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -27,7 +27,7 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.8 MusicXML import](#08-musicxml-import)
 - [x] [0.9 Synth port and `mt-cli render`](#09-synth-port)
 - [x] [0.10 WASM build](#010-wasm-build)
-- [ ] [0.11 Server](#011-server)
+- [x] [0.11 Server](#011-server)
 - [ ] [0.12 Web shell](#012-web-shell)
 - [ ] [0.13 Exit check over all chorales](#013-exit-check)
 
@@ -647,7 +647,7 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Command line:** `mt-server --scores <dir> [--port 3000]`.
 
-**HTTP:** an approved HTTP server crate (AGENTS.md §12). The step starts by choosing it (small, synchronous, few dependencies) and the owner confirms the choice before it is added. The route handler is our own pure function from a request (method, path, headers) to a response, so it is tested without a socket. It is local only (AGENTS.md §8):
+**HTTP:** `axum` on `tokio`, chosen by the owner on 2026-11-25 (AGENTS.md §12). `axum` only carries requests to our handler: the binary (`src/serve/`) turns each request into a plain `Request`, calls the handler on a worker thread (`spawn_blocking`) and turns the `Response` back. The route handler is our own pure function from a request (method, path, headers) to a response, so it is tested without a socket. It is local only (AGENTS.md §8):
 
 - binds `127.0.0.1`, with no option to bind other addresses in Phase 0;
 - answers 421 to a `Host` header other than `localhost:<port>` or `127.0.0.1:<port>`, which blocks DNS rebinding;
@@ -677,11 +677,23 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Acceptance**
 
-- [ ] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with `serde_json` parsing).
-- [ ] Route tests that call the request handler directly, without a socket, against the fixtures directory: listing, a successful view with attribution, a 422, a rejected unknown id (including `../` and percent-encoded `..%2f` ids), a foreign `Host` (421) and an oversized header (431).
-- [ ] Property: the route handler never panics on an arbitrary method, path and headers.
-- [ ] The server refuses to start on a scores directory with no `ATTRIBUTION.txt`.
-- [ ] `cargo xtask codegen` is idempotent, and its staleness check is part of `cargo xtask check`.
+- [x] The mapping from `mt-core` types to wire DTOs has unit tests, and DTOs survive a JSON round trip (property test, with `serde_json` parsing).
+- [x] Route tests that call the request handler directly, without a socket, against the fixtures directory: listing, a successful view with attribution, a 422, a rejected unknown id (including `../` and percent-encoded `..%2f` ids), a foreign `Host` (421) and an oversized header (431).
+- [x] Property: the route handler never panics on an arbitrary method, path and headers.
+- [x] The server refuses to start on a scores directory with no `ATTRIBUTION.txt`.
+- [x] `cargo xtask codegen` is idempotent, and its staleness check is part of `cargo xtask check`.
+
+**Done (2026-11-25)**
+
+- **Layout.** The library has `wire` (DTOs, mapping, `typescript_declarations`), `playback` (0.9) and `routes` (`guard`, `api`, `static_files`, `site`, `percent`, `message`). The binary has `args` and `serve`. `routes::handle(&Site, &Request) -> Response` is the pure function; it has no socket and no HTTP types.
+- **Ids are file names** (`chor001.krn`), and the listing `title` is the file stem, so the listing does not parse 370 files. The title from the file (`Aus meines Herzens Grunde`) is in `ScoreView.meta`.
+- **Static files** are listed from `--web` (default `web/dist`) at startup and matched by exact URL path, never decoded or joined to a directory. A missing web directory means API only.
+- **`Host` is strict:** exactly one `Host` header, `localhost:<port>` or `127.0.0.1:<port>` (name case-insensitive). A request with no port in `Host` is refused, so the server cannot run on port 80.
+- **431 is checked twice:** `hyper` refuses very large heads on its own (its default buffer is far above 16 KiB), and our guard refuses anything over 16 KiB, so the limit is ours and tested without a socket. Request bodies are never read.
+- **The round-trip property found a real defect:** `serde_json` without `float_roundtrip` parsed `-1003.0090270812437` one ULP off. The feature is on, and AGENTS.md §12 says so.
+- **`codegen` writes one file, `web/src/generated/wire.ts`**, from `ts-rs`'s `decl()` with `Config::new()` (not `from_env`, so the output does not depend on the environment). It is committed. Step 0.12 adds it to the Prettier and ESLint ignores, because it is generated text.
+- **Dependencies added** (owner's choice of `axum` + `tokio` on 2026-11-25): `axum` 0.8.9 (`http1`, `tokio`), `tokio` 1.54.1 (`rt-multi-thread`, `net`), `serde`, `serde_json`, `ts-rs` 12.0.1. 40 crates in the ledger. `matchit` (axum's router) is `MIT AND BSD-3-Clause`, so `BSD-3-Clause` joined the license allow-list.
+- Verified under WSL2 (Ubuntu): `cargo xtask check` passes. The server was also run by hand on `data/bach-370-chorales/kern` (curl: listing of 370, `chor001.krn` view of 43,840 bytes in 37.8 s of music, 421 for a foreign `Host`, 404 for `..%2f` ids, 405 for POST, 431 for a 20 KB header, exit 1 without `ATTRIBUTION.txt`). No browser has loaded it yet (0.12).
 
 ## 0.12 Web shell
 
@@ -776,7 +788,7 @@ Module: `mt-cli/src/check/`.
 
 ## Dependency policy: what it changes in later steps
 
-AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) uses no third-party crates except numerical math libraries. Approved by the owner on 2026-11-25: math libraries (`libm` and `rustfft` in 0.9), the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), `serde`, `serde_json` and `ts-rs` (0.11), an HTTP server crate chosen at 0.11 (the owner confirms the specific crate), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open except the choice of HTTP crate at 0.11.
+AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) uses no third-party crates except numerical math libraries. Approved by the owner on 2026-11-25: math libraries (`libm` and `rustfft` in 0.9), the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), `serde`, `serde_json` and `ts-rs` (0.11), `axum` on `tokio` as the HTTP server (chosen by the owner at 0.11), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open.
 
 | Step | The original plan named | Now |
 |---|---|---|
@@ -786,7 +798,7 @@ AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music
 | 0.7 | none named | Hand-written standard MIDI file reader and writer (music format: always ours). A fuzz target is added. |
 | 0.8 | `quick-xml`, `zip` | A hand-written XML reader. Approved: the `zip` crate for the `.mxl` container only, with our limits around it. A fuzz target is added. |
 | 0.9 | `libm`, `hound`, `rustfft` | Approved: `libm` (`sin`) and `rustfft` (test-only FFT), as math libraries. Still ours: the WAV writer, because WAV is an audio file format. |
-| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | Approved: an HTTP server crate, chosen at the start of 0.11 and confirmed by the owner, plus `serde`, `serde_json` and `ts-rs` for the wire DTOs. Still ours: the route handler. |
+| 0.11 | `axum`, `tower-http`, serde, `ts-rs` | `axum` + `tokio` (owner's choice), `serde`, `serde_json` and `ts-rs` for the wire DTOs. Not used: `tower-http` (static files are our own listing). Still ours: the route handler. |
 | 0.12 | Vite, TypeScript, ESLint, Prettier, Vitest, `fast-check` | Approved: all of them except `fast-check`, in `web/` only. |
 | Phase 4 | `rmcp` (META-PLAN) | An MCP implementation of our own. META-PLAN.md no longer names crates. |
 
