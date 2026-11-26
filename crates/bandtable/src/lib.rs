@@ -1,7 +1,7 @@
 //! Standalone wavetable synthesizer for real-time audio.
 //!
-//! Layering (AGENTS.md §1): depends on no other workspace crate, and is `no_std` + `alloc`.
-//! The render path does no allocation, locking, I/O or panicking (AGENTS.md §7): everything is
+//! Layering (docs/workspace.md): depends on no other workspace crate, and is `no_std` + `alloc`.
+//! The render path does no allocation, locking, I/O or panicking (docs/synth.md): everything is
 //! allocated in [`Synth::new`], and [`Synth::schedule`] and [`Synth::render`] only use that.
 //!
 //! The synth has its own minimal note-event type ([`SynthEvent`]), keyed by a caller-chosen

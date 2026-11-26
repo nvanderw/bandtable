@@ -1,8 +1,9 @@
-//! Golden audio and determinism (AGENTS.md §7, plans/phase-0.md 0.9).
+//! Golden audio and determinism (docs/synth.md, plans/phase-0.md 0.9).
 //!
 //! A fixed event list renders to `tests/fixtures/audio/chord_progression.f32` (little-endian
 //! `f32`) within a tolerance of 1e-5: never bit-exact across platforms. `UPDATE_GOLDEN=1`
-//! rewrites the file; any regeneration must be justified in its commit message (AGENTS.md §5).
+//! rewrites the file; any regeneration must be justified in its commit message
+//! (docs/evaluation.md).
 
 #[cfg(test)]
 mod tests {

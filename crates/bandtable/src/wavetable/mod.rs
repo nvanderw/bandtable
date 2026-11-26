@@ -1,6 +1,6 @@
 //! Band-limited wavetables: the harmonic series of sine, triangle, square and saw.
 //!
-//! **Two Nyquist limits, both tested** (AGENTS.md §7).
+//! **Two Nyquist limits, both tested** (docs/synth.md).
 //!
 //! - *Output:* for a note at frequency `f`, the table used holds only harmonics `h` with
 //!   `h·f ≤ sr/2`, so nothing above the output Nyquist frequency is generated. A note at or above

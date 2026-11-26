@@ -1,7 +1,7 @@
 //! A seeded ChaCha8 random number generator (Bernstein, "ChaCha, a variant of Salsa20", 2008).
 //!
 //! The keystream is the standard ChaCha8 keystream for the given key, so it is identical on every
-//! platform and does not change under a dependency update (AGENTS.md §4, "Determinism"). Words
+//! platform and does not change under a dependency update (docs/probabilistic-models.md). Words
 //! are read little-endian from each 64-byte block, blocks in counter order.
 //!
 //! Only the *seeding* is ours: [`ChaCha8Rng::from_seed`] expands a `u64` into a 256-bit key with

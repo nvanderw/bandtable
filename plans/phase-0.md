@@ -7,8 +7,8 @@
 
 **How to work through this plan**
 
-- Each step is one commit on `main`, made after `cargo xtask check` passes ([AGENTS.md §10](../AGENTS.md#10-before-you-say-youre-done)).
-- That commit ticks the step's boxes and updates the status line above and [plans/README.md](README.md) ([AGENTS.md §9](../AGENTS.md#9-git-workflow)).
+- Each step is one commit on `main`, made after `cargo xtask check` passes ([docs/build-and-check.md](../docs/build-and-check.md)).
+- That commit ticks the step's boxes and updates the status line above and [plans/README.md](README.md) ([docs/git-workflow.md](../docs/git-workflow.md)).
 - If a step grows too big for its section, split it into a subplan under `plans/phase-0/`.
 
 Type and module names are proposals. Change them freely, but keep the invariants, and update this plan when you do.
@@ -40,7 +40,7 @@ The synth track (0.9–0.10) depends only on 0.1, so it can be done in parallel 
 
 ## Module layout (by feature)
 
-Each directory is a feature module with a `mod.rs` ([AGENTS.md §3](../AGENTS.md#3-code-organization-style-linting-and-testing)). This is the target layout at the end of Phase 0. Each step creates its part.
+Each directory is a feature module with a `mod.rs` ([docs/code-style.md](../docs/code-style.md)). This is the target layout at the end of Phase 0. Each step creates its part.
 
 ```
 Cargo.toml  rust-toolchain.toml  clippy.toml  rustfmt.toml  deny.toml  .cargo/config.toml
@@ -66,14 +66,14 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - The root `Cargo.toml` has:
   - `[workspace]` with `members = ["crates/*", "xtask"]` and `exclude = ["fuzz"]`;
   - `[workspace.package]` with `edition = "2024"` and the license;
-  - `[workspace.dependencies]`, empty: there are no third-party crates unless the project owner approves one (AGENTS.md §12).
+  - `[workspace.dependencies]`, empty: there are no third-party crates unless the project owner approves one (docs/dependencies.md).
 - `rust-toolchain.toml`: an exact release (`channel = "1.100.0"`), components `rustfmt` and `clippy`, target `wasm32-unknown-unknown`. `rust-version` in `Cargo.toml` names the same release.
 - `.cargo/config.toml` sets `[alias] xtask = "run --package xtask --"`.
 - Crates created now: `mt-core`, `mt-io`, `mt-synth`, `mt-cli` (bin, hand-written argument parsing), `mt-server` (lib + bin) and `xtask`.
-  - Each starts with a module doc comment stating its responsibility and the crates it may depend on (AGENTS.md §1).
+  - Each starts with a module doc comment stating its responsibility and the crates it may depend on (docs/workspace.md).
   - Phase 1+ crates are not created yet.
 
-**Lint and format configuration** ([AGENTS.md §3, Linting](../AGENTS.md#linting))
+**Lint and format configuration** ([docs/linting.md](../docs/linting.md))
 
 - `[workspace.lints]` holds the full rustc and clippy list. Every crate has `[lints] workspace = true`.
 - `clippy.toml`: the `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and `allow-indexing-slicing-in-tests` settings, plus the readability thresholds (`too-many-lines-threshold`, `too-many-arguments-threshold`, `excessive-nesting-threshold`).
@@ -109,11 +109,11 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
 - **`clippy::multiple_crate_versions` is allowed workspace-wide**, because `cargo deny` bans duplicates and records exceptions in `deny.toml`.
 - **The `no_std` lints are denied in `mt-synth/src/lib.rs`, not in the workspace table**, because they would flag every `std` crate.
 - **`unsafe_code` is `deny`, not `forbid`.** `forbid` cannot be overridden locally, so step 0.10's `mt-synth-wasm` would have had to opt out of every workspace lint. The one crate with `unsafe` would then have been the least checked. Instead it keeps `[lints] workspace = true` and states `#![expect(unsafe_code, reason = "…")]` at its root. `#[allow]` is denied, so no other crate can opt out quietly.
-- **The toolchain is pinned to an exact release** (`1.100.0`), and `rust-version` matches it. The first version of 0.1 used `stable` with MSRV 1.85. But the workspace denies whole clippy groups, so each new release could turn old commits red, and 1.85 was never tested. Upgrades are their own commit (AGENTS.md §3, "Development environments").
+- **The toolchain is pinned to an exact release** (`1.100.0`), and `rust-version` matches it. The first version of 0.1 used `stable` with MSRV 1.85. But the workspace denies whole clippy groups, so each new release could turn old commits red, and 1.85 was never tested. Upgrades are their own commit (docs/build-and-check.md).
 - **`deny.toml` sets `allow-wildcard-paths = true`.** A path dependency between our crates has no version, and `wildcards = "deny"` rejected it. This was verified with cargo-deny 0.22.1 by adding `mt-core` as a path dependency of `mt-io` in a throwaway copy. Without the setting, step 0.4 or 0.6 would have failed `cargo deny check`.
 - **No license is set.** None has been chosen, so `[workspace.package]` has `publish = false` and `deny.toml` ignores private crates. Revisit when a license is chosen.
 - **`mt-io` has no dependency on `mt-core` yet.** The new `unused_dependencies` cargo lint warns on an unused dependency. Add it with the first use.
-- **`mt-cli`, `mt-server` and `xtask` parse their arguments by hand, and `xtask` has no error crate.** The project owner made "minimal external libraries, invent it ourselves" a hard rule after 0.1 was first committed (AGENTS.md §12), so `clap` and `anyhow` were removed. Only `--help` and `--version` exist; `--scores` and `--port` arrive with 0.11.
+- **`mt-cli`, `mt-server` and `xtask` parse their arguments by hand, and `xtask` has no error crate.** The project owner made "minimal external libraries, invent it ourselves" a hard rule after 0.1 was first committed (docs/dependencies.md), so `clap` and `anyhow` were removed. Only `--help` and `--version` exist; `--scores` and `--port` arrive with 0.11.
 - **`deny.toml` is the dependency ledger.** `[bans] allow` lists our own crates, so any other crate fails `cargo deny check`. Tested with a throwaway dependency. A new workspace crate must be added to that list when it is created.
 - `clippy.toml` also sets `doc-valid-idents` for proper names such as MusicXML.
 - `rust-toolchain.toml` makes rustup install the pinned release and the wasm target on first use.
@@ -134,7 +134,7 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 
 **Algebra**
 
-- `Interval` is the group ℤ²: `Add`, `Sub`, `Neg` and `ZERO`. Arithmetic is checked, per AGENTS.md §3.
+- `Interval` is the group ℤ²: `Add`, `Sub`, `Neg` and `ZERO`. Arithmetic is checked, per docs/code-style.md.
 - Pitches form an affine space over it: `SpelledPitch − SpelledPitch → Interval`, and `SpelledPitch + Interval → Option<SpelledPitch>`. Internally a pitch maps to ℤ² coordinates measured from C0.
 - `Interval::fifths() = 7·semitones − 12·steps` is the homomorphism onto the line of fifths (P5 ↦ 1, M2 ↦ 2, A1 ↦ 7, P8 ↦ 0).
 - `Interval` also has `quality()` (P/M/m/A^n/d^n), `simple()` (compound reduction) and `inverted()`.
@@ -148,7 +148,7 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 
 **Acceptance**
 
-- [x] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (`mt-proptest`; see "Dependency policy" below). The generator matches published test vectors (draft-strombergson TC1 for 8 rounds, and the 20-round block function against its zero-key vector). The crate is in AGENTS.md §1 and in the `deny.toml` ledger.
+- [x] The in-house property-test harness and ChaCha8 generator exist as their own dependency-free crate (`mt-proptest`; see "Dependency policy" below). The generator matches published test vectors (draft-strombergson TC1 for 8 rounds, and the 20-round block function against its zero-key vector). The crate is in docs/workspace.md and in the `deny.toml` ledger.
   - Design: generators are plain functions over a `Source` that records every draw, and shrinking works on the recorded draw sequence, so composite generators shrink without per-type code. Shrunk failures are appended to `<crate>/tests/regressions/<property>.txt`, which is committed and replayed first.
 - [x] Generators for `Tpc`, `SpelledPitch` and `Interval` live next to their types, behind the `testing` feature (`Type::arbitrary`, plus `Interval::arbitrary_musical`).
 - [x] Property: associativity, identity, inverses and commutativity of `Interval`.
@@ -162,7 +162,7 @@ Modules: `mt-core/src/pitch/` (`letter`, `tpc`, `spelled`, `midi`) and `mt-core/
 - **`Interval`'s operators return `Option`.** `a + b` is `Option<Interval>` (as `SpelledPitch + Interval` already was in the plan), because checked arithmetic cannot return a plain `Interval` on overflow. `SpelledPitch − SpelledPitch` is a plain `Interval`: both coordinates stay below about 2³⁰, so it cannot overflow.
 - **`Display ∘ FromStr` is tested on musical intervals** (`Interval::arbitrary_musical`: three octaves, within three semitones of natural size). A string such as `AAAA…A3` for an interval with millions of surplus semitones is correct but absurdly long. The group laws use the wide generator.
 - **`FromStr` does not accept `-` as a flat** (kern's convention), because `-` is the sign of a descending interval and of a negative octave (`C-1`). Kern's own accidentals belong to the kern parser (0.6).
-- **`mt-core` has an optional dependency on `mt-proptest`** (feature `testing`) and a dev-dependency on it. AGENTS.md §1 says so.
+- **`mt-core` has an optional dependency on `mt-proptest`** (feature `testing`) and a dev-dependency on it. docs/workspace.md says so.
 
 ## 0.3 Time and meter
 
@@ -170,7 +170,7 @@ Modules: `mt-core/src/time/` and `mt-core/src/meter/` (`time_signature`, `hierar
 
 **Time types**
 
-- `Rational` is our own exact fraction over `i64`, always in lowest terms with a positive denominator. Every operation is checked and returns `None` on overflow; nothing panics. This replaces the `num-rational` crate (AGENTS.md §12).
+- `Rational` is our own exact fraction over `i64`, always in lowest terms with a positive denominator. Every operation is checked and returns `None` on overflow; nothing panics. This replaces the `num-rational` crate (docs/dependencies.md).
 - `Time(Rational)` is a position in whole notes, where 0 is the start of the first notated event (the start of the pickup, if there is one).
 - `Duration(Rational)` is ≥ 0, enforced by its constructor.
 - `Time + Duration → Option<Time>`, and `Time::duration_since(Time) → Option<Duration>`.
@@ -236,9 +236,9 @@ Modules: `mt-core/src/key/` (`key_signature`, `mode`) and `mt-core/src/score/` (
 
 `Part { name, abbreviation, staves: Vec<Staff>, voices: Vec<Voice> }`.
 
-- **Voices belong to parts, not staves.** Each event carries its `StaffId`, so a voice that crosses staves (piano music) is representable. This keeps voices, staves and parts as three separate things (AGENTS.md §2).
+- **Voices belong to parts, not staves.** Each event carries its `StaffId`, so a voice that crosses staves (piano music) is representable. This keeps voices, staves and parts as three separate things (docs/domain-model.md).
 - `Staff` holds its clef, key-signature and **transposition** timelines. Key signatures are per staff, because transposing instruments differ.
-- **Pitches are written pitches.** A `Transposition` is a spelled `Interval` from written to sounding pitch (B♭ clarinet: M2 down, (−1, −2)). It comes from MusicXML `<transpose>` (`diatonic`, `chromatic`, `octave-change`), which by the MusicXML spec "represents what must be added to a written pitch to get a correct sounding pitch". Kern's `*ITr…` / `*Tr…` records are `Unsupported` in Phase 0. Kern corpora are normally encoded at sounding pitch, and the chorales never use them. Their sign convention gets checked against the Humdrum reference before they are supported. The sounding pitch is written + transposition, an exact spelled operation, and every analysis or playback view uses it (AGENTS.md §2).
+- **Pitches are written pitches.** A `Transposition` is a spelled `Interval` from written to sounding pitch (B♭ clarinet: M2 down, (−1, −2)). It comes from MusicXML `<transpose>` (`diatonic`, `chromatic`, `octave-change`), which by the MusicXML spec "represents what must be added to a written pitch to get a correct sounding pitch". Kern's `*ITr…` / `*Tr…` records are `Unsupported` in Phase 0. Kern corpora are normally encoded at sounding pitch, and the chorales never use them. Their sign convention gets checked against the Humdrum reference before they are supported. The sounding pitch is written + transposition, an exact spelled operation, and every analysis or playback view uses it (docs/domain-model.md).
 - **An octave clef is not a transposition.** It changes only how the staff is displayed. Kern writes the tenor of `chor001.krn` (`*clefGv2`) at sounding pitch. The kern-vs-MusicXML twin test (0.8) checks that our MusicXML reading of an octave clef agrees.
 - A `Voice` has a **span**: the times in which it exists. A kern sub-spine exists from its `*^` to its `*v`, and a MusicXML voice exists wherever it has events. Gaps inside a span are allowed when the source marks them: a MusicXML `<forward>`, or an invisible kern rest. A voice does not have to fill every measure of the piece.
 
@@ -341,7 +341,7 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 
 **`record` and `spine`: the Humdrum spine engine**
 
-- Input is `&[u8]`, decoded explicitly (AGENTS.md §6):
+- Input is `&[u8]`, decoded explicitly (docs/data.md):
   - Valid UTF-8 is read as UTF-8, after skipping a BOM. Anything else is read as ISO-8859-1, with a warning, because older Humdrum files use it.
   - The two copies of `chor001.krn` differ: the `main` branch writes umlauts as `&auml;`, while the older `master` copy has literal umlauts.
 - Both `\n` and `\r\n` are accepted, because downloaded corpora may have either.
@@ -385,7 +385,7 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 
 - In `tests/fixtures/kern/`, written by us, CC0, and listed in `tests/fixtures/LICENSES.md`.
   - Each fixture is original music, or our own encoding of a public-domain printed edition. `LICENSES.md` names that edition.
-  - Never transcribe a fixture from the CC BY-NC-SA chorale encodings in `data/` (AGENTS.md §6).
+  - Never transcribe a fixture from the CC BY-NC-SA chorale encodings in `data/` (docs/data.md).
 - The fixtures:
   - `pickup_repeat.krn`: anacrusis, a bar split by a mid-bar repeat sign (as in `chor001.krn`), expansion labels.
   - `spine_split.krn`
@@ -403,7 +403,7 @@ Module: `mt-io/src/kern/`, split by feature: `record` (record types), `spine` (s
 - [x] Each fixture has a test asserting its full expected IR.
 - [x] Property: the parser never panics on arbitrary bytes, or on fixtures with lines mutated, and terminates within a bound on work proportional to input size (a 2,000-bar file parses in one pass; every loop advances through the input).
 - [x] Each fixture, converted to CRLF **at test time** (never committed; see `.gitattributes`), parses to the same IR as the LF original.
-- [x] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`, under WSL or Linux), with the fixtures as its seed corpus. `libfuzzer-sys` is approved (AGENTS.md §12). The never-panic property above still carries the guarantee on every platform. Verified under WSL with nightly 2026-11-24 and cargo-fuzz 0.13.2, which the project owner approved installing; a 30-second run (71,449 executions) over the fixtures found no crash.
+- [x] `fuzz/fuzz_targets/kern_parse.rs` builds (`cargo +nightly fuzz build`, under WSL or Linux), with the fixtures as its seed corpus. `libfuzzer-sys` is approved (docs/dependencies.md). The never-panic property above still carries the guarantee on every platform. Verified under WSL with nightly 2026-11-24 and cargo-fuzz 0.13.2, which the project owner approved installing; a 30-second run (71,449 executions) over the fixtures found no crash.
 
 **Departures from the plan, found while implementing 0.6**
 
@@ -461,9 +461,9 @@ Module: `mt-io/src/musicxml/` (`archive` for `.mxl`, `reader` for streaming XML,
 
 - `score-partwise` only. `score-timewise` is `Unsupported`.
 - `.musicxml` / `.xml`, and `.mxl` (ZIP, via `META-INF/container.xml`).
-- Parsed by our own streaming XML reader (AGENTS.md §12). The ZIP container of `.mxl` is read with the approved `zip` crate, in one archive module of `mt-io` that exposes only "the bytes of the root file". Our code enforces the limits of AGENTS.md §6 around it: entry count, declared size, total decompressed size, and a bounded reader.
+- Parsed by our own streaming XML reader (docs/dependencies.md). The ZIP container of `.mxl` is read with the approved `zip` crate, in one archive module of `mt-io` that exposes only "the bytes of the root file". Our code enforces the limits of docs/data.md around it: entry count, declared size, total decompressed size, and a bounded reader.
 
-**Untrusted input** (AGENTS.md §6)
+**Untrusted input** (docs/data.md)
 
 - Encoding: UTF-8, with or without a BOM, or UTF-16 with a BOM. Anything else is `Unsupported`. Some Finale exports are UTF-16.
 - A `<!DOCTYPE>` is skipped, and its external DTD is never fetched. An internal subset that declares entities is rejected. Only `&lt; &gt; &amp; &quot; &apos;` and numeric character references are decoded. This rules out external-entity and entity-expansion attacks.
@@ -512,8 +512,8 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 **Crate setup**
 
-- `mt-synth` is `#![no_std]` + `alloc`, and uses the approved `libm` crate for `sin` (AGENTS.md §12). `sin` is used only when tables are built, never in `render`.
-- It denies `clippy::indexing_slicing` and `clippy::panic`, and also the `no_std` lints (`std_instead_of_core` and the others; AGENTS.md §3).
+- `mt-synth` is `#![no_std]` + `alloc`, and uses the approved `libm` crate for `sin` (docs/dependencies.md). `sin` is used only when tables are built, never in `render`.
+- It denies `clippy::indexing_slicing` and `clippy::panic`, and also the `no_std` lints (`std_instead_of_core` and the others; docs/linting.md).
 
 **Modules**
 
@@ -556,17 +556,17 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 
 **Adapter and CLI**
 
-- `mt_server::playback::events_for(&PianoRoll) → Vec<PlaybackNote { key, start, end, freq_hz, velocity }>` is defined once, in the `mt-server` library. The server sends this list to the browser (0.11), and `mt-cli` depends on `mt-server`'s library to reuse it. AGENTS.md §1 puts this adapter in `mt-server` or `mt-cli`, and allows `mt-cli` to depend on any crate.
+- `mt_server::playback::events_for(&PianoRoll) → Vec<PlaybackNote { key, start, end, freq_hz, velocity }>` is defined once, in the `mt-server` library. The server sends this list to the browser (0.11), and `mt-cli` depends on `mt-server`'s library to reuse it. docs/workspace.md puts this adapter in `mt-server` or `mt-cli`, and allows `mt-cli` to depend on any crate.
 - Frequency is 12-TET from MIDI for now. Because the IR keeps spelled pitch, tunings that depend on spelling (such as meantone) are possible later.
 - `mt-cli render <score> -o out.wav [--bpm N] [--expansion NAME]`: import → `PianoRoll` → playback notes → `SynthEvent`s → 32-bit float WAV, written by our own WAV writer (`WAVE_FORMAT_IEEE_FLOAT`, little-endian).
 - `mt-cli midi <score> -o out.mid`.
 
 **Acceptance**
 
-- [x] Property: both band-limit invariants (AGENTS.md §7), over shape and every f in (0, sr/2):
+- [x] Property: both band-limit invariants (docs/synth.md), over shape and every f in (0, sr/2):
   - the highest harmonic in the chosen table × f ≤ sr/2;
   - every table's highest harmonic ≤ N/8.
-- [x] Alias spectrum tests, using `rustfft` as a dev-dependency of `mt-synth` (approved, AGENTS.md §12; the tests link `std` under `cfg(test)`):
+- [x] Alias spectrum tests, using `rustfft` as a dev-dependency of `mt-synth` (approved, docs/dependencies.md; the tests link `std` under `cfg(test)`):
   - Render a 5 kHz square at 48 kHz. Energy at the alias frequencies must be below −80 dB relative to the fundamental.
   - Render a 40 Hz saw at 48 kHz. Every spectral peak away from the harmonics of 40 Hz must be below −80 dB relative to the fundamental.
   - The estimate behind that bound: the worst single image is the top harmonic (1/512, −54 dB) attenuated by sinc²(7/8) (−34 dB), so about −88 dB.
@@ -576,7 +576,7 @@ Modules: `mt-synth/src/` (`wavetable`, `oscillator`, `envelope`, `voice`, `voice
 - [x] Zero allocation: an integration test with a counting `#[global_allocator]` asserts that `schedule` and `render` allocate nothing after `new`.
 - [x] Golden audio: a fixed event list renders to a committed reference (`tests/fixtures/audio/*.f32`, little-endian, under 100 KB) within a tolerance of 1e-5.
   - Regenerate it with `UPDATE_GOLDEN=1`.
-  - Any regeneration must be justified in its commit message (AGENTS.md §5).
+  - Any regeneration must be justified in its commit message (docs/evaluation.md).
 - [x] Determinism: the same events and config give bit-identical output on the same platform.
 - [x] `mt-cli render` on a fixture produces a WAV, and its duration matches the piano roll.
 
@@ -602,7 +602,7 @@ Crate: `mt-synth-wasm`, plus `xtask/src/wasm/`.
   - Exports use edition 2024's `#[unsafe(no_mangle)]`.
   - Every unsafe block carries a `// SAFETY:` comment (`undocumented_unsafe_blocks`).
 - After `synth_new`, nothing allocates, so the WASM memory never grows. A growth would detach the worklet's `Float32Array` view, so the loader re-creates the view if `memory.buffer` has changed.
-- **AGENTS.md §1's layering table is updated in the same commit.** Keeping the FFI out of `mt-synth` keeps that crate free of `unsafe` and independent of any target.
+- **The layering table in docs/workspace.md is updated in the same commit.** Keeping the FFI out of `mt-synth` keeps that crate free of `unsafe` and independent of any target.
 
 **No `wasm-bindgen`**
 
@@ -632,7 +632,7 @@ Crate: `mt-synth-wasm`, plus `xtask/src/wasm/`.
 - [x] The wrapper's logic compiles natively, and its seconds-to-frames conversion and status codes have unit tests.
 - [x] `cargo xtask wasm` succeeds, and `cargo xtask check` now includes it.
 - [x] The module size is under budget. `xtask` checks it and fails if it's over. (46,960 bytes against 204,800.)
-- [x] The AGENTS.md §1 table includes `mt-synth-wasm`.
+- [x] The layering table in docs/workspace.md includes `mt-synth-wasm`.
 
 **Done (2026-11-25)**
 
@@ -647,14 +647,14 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Command line:** `mt-server --scores <dir> [--port 3000]`.
 
-**HTTP:** `axum` on `tokio`, chosen by the owner on 2026-11-25 (AGENTS.md §12). `axum` only carries requests to our handler: the binary (`src/serve/`) turns each request into a plain `Request`, calls the handler on a worker thread (`spawn_blocking`) and turns the `Response` back. The route handler is our own pure function from a request (method, path, headers) to a response, so it is tested without a socket. It is local only (AGENTS.md §8):
+**HTTP:** `axum` on `tokio`, chosen by the owner on 2026-11-25 (docs/dependencies.md). `axum` only carries requests to our handler: the binary (`src/serve/`) turns each request into a plain `Request`, calls the handler on a worker thread (`spawn_blocking`) and turns the `Response` back. The route handler is our own pure function from a request (method, path, headers) to a response, so it is tested without a socket. It is local only (docs/agent-layer.md):
 
 - binds `127.0.0.1`, with no option to bind other addresses in Phase 0;
 - answers 421 to a `Host` header other than `localhost:<port>` or `127.0.0.1:<port>`, which blocks DNS rebinding;
 - accepts `GET` only;
 - answers 431 when the request line and headers exceed 16 KiB.
 
-**Attribution** (AGENTS.md §6)
+**Attribution** (docs/data.md)
 
 - The scores directory must contain an `ATTRIBUTION.txt`, and the server refuses to start without one. Its text is in every `ScoreView`, and the web shell shows it.
 - `chor001.krn` names no license, so the license has to come from outside the score file. The repository's `LICENSE.txt` gives CC BY-NC-SA 4.0.
@@ -671,7 +671,7 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 
 **Wire types**
 
-- DTOs in `wire` map from `mt-core` types and derive `serde::Serialize` and `ts_rs::TS` (both approved, AGENTS.md §12). JSON is written with `serde_json`. `mt-core` knows nothing about serde or JSON.
+- DTOs in `wire` map from `mt-core` types and derive `serde::Serialize` and `ts_rs::TS` (both approved, docs/dependencies.md). JSON is written with `serde_json`. `mt-core` knows nothing about serde or JSON.
 - `cargo xtask codegen` has `ts-rs` write the TS types to `web/src/generated/`, and checks that the files have LF line endings.
 - `cargo xtask check` fails if the files on disk differ from a fresh generation.
 
@@ -690,7 +690,7 @@ Crate: `mt-server` (`wire`, `playback`, `routes`), plus `xtask/src/codegen/`.
 - **Static files** are listed from `--web` (default `web/dist`) at startup and matched by exact URL path, never decoded or joined to a directory. A missing web directory means API only.
 - **`Host` is strict:** exactly one `Host` header, `localhost:<port>` or `127.0.0.1:<port>` (name case-insensitive). A request with no port in `Host` is refused, so the server cannot run on port 80.
 - **431 is checked twice:** `hyper` refuses very large heads on its own (its default buffer is far above 16 KiB), and our guard refuses anything over 16 KiB, so the limit is ours and tested without a socket. Request bodies are never read.
-- **The round-trip property found a real defect:** `serde_json` without `float_roundtrip` parsed `-1003.0090270812437` one ULP off. The feature is on, and AGENTS.md §12 says so.
+- **The round-trip property found a real defect:** `serde_json` without `float_roundtrip` parsed `-1003.0090270812437` one ULP off. The feature is on, and docs/dependencies.md says so.
 - **`codegen` writes one file, `web/src/generated/wire.ts`**, from `ts-rs`'s `decl()` with `Config::new()` (not `from_env`, so the output does not depend on the environment). It is committed. Step 0.12 adds it to the Prettier and ESLint ignores, because it is generated text.
 - **Dependencies added** (owner's choice of `axum` + `tokio` on 2026-11-25): `axum` 0.8.9 (`http1`, `tokio`), `tokio` 1.54.1 (`rt-multi-thread`, `net`), `serde`, `serde_json`, `ts-rs` 12.0.1. 40 crates in the ledger. `matchit` (axum's router) is `MIT AND BSD-3-Clause`, so `BSD-3-Clause` joined the license allow-list.
 - Verified under WSL2 (Ubuntu): `cargo xtask check` passes. The server was also run by hand on `data/bach-370-chorales/kern` (curl: listing of 370, `chor001.krn` view of 43,840 bytes in 37.8 s of music, 421 for a foreign `Host`, 404 for `..%2f` ids, 405 for POST, 431 for a 20 KB header, exit 1 without `ATTRIBUTION.txt`). No browser has loaded it yet (0.12).
@@ -719,7 +719,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 - The page is always opened as `http://localhost:<port>`. That is a secure context, which AudioWorklet requires.
 - The attribution from `ScoreView` is always visible under the piano roll.
 
-**Tooling** ([AGENTS.md §3, Linting](../AGENTS.md#linting)). Every tool below is an npm package. The TypeScript toolchain is approved (AGENTS.md §12), and it is used in `web/` only.
+**Tooling** ([docs/linting.md](../docs/linting.md)). Every tool below is an npm package. The TypeScript toolchain is approved (docs/dependencies.md), and it is used in `web/` only.
 
 - The strict `tsconfig.json` flags.
 - ESLint flat config (`strictTypeChecked`, `stylisticTypeChecked`), with warnings as errors.
@@ -806,10 +806,10 @@ Module: `mt-cli/src/check/`.
 
 - **MusicXML stays in Phase 0.** The exit criterion only needs `**kern`, but the kern-vs-MusicXML equivalence test (0.8) is a cheap, objective oracle for the IR. If Phase 0 drags, 0.8 is the step to move to Phase 1.
 - **The server is a real HTTP server, not a static export.** That matches the planned architecture, so nothing in 0.11 gets thrown away later. It was planned on `axum`; see "Dependency policy" below. It is local only: it binds `127.0.0.1` and checks `Host` (0.11).
-- **Minimal external libraries, with the music and audio core always written in-house** (AGENTS.md §12). Dependencies approved on 2026-11-25: math libraries (`libm`, `rustfft`), `zip`, `libfuzzer-sys`, `serde`, `serde_json`, `ts-rs`, an HTTP server crate and the TypeScript toolchain.
-- **The most appropriate language for each job, with Rust as the default** (AGENTS.md §0). Both rules were set by the project owner after 0.1 was first committed.
+- **Minimal external libraries, with the music and audio core always written in-house** (docs/dependencies.md). Dependencies approved on 2026-11-25: math libraries (`libm`, `rustfft`), `zip`, `libfuzzer-sys`, `serde`, `serde_json`, `ts-rs`, an HTTP server crate and the TypeScript toolchain.
+- **The most appropriate language for each job, with Rust as the default** (docs/principles.md). Both rules were set by the project owner after 0.1 was first committed.
 - **Committed fixtures are our own encodings**, of original music or of public-domain printed editions. The Bach chorale encodings (`craigsapp/bach-370-chorales`, also on KernScores) are **CC BY-NC-SA 4.0**. They are not committed: they go in `data/` only, and no fixture is transcribed from them.
-- **Whatever the server shows carries its attribution** (0.11, AGENTS.md §6).
+- **Whatever the server shows carries its attribution** (0.11, docs/data.md).
 - **The IR stores written pitch plus a per-staff transposition.** Sounding pitch is derived, and spelled (0.4).
 - **Measure units and bar numbers are separate.** A bar split by a repeat sign is two units with one number (0.3).
 - **Wavetables respect the table's own Nyquist limit** as well as the output's (0.9).
@@ -819,16 +819,16 @@ Module: `mt-cli/src/check/`.
 - **Measure index and notated number are separate**, following DCML's `mc`/`mn` (0.3).
 - **The synth is keyed by note keys, not MIDI numbers**, so unisons between voices survive (0.9).
 - **The playback adapter lives in the `mt-server` library and `mt-cli` depends on it** (0.9).
-- **There's a new crate, `mt-synth-wasm`, with a raw C ABI and no `wasm-bindgen`.** AGENTS.md §1 is updated in 0.10.
+- **There's a new crate, `mt-synth-wasm`, with a raw C ABI and no `wasm-bindgen`.** The layering table in docs/workspace.md is updated in 0.10.
 - **All automation is in `xtask`** (0.1, 0.10, 0.11), so nothing depends on a shell.
 
 ## Dependency policy: what it changes in later steps
 
-AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) uses no third-party crates except numerical math libraries. Approved by the owner on 2026-11-25: math libraries (`libm` and `rustfft` in 0.9), the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), `serde`, `serde_json` and `ts-rs` (0.11), `axum` on `tokio` as the HTTP server (chosen by the owner at 0.11), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open.
+docs/dependencies.md makes writing it ourselves the default, with two tiers. The music and audio core (including MIDI, MusicXML and `**kern` parsing, WAV and the synth) uses no third-party crates except numerical math libraries. Approved by the owner on 2026-11-25: math libraries (`libm` and `rustfft` in 0.9), the `zip` crate (0.8), `libfuzzer-sys` (0.6, 0.7, 0.8), `serde`, `serde_json` and `ts-rs` (0.11), `axum` on `tokio` as the HTTP server (chosen by the owner at 0.11), and the TypeScript toolchain in `web/` (0.12). `fast-check` is not approved. This table records what the original plan named, and what each step does now. No decisions remain open.
 
 | Step | The original plan named | Now |
 |---|---|---|
-| 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to AGENTS.md §1 and to the `deny.toml` ledger. |
+| 0.2 | `proptest` | A small property-test harness (seeded generator, shrinking, committed regression files) in its own dependency-free crate, plus our ChaCha8 generator tested against published test vectors. The first step that needs it creates it, and adds it to docs/workspace.md and to the `deny.toml` ledger. |
 | 0.3 | `num-rational` | Still ours: a checked rational type in `mt-core`, with no panics on overflow. `num-rational` panics on overflow, and the score IR needs checked arithmetic. The owner may reverse this, since a math library is now allowed. |
 | 0.6 | `cargo fuzz` (libFuzzer) | Approved: `libfuzzer-sys`, in `fuzz/` only. The never-panic property tests still carry the guarantee on every platform. |
 | 0.7 | none named | Hand-written standard MIDI file reader and writer (music format: always ours). A fuzz target is added. |
@@ -840,11 +840,11 @@ AGENTS.md §12 makes writing it ourselves the default, with two tiers. The music
 
 ## Risks
 
-- **Only Windows x86-64 is available locally.** macOS, Linux and ARM aren't verified until there's CI with an OS matrix. Setting that up needs a remote, and pushing needs the user's go-ahead (AGENTS.md §9). Until then, the cross-platform rules in AGENTS.md §3 are the safeguard.
+- **Only Windows x86-64 is available locally.** macOS, Linux and ARM aren't verified until there's CI with an OS matrix. Setting that up needs a remote, and pushing needs the user's go-ahead (docs/git-workflow.md). Until then, the cross-platform rules in docs/cross-platform.md are the safeguard.
 - **`cargo fuzz` needs nightly, and libFuzzer support on Windows is limited.** The never-panic property tests run on stable in `cargo test`, so the guarantee doesn't depend on fuzzing. Fuzzing runs under WSL, and is not part of `cargo xtask check`.
 - **Rational overflow on hostile input.** Mitigated by bounding denominators and using checked arithmetic (0.3, 0.6).
 - **Toolchain upgrades bring new lints.** The pin (0.1) makes an upgrade a deliberate commit, not a surprise. Upgrade every few releases, so that fixing the new lints stays a small job each time.
-- **Hand-written parsers of untrusted formats** (XML, SMF, `**kern`) are the security surface, and so are the limits we wrap around the ZIP and HTTP crates. Each has never-panic property tests and explicit size limits (AGENTS.md §6).
+- **Hand-written parsers of untrusted formats** (XML, SMF, `**kern`) are the security surface, and so are the limits we wrap around the ZIP and HTTP crates. Each has never-panic property tests and explicit size limits (docs/data.md).
 - **Maximal clippy (`nursery`, `arithmetic_side_effects`) may be noisy.** Each suppression is a local `#[expect(…, reason)]`. If one lint costs more than it catches, disable it in `Cargo.toml` with a recorded reason. Don't let suppressions pile up.
 - **Scope.** Phase 0 is five subprojects. If it drags, the order to defer is: 0.8 first, then `fermata_stretch`, then the morph LFO.
 

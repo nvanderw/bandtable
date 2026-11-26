@@ -1,7 +1,8 @@
 //! `cargo xtask wasm`: builds the synth's WASM module and copies it into `web/public/`.
 //!
-//! Plain `std::process` and `std::fs`, no npm script and no `cp` (AGENTS.md §3). The size budget
-//! is enforced here so that a dependency or a `format!` that bloats the module fails the build.
+//! Plain `std::process` and `std::fs`, no npm script and no `cp` (docs/cross-platform.md). The
+//! size budget is enforced here so that a dependency or a `format!` that bloats the module fails
+//! the build.
 
 use std::path::{Path, PathBuf};
 

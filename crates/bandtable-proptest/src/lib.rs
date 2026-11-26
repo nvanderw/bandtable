@@ -1,7 +1,7 @@
 //! In-house test support: a seeded ChaCha8 generator and a property-test harness.
 //!
-//! Layering (AGENTS.md §1): depends on no other crate, and has no third-party dependencies
-//! (AGENTS.md §12). Any crate may use it, as a dev-dependency or behind its `testing` feature.
+//! Layering (docs/workspace.md): depends on no other crate, and has no third-party dependencies
+//! (docs/dependencies.md). Any crate may use it, as a dev-dependency or behind its `testing` feature.
 //!
 //! # How a property test works
 //!
@@ -12,7 +12,7 @@
 //! for free, and no per-type shrinker is written (the approach of Hypothesis and Minithesis).
 //!
 //! A shrunk failing sequence is saved to `tests/regressions/<name>.txt` in the crate under test.
-//! Those files are committed, and every later run replays them first (AGENTS.md §3, "Testing").
+//! Those files are committed, and every later run replays them first (docs/testing.md).
 
 mod chacha;
 mod regression;

@@ -1,4 +1,4 @@
-//! The real-time contract (AGENTS.md §7): after `Synth::new`, `schedule` and `render` allocate
+//! The real-time contract (docs/synth.md): after `Synth::new`, `schedule` and `render` allocate
 //! nothing. A counting global allocator watches every allocation made on the test's own thread.
 #![expect(
     unsafe_code,
