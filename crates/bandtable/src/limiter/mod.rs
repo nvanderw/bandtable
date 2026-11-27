@@ -7,8 +7,12 @@
 //! is heard as crackle and static. Riding the gain changes only the level, and slowly compared
 //! with the waveform, so the music keeps its shape.
 //!
-//! **How, for each sample `x`:**
-//! 1. The gain this sample needs: `min(1, THRESHOLD / |x|)`.
+//! **Stereo, linked.** One gain is computed from the louder channel, `x = max(|L|, |R|)`, and
+//! applied to both, so a loud passage on one side cannot pull the image toward the other
+//! (plans/player.md, P.6).
+//!
+//! **How, for each frame `x`:**
+//! 1. The gain this frame needs: `min(1, THRESHOLD / x)`.
 //! 2. Release: the running gain drops to that at once, and rises back toward it with a one-pole
 //!    smoother of time constant [`RELEASE_SECONDS`]. So it never exceeds the gain needed.
 //! 3. Hold: the minimum of the running gain over the last `L` samples ([`LOOKAHEAD_SECONDS`]).
@@ -51,8 +55,8 @@ pub(crate) struct Limiter {
     held_sum: f64,
     /// Where the next gain goes in `recent_gains` and `held_gains`.
     gain_position: usize,
-    /// The input of the last `L − 1` samples (step 5).
-    delayed: Vec<f32>,
+    /// The input of the last `L − 1` frames, both channels (step 5).
+    delayed: Vec<[f32; 2]>,
     /// Where the next input goes in `delayed`; the sample there is the one to output.
     delay_position: usize,
 }
@@ -72,7 +76,7 @@ impl Limiter {
             held_gains: vec![1.0; length],
             held_sum: index_to_f64(length),
             gain_position: 0,
-            delayed: vec![0.0; length.saturating_sub(1)],
+            delayed: vec![[0.0; 2]; length.saturating_sub(1)],
             delay_position: 0,
         }
     }
@@ -90,13 +94,14 @@ impl Limiter {
         self.held_gains.fill(1.0);
         self.held_sum = index_to_f64(self.held_gains.len());
         self.gain_position = 0;
-        self.delayed.fill(0.0);
+        self.delayed.fill([0.0; 2]);
         self.delay_position = 0;
     }
 
-    /// Takes the next input sample and returns the next output sample.
-    pub(crate) fn process(&mut self, input: f32) -> f32 {
-        let magnitude = input.abs();
+    /// Takes the next input frame (left, right) and returns the next output frame.
+    pub(crate) fn process(&mut self, input: [f32; 2]) -> [f32; 2] {
+        let [left, right] = input;
+        let magnitude = left.abs().max(right.abs());
         let needed = if magnitude > THRESHOLD {
             THRESHOLD / magnitude
         } else {
@@ -117,12 +122,15 @@ impl Limiter {
         }
         self.gain_position = next_position(self.gain_position, self.held_gains.len());
         let mean = narrow(self.held_sum / index_to_f64(self.held_gains.len())).min(1.0);
-        let output = self
+        let [out_left, out_right] = self
             .delayed
             .get_mut(self.delay_position)
             .map_or(input, |slot| core::mem::replace(slot, input));
         self.delay_position = next_position(self.delay_position, self.delayed.len());
-        (output * mean).clamp(-1.0, 1.0)
+        [
+            (out_left * mean).clamp(-1.0, 1.0),
+            (out_right * mean).clamp(-1.0, 1.0),
+        ]
     }
 }
 
@@ -140,29 +148,38 @@ mod tests {
 
     const RATE: f32 = 8000.0;
 
+    /// The same signal in both channels; returns the left output.
     fn run(limiter: &mut Limiter, input: &[f32]) -> Vec<f32> {
         input
             .iter()
-            .map(|&sample| limiter.process(sample))
+            .map(|&sample| limiter.process([sample, sample])[0])
             .collect()
     }
 
-    /// A signal from small integers, in hundredths, up to ±`limit`.
-    fn signal(source: &mut mt_proptest::Source, limit: i32) -> Vec<f32> {
-        source.vec_of(0, 400, |s| {
-            f32::from(i16::try_from(s.i32_in(limit.saturating_neg(), limit)).unwrap_or(0)) / 100.0
-        })
+    fn run_stereo(limiter: &mut Limiter, input: &[[f32; 2]]) -> Vec<[f32; 2]> {
+        input.iter().map(|&frame| limiter.process(frame)).collect()
+    }
+
+    /// A sample from small integers, in hundredths, up to ±`limit`.
+    fn sample(source: &mut mt_proptest::Source, limit: i32) -> f32 {
+        f32::from(i16::try_from(source.i32_in(limit.saturating_neg(), limit)).unwrap_or(0)) / 100.0
+    }
+
+    /// Two independent channels, up to ±`limit` hundredths.
+    fn stereo(source: &mut mt_proptest::Source, limit: i32) -> Vec<[f32; 2]> {
+        source.vec_of(0, 400, |s| [sample(s, limit), sample(s, limit)])
     }
 
     #[test]
-    fn the_output_never_exceeds_the_threshold() {
+    fn neither_channel_ever_exceeds_the_threshold() {
         mt_proptest::check!(
-            "synth_limiter_bounded",
-            |source| signal(source, 30_000),
+            "synth_limiter_bounded_stereo",
+            |source| stereo(source, 30_000),
             |input| {
                 let mut limiter = Limiter::new(RATE);
-                run(&mut limiter, input)
+                run_stereo(&mut limiter, input)
                     .iter()
+                    .flatten()
                     .all(|sample| sample.abs() <= THRESHOLD + 1e-5)
             }
         );
@@ -171,21 +188,34 @@ mod tests {
     #[test]
     fn a_signal_below_the_threshold_comes_out_unchanged_only_later() {
         mt_proptest::check!(
-            "synth_limiter_transparent",
-            |source| signal(source, 90),
+            "synth_limiter_transparent_stereo",
+            |source| stereo(source, 90),
             |input| {
                 let mut limiter = Limiter::new(RATE);
                 let latency = limiter.latency();
-                let output = run(&mut limiter, input);
-                let silent_start = output.iter().take(latency).all(|s| *s == 0.0);
-                let delayed = output
-                    .iter()
-                    .skip(latency)
-                    .zip(input)
-                    .all(|(out, inp)| out.to_bits() == inp.to_bits());
+                let output = run_stereo(&mut limiter, input);
+                let silent_start = output.iter().take(latency).flatten().all(|s| *s == 0.0);
+                let delayed = output.iter().skip(latency).zip(input).all(|(out, inp)| {
+                    out[0].to_bits() == inp[0].to_bits() && out[1].to_bits() == inp[1].to_bits()
+                });
                 silent_start && delayed
             }
         );
+    }
+
+    #[test]
+    fn the_channels_are_linked_so_a_loud_left_turns_the_right_down_equally() {
+        let mut limiter = Limiter::new(RATE);
+        let latency = limiter.latency();
+        let mut input = vec![[0.5_f32, 0.25]; 800];
+        input.extend(vec![[3.0_f32, 0.25]; 800]);
+        let output = run_stereo(&mut limiter, &input);
+        let [left, right] = output[1200 + latency];
+        assert!((left - THRESHOLD).abs() < 1e-4);
+        // The same gain, THRESHOLD / 3, on the quiet right channel.
+        assert!((right - 0.25 * THRESHOLD / 3.0).abs() < 1e-4, "{right}");
+        // Before the step, the right is untouched.
+        assert!((output[400 + latency][1] - 0.25).abs() < 1e-7);
     }
 
     #[test]

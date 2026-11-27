@@ -4,10 +4,22 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{NoteKey, Synth, SynthConfig, SynthEvent, note_events};
+use mt_synth::{NoteKey, NoteSpec, PatchId, Synth, SynthConfig, SynthEvent, note_events};
 
 /// The frames per `AudioWorklet` render quantum, fixed by the Web Audio specification.
 pub const RENDER_QUANTUM: usize = 128;
+
+/// The version of the C ABI.
+///
+/// The loader refuses a module with another version, so a page and a module built from different
+/// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
+/// (plans/player.md, P.6).
+pub const ABI_VERSION: u32 = 2;
+
+/// `synth_set_param`'s parameter number for a patch's gain. Parameter numbers are part of the ABI.
+pub const PARAM_GAIN: u32 = 0;
+/// The pan, −1 (left) to 1 (right).
+pub const PARAM_PAN: u32 = 1;
 
 /// The result of a call across the C ABI. The numbers are part of the ABI and never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +61,8 @@ pub struct NoteRequest {
     pub frequency_hz: f32,
     /// Its loudness, 0 to 1.
     pub velocity: f32,
+    /// The patch it plays with, below `mt_synth::PATCH_COUNT`.
+    pub patch: u32,
 }
 
 /// A synth and the buffer it renders into.
@@ -56,7 +70,8 @@ pub struct NoteRequest {
 pub struct Engine {
     synth: Synth,
     queue_capacity: usize,
-    buffer: [f32; RENDER_QUANTUM],
+    /// Planar stereo: the left channel's quantum, then the right's.
+    buffer: [f32; 2 * RENDER_QUANTUM],
 }
 
 impl Engine {
@@ -67,7 +82,7 @@ impl Engine {
         Self {
             synth: Synth::new(config, sample_rate),
             queue_capacity: config.queue_capacity,
-            buffer: [0.0; RENDER_QUANTUM],
+            buffer: [0.0; 2 * RENDER_QUANTUM],
         }
     }
 
@@ -83,12 +98,19 @@ impl Engine {
         if !finite || request.start_seconds < 0.0 || request.end_seconds < request.start_seconds {
             return Status::InvalidArgument;
         }
+        let Some(patch) = PatchId::new(request.patch) else {
+            return Status::InvalidArgument;
+        };
+        let note = NoteSpec {
+            key: NoteKey(request.key),
+            frequency_hz: request.frequency_hz,
+            velocity: request.velocity,
+            patch,
+        };
         let events = note_events(
-            NoteKey(request.key),
+            note,
             self.synth.frame_after(request.start_seconds),
             self.synth.frame_after(request.end_seconds),
-            request.frequency_hz,
-            request.velocity,
         );
         self.push_pair(events)
     }
@@ -112,12 +134,36 @@ impl Engine {
         self.synth.clear();
     }
 
-    /// Renders `frames` samples into the internal buffer and returns them, or `None` if
-    /// `frames` is more than [`RENDER_QUANTUM`].
-    pub fn render(&mut self, frames: usize) -> Option<&[f32]> {
-        let block = self.buffer.get_mut(..frames)?;
-        self.synth.render(block);
-        self.buffer.get(..frames)
+    /// Renders `frames` frames into the internal buffer and returns the left and right channels,
+    /// or `None` if `frames` is more than [`RENDER_QUANTUM`]. The buffer is planar: the left
+    /// channel at its start, the right [`RENDER_QUANTUM`] samples after it.
+    pub fn render(&mut self, frames: usize) -> Option<(&[f32], &[f32])> {
+        if frames > RENDER_QUANTUM {
+            return None;
+        }
+        let (left_half, right_half) = self.buffer.split_at_mut(RENDER_QUANTUM);
+        self.synth
+            .render(left_half.get_mut(..frames)?, right_half.get_mut(..frames)?);
+        let (left, right) = self.buffer.split_at(RENDER_QUANTUM);
+        Some((left.get(..frames)?, right.get(..frames)?))
+    }
+
+    /// Sets one setting of one patch. `InvalidArgument` for an unknown patch or parameter, or a
+    /// value out of range; nothing changes then.
+    pub fn set_param(&mut self, patch: u32, param: u32, value: f32) -> Status {
+        let Some(id) = PatchId::new(patch) else {
+            return Status::InvalidArgument;
+        };
+        let mut settings = self.synth.patch(id);
+        match param {
+            PARAM_GAIN => settings.gain = value,
+            PARAM_PAN => settings.pan = value,
+            _ => return Status::InvalidArgument,
+        }
+        match self.synth.set_patch(id, settings) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::InvalidArgument,
+        }
     }
 
     /// The address of the render buffer, for the host to read the rendered samples from.
@@ -138,18 +184,68 @@ mod tests {
             end_seconds: end,
             frequency_hz: 440.0,
             velocity: 1.0,
+            patch: 0,
         }
     }
 
-    fn loudest(engine: &mut Engine, quanta: usize) -> f32 {
-        let mut peak = 0.0_f32;
+    /// The loudest sample of each channel over `quanta` render quanta.
+    fn loudest_stereo(engine: &mut Engine, quanta: usize) -> (f32, f32) {
+        let mut peaks = (0.0_f32, 0.0_f32);
         for _ in 0..quanta {
-            let block = engine.render(RENDER_QUANTUM).unwrap();
-            peak = block
-                .iter()
-                .fold(peak, |peak, sample| peak.max(sample.abs()));
+            let (left, right) = engine.render(RENDER_QUANTUM).unwrap();
+            let peak = |samples: &[f32], from: f32| {
+                samples
+                    .iter()
+                    .fold(from, |peak, sample| peak.max(sample.abs()))
+            };
+            peaks = (peak(left, peaks.0), peak(right, peaks.1));
         }
-        peak
+        peaks
+    }
+
+    fn loudest(engine: &mut Engine, quanta: usize) -> f32 {
+        let (left, right) = loudest_stereo(engine, quanta);
+        left.max(right)
+    }
+
+    #[test]
+    fn the_abi_version_and_parameter_numbers_are_stable() {
+        assert_eq!(ABI_VERSION, 2);
+        assert_eq!((PARAM_GAIN, PARAM_PAN), (0, 1));
+    }
+
+    #[test]
+    fn a_patch_panned_hard_right_sounds_only_on_the_right() {
+        let mut engine = Engine::new(8000.0);
+        assert_eq!(engine.set_param(5, PARAM_PAN, 1.0), Status::Ok);
+        engine.clear();
+        let note = NoteRequest {
+            patch: 5,
+            ..request(0.0, 1.0)
+        };
+        assert_eq!(engine.schedule(note), Status::Ok);
+        let (left, right) = loudest_stereo(&mut engine, 20);
+        assert!(left < 1e-6 && right > 0.01, "{left} {right}");
+    }
+
+    #[test]
+    fn bad_patches_and_parameters_are_refused() {
+        let mut engine = Engine::new(8000.0);
+        assert_eq!(
+            engine.set_param(16, PARAM_PAN, 0.0),
+            Status::InvalidArgument
+        );
+        assert_eq!(engine.set_param(0, 99, 0.0), Status::InvalidArgument);
+        assert_eq!(engine.set_param(0, PARAM_PAN, 2.0), Status::InvalidArgument);
+        assert_eq!(
+            engine.set_param(0, PARAM_GAIN, f32::NAN),
+            Status::InvalidArgument
+        );
+        let note = NoteRequest {
+            patch: 16,
+            ..request(0.0, 1.0)
+        };
+        assert_eq!(engine.schedule(note), Status::InvalidArgument);
     }
 
     #[test]
@@ -199,11 +295,13 @@ mod tests {
     fn render_refuses_more_than_one_quantum() {
         let mut engine = Engine::new(8000.0);
         assert!(engine.render(RENDER_QUANTUM + 1).is_none());
+        let lengths =
+            |rendered: Option<(&[f32], &[f32])>| rendered.map(|(l, r)| (l.len(), r.len()));
         assert_eq!(
-            engine.render(RENDER_QUANTUM).map(<[f32]>::len),
-            Some(RENDER_QUANTUM)
+            lengths(engine.render(RENDER_QUANTUM)),
+            Some((RENDER_QUANTUM, RENDER_QUANTUM))
         );
-        assert_eq!(engine.render(0).map(<[f32]>::len), Some(0));
+        assert_eq!(lengths(engine.render(0)), Some((0, 0)));
     }
 
     #[test]

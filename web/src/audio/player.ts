@@ -17,8 +17,8 @@ export interface Synth {
   schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean;
   /** Stops every voice and drops every waiting event. */
   stop(): void;
-  /** Renders the next block. */
-  render(output: Float32Array): void;
+  /** Renders the next block, both channels. */
+  render(left: Float32Array, right: Float32Array): void;
 }
 
 export class Player {
@@ -61,10 +61,10 @@ export class Player {
   }
 
   /** Hands the synth the notes due within the window, then renders the next block. */
-  render(output: Float32Array): void {
+  render(left: Float32Array, right: Float32Array): void {
     this.feed();
-    this.synth.render(output);
-    this.frames += output.length;
+    this.synth.render(left, right);
+    this.frames += Math.min(left.length, right.length);
   }
 
   private feed(): void {

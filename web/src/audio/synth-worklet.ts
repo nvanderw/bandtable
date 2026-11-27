@@ -27,7 +27,14 @@ export type ToWorklet =
       readonly notes: readonly PlaybackView[];
       readonly offsetSeconds: number;
     }
-  | { readonly type: 'stop' };
+  | { readonly type: 'stop' }
+  /** Sets one parameter of one patch (`synth_set_param`). */
+  | {
+      readonly type: 'param';
+      readonly patch: number;
+      readonly param: number;
+      readonly value: number;
+    };
 
 /** Messages to the main thread. */
 export type FromWorklet =
@@ -37,6 +44,7 @@ export type FromWorklet =
   | { readonly type: 'refused'; readonly count: number };
 
 class SynthProcessor extends AudioWorkletProcessor {
+  private readonly engine: SynthEngine;
   private readonly player: Player;
   /** The refused count last reported, so a report is sent only when it grows. */
   private reported = 0;
@@ -44,13 +52,19 @@ class SynthProcessor extends AudioWorkletProcessor {
   constructor(options: { readonly processorOptions: SynthProcessorOptions }) {
     super();
     const { module, sampleRate } = options.processorOptions;
-    this.player = new Player(new SynthEngine(module, sampleRate), sampleRate);
+    this.engine = new SynthEngine(module, sampleRate);
+    this.player = new Player(this.engine, sampleRate);
     this.port.onmessage = (event: MessageEvent<ToWorklet>): void => {
       this.handle(event.data);
     };
   }
 
   private handle(message: ToWorklet): void {
+    if (message.type === 'param') {
+      // Between render quanta; the synth smooths the change, so it never clicks.
+      this.engine.setParam(message.patch, message.param, message.value);
+      return;
+    }
     if (message.type === 'play') {
       this.player.play(message.notes, message.offsetSeconds);
       this.reported = 0;
@@ -75,9 +89,10 @@ class SynthProcessor extends AudioWorkletProcessor {
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const channel = outputs[0]?.[0];
-    if (channel !== undefined) {
-      this.player.render(channel);
+    const left = outputs[0]?.[0];
+    const right = outputs[0]?.[1];
+    if (left !== undefined && right !== undefined) {
+      this.player.render(left, right);
       this.reportRefused();
     }
     return true;

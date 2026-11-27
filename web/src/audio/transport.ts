@@ -1,9 +1,9 @@
 // The transport: an AudioContext, the compiled WASM module, the worklet node, the volume, the level
-// meter's analyser, and the playhead. The browser needs a user gesture before audio may start, so
+// meter's analysers, and the playhead. The browser needs a user gesture before audio may start, so
 // everything is created on the first call to `play`.
 //
-// The graph is worklet → gain (volume) → destination, with an analyser after the gain, so the
-// meter shows what is heard.
+// The graph is worklet (stereo) → gain (volume) → destination, and after the gain a splitter feeds
+// one analyser per channel, so the meter shows what is heard on each side.
 
 import type { PlaybackView } from '../generated/wire';
 import { volumeGain } from './level';
@@ -16,8 +16,18 @@ interface Running {
   readonly context: AudioContext;
   readonly node: AudioWorkletNode;
   readonly gain: GainNode;
-  readonly analyser: AnalyserNode;
+  readonly analysers: readonly [AnalyserNode, AnalyserNode];
   readonly samples: Float32Array<ArrayBuffer>;
+}
+
+/** The RMS level of what an analyser last saw. */
+function rms(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): number {
+  analyser.getFloatTimeDomainData(samples);
+  let sum = 0;
+  for (const sample of samples) {
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / samples.length);
 }
 
 export class Transport {
@@ -28,6 +38,8 @@ export class Transport {
   private requested = false;
   private notes: readonly PlaybackView[] = [];
   private volume = 0.8;
+  /** Every patch parameter set so far, by patch and parameter, so a new worklet gets them too. */
+  private readonly params = new Map<string, { patch: number; param: number; value: number }>();
 
   /** Called when the synth refuses notes, with how many so far in this playback. */
   onRefused: (count: number) => void = () => undefined;
@@ -119,18 +131,25 @@ export class Transport {
     }
   }
 
-  /** The RMS level of what is heard, over the analyser's last window; 0 before audio starts. */
-  level(): number {
+  /**
+   * The RMS level of what is heard on each side, left and right, over the analysers' last
+   * window; 0 before audio starts.
+   */
+  levels(): [number, number] {
     if (this.running === undefined) {
-      return 0;
+      return [0, 0];
     }
-    const { analyser, samples } = this.running;
-    analyser.getFloatTimeDomainData(samples);
-    let sum = 0;
-    for (const sample of samples) {
-      sum += sample * sample;
-    }
-    return Math.sqrt(sum / samples.length);
+    const { analysers, samples } = this.running;
+    return [rms(analysers[0], samples), rms(analysers[1], samples)];
+  }
+
+  /**
+   * Sets one parameter of one synth patch (`synth_set_param`). Kept, and sent again if the audio
+   * starts later, so the synth always has every setting.
+   */
+  setParam(patch: number, param: number, value: number): void {
+    this.params.set(`${String(patch)}:${String(param)}`, { patch, param, value });
+    this.post({ type: 'param', patch, param, value });
   }
 
   private post(message: ToWorklet): void {
@@ -153,18 +172,27 @@ export class Transport {
     const node = new AudioWorkletNode(context, 'mt-synth', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
-      outputChannelCount: [1],
+      outputChannelCount: [2],
       processorOptions,
     });
     node.port.onmessage = (event: MessageEvent<FromWorklet>): void => {
       this.receive(event.data);
     };
     const gain = new GainNode(context, { gain: volumeGain(this.volume) });
-    const analyser = new AnalyserNode(context, { fftSize: 2048 });
     node.connect(gain).connect(context.destination);
-    gain.connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    this.running = { context, node, gain, analyser, samples };
+    const splitter = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+    gain.connect(splitter);
+    const analysers: [AnalyserNode, AnalyserNode] = [
+      new AnalyserNode(context, { fftSize: 2048 }),
+      new AnalyserNode(context, { fftSize: 2048 }),
+    ];
+    splitter.connect(analysers[0], 0);
+    splitter.connect(analysers[1], 1);
+    const samples = new Float32Array(analysers[0].fftSize);
+    this.running = { context, node, gain, analysers, samples };
+    for (const setting of this.params.values()) {
+      this.post({ type: 'param', ...setting });
+    }
     await context.resume();
     return this.running;
   }

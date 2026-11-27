@@ -12,7 +12,9 @@
 mod tests {
     use core::f64::consts::PI;
 
-    use mt_synth::{AdsrConfig, EventKind, NoteKey, Synth, SynthConfig, SynthEvent, VoiceConfig};
+    use mt_synth::{
+        AdsrConfig, EventKind, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig,
+    };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
 
@@ -63,11 +65,14 @@ mod tests {
                     key: NoteKey(1),
                     frequency_hz,
                     velocity: 1.0,
+                    patch: PatchId::FIRST,
                 },
             })
             .unwrap();
+        // The left channel; with the patch centred the right is identical.
         let mut out = vec![0.0_f32; SETTLE + LENGTH];
-        synth.render(&mut out);
+        let mut right = vec![0.0_f32; SETTLE + LENGTH];
+        synth.render(&mut out, &mut right);
         out.split_off(SETTLE)
     }
 

@@ -1,9 +1,16 @@
-//! The exported C ABI: four functions over an opaque [`Engine`] handle.
+//! The exported C ABI: a handful of functions over an opaque [`Engine`] handle.
 //!
 //! Every function is a thin wrapper: it checks the handle for null and calls the safe
 //! [`engine`](crate::engine) module, where the logic and its tests live.
 
-use crate::engine::{Engine, NoteRequest, Status};
+use crate::engine::{ABI_VERSION, Engine, NoteRequest, Status};
+
+/// The ABI's version ([`ABI_VERSION`]); the loader refuses a module whose version it does not
+/// expect.
+#[unsafe(no_mangle)]
+pub const extern "C" fn synth_abi_version() -> u32 {
+    ABI_VERSION
+}
 
 /// Builds a synth and returns its handle. The handle is never freed: a worklet lives as long as
 /// its page.
@@ -12,7 +19,7 @@ pub extern "C" fn synth_new(sample_rate: f32) -> *mut Engine {
     Box::into_raw(Box::new(Engine::new(sample_rate)))
 }
 
-/// Schedules a note, with seconds counted from the next sample to render. Returns a
+/// Schedules a note with a patch, with seconds counted from the next sample to render. Returns a
 /// [`Status`] code.
 ///
 /// # Safety
@@ -27,6 +34,7 @@ pub unsafe extern "C" fn synth_schedule(
     end_seconds: f64,
     frequency_hz: f32,
     velocity: f32,
+    patch: u32,
 ) -> u32 {
     // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
     let Some(engine) = (unsafe { handle.as_mut() }) else {
@@ -39,8 +47,28 @@ pub unsafe extern "C" fn synth_schedule(
             end_seconds,
             frequency_hz,
             velocity,
+            patch,
         })
         .code()
+}
+
+/// Sets one parameter of one patch. Returns a [`Status`] code.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_set_param(
+    handle: *mut Engine,
+    patch: u32,
+    param: u32,
+    value: f32,
+) -> u32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return Status::NullHandle.code();
+    };
+    engine.set_param(patch, param, value).code()
 }
 
 /// Stops every voice and drops every waiting event.
@@ -56,8 +84,11 @@ pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
     }
 }
 
-/// Renders `frames` (at most 128) mono samples and returns a pointer to them, valid until the
-/// next call. Returns null for a null handle or too many frames.
+/// Renders `frames` (at most 128) stereo frames and returns a pointer to them.
+///
+/// The pointer is valid until the next call. It points at the left channel's `frames` samples,
+/// and the right channel's start 128 samples later (planar). Returns null for a null handle or
+/// too many frames.
 ///
 /// # Safety
 ///
@@ -84,8 +115,12 @@ mod tests {
     #[test]
     fn a_null_handle_is_reported_not_dereferenced() {
         // SAFETY: null is explicitly allowed by every function's contract.
-        let status = unsafe { synth_schedule(core::ptr::null_mut(), 1, 0.0, 1.0, 440.0, 1.0) };
-        assert_eq!(status, Status::NullHandle.code());
+        let scheduled =
+            unsafe { synth_schedule(core::ptr::null_mut(), 1, 0.0, 1.0, 440.0, 1.0, 0) };
+        assert_eq!(scheduled, Status::NullHandle.code());
+        // SAFETY: as above.
+        let set = unsafe { synth_set_param(core::ptr::null_mut(), 0, 0, 1.0) };
+        assert_eq!(set, Status::NullHandle.code());
         // SAFETY: as above.
         unsafe { synth_clear(core::ptr::null_mut()) };
         // SAFETY: as above.
@@ -96,8 +131,12 @@ mod tests {
     fn the_whole_abi_round_trips_through_a_handle() {
         let handle = synth_new(8000.0);
         // SAFETY: `handle` comes from `synth_new` and is used by this thread only.
-        let status = unsafe { synth_schedule(handle, 1, 0.0, 1.0, 440.0, 1.0) };
-        assert_eq!(status, Status::Ok.code());
+        let scheduled = unsafe { synth_schedule(handle, 1, 0.0, 1.0, 440.0, 1.0, 3) };
+        assert_eq!(scheduled, Status::Ok.code());
+        // SAFETY: as above.
+        let set = unsafe { synth_set_param(handle, 3, 1, -0.5) };
+        assert_eq!(set, Status::Ok.code());
+        assert_eq!(synth_abi_version(), ABI_VERSION);
         // SAFETY: as above.
         assert!(!unsafe { synth_render(handle, 128) }.is_null());
         // SAFETY: as above.

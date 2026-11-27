@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::patch::PatchId;
+
 /// A caller-chosen identity of a note.
 ///
 /// Voices are keyed by this, not by pitch, so two voices on one pitch (a unison between chorale
@@ -21,6 +23,8 @@ pub enum EventKind {
         frequency_hz: f32,
         /// Its loudness, 0 to 1.
         velocity: f32,
+        /// The patch it plays with.
+        patch: PatchId,
     },
     /// Release the oldest sounding note with this key.
     NoteOff {

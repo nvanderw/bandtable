@@ -8,6 +8,7 @@
 use alloc::vec::Vec;
 
 use crate::event_queue::NoteKey;
+use crate::patch::PatchId;
 use crate::voice::{NoteParams, Voice, VoiceConfig};
 use crate::wavetable::Wavetables;
 
@@ -143,10 +144,20 @@ impl VoicePool {
         }
     }
 
-    /// Adds every voice's next samples to `out`.
-    pub(crate) fn render_add(&mut self, out: &mut [f32], tables: &Wavetables) {
-        for voice in &mut self.voices {
-            voice.render_add(out, tables);
+    /// Renders each voice that holds a note into `scratch` (cleared first) and hands it to `mix`
+    /// with the voice's patch, so the caller can place it in the stereo mix.
+    pub(crate) fn render_each(
+        &mut self,
+        scratch: &mut [f32],
+        tables: &Wavetables,
+        mut mix: impl FnMut(PatchId, &[f32]),
+    ) {
+        for voice in self.voices.iter_mut().filter(|voice| !voice.is_free()) {
+            scratch.fill(0.0);
+            // The patch before rendering: a stolen voice's fade-out keeps its old placement.
+            let patch = voice.patch();
+            voice.render_add(scratch, tables);
+            mix(patch, scratch);
         }
     }
 }
@@ -170,6 +181,7 @@ mod tests {
             table_index: tables.table_index_for(440.0, RATE).unwrap(),
             frequency_hz: 440.0,
             velocity: 0.8,
+            patch: PatchId::FIRST,
         }
     }
 

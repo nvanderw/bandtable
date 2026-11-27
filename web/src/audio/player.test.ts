@@ -35,14 +35,21 @@ class Recorder implements Synth {
 const RATE = 1000;
 
 function note(key: number, start: number, end: number): PlaybackView {
-  return { key, start_seconds: start, end_seconds: end, frequency_hz: 440, velocity: 0.5 };
+  return {
+    key,
+    start_seconds: start,
+    end_seconds: end,
+    frequency_hz: 440,
+    velocity: 0.5,
+    patch: 0,
+  };
 }
 
 /** Renders blocks of the given sizes, keeping the recorder's clock in step with the player's. */
 function run(player: Player, recorder: Recorder, blocks: readonly number[]): void {
   for (const size of blocks) {
     recorder.now = player.position;
-    player.render(new Float32Array(size));
+    player.render(new Float32Array(size), new Float32Array(size));
   }
 }
 

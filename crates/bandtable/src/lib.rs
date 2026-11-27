@@ -25,6 +25,7 @@ mod envelope;
 mod event_queue;
 mod limiter;
 mod oscillator;
+mod patch;
 mod synth;
 mod voice;
 mod voice_pool;
@@ -33,7 +34,10 @@ mod wavetable;
 pub use envelope::{Adsr, AdsrConfig};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use oscillator::Oscillator;
-pub use synth::{Synth, SynthConfig, note_events};
+pub use patch::{
+    InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, Patch, PatchId, SMOOTHING_SECONDS, pan_gains,
+};
+pub use synth::{NoteSpec, Synth, SynthConfig, note_events};
 pub use voice::VoiceConfig;
 pub use voice_pool::{Allocation, Slot, VoicePool};
 pub use wavetable::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

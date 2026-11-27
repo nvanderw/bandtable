@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.6) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.7) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -26,7 +26,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
 - [x] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
 - [x] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
-- [ ] [P.6 Stereo synth](#p6-stereo-synth)
+- [x] [P.6 Stereo synth](#p6-stereo-synth)
 - [ ] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3)
 - [ ] [P.8 Church reverb](#p8-church-reverb) (request 4)
 - [ ] [P.9 Score details](#p9-score-details)
@@ -193,10 +193,19 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 
 **Acceptance**
 
-- [ ] Property: `gL² + gR² = 1`; at pan 0, L and R are bit-identical. A hard-left voice leaves R silent, and limiting is equal in both channels.
-- [ ] Zero allocation in stereo render; determinism; WASM size budget.
-- [ ] Golden audio regenerated as stereo, justified in the commit (docs/evaluation.md).
-- [ ] `synth-engine.test.ts` reads both channels; Playwright: the worklet node has two output channels and the meter sees sound.
+- [x] Property: `gL² + gR² = 1`; at pan 0, L and R are bit-identical. A hard-left voice leaves R silent, and limiting is equal in both channels.
+- [x] Zero allocation in stereo render; determinism; WASM size budget.
+- [x] Golden audio regenerated as stereo, justified in the commit (docs/evaluation.md).
+- [x] `synth-engine.test.ts` reads both channels; Playwright: the worklet node has two output channels and the meter sees sound.
+
+**Done (2026-11-26)**
+
+- **Departure: the patch table arrives here, not in P.7.** Per-voice pan needs a per-voice setting in the synth, so `mt-synth/src/patch` (16 patches, `PatchId` on every `NoteOn`, `Synth::set_patch`) is built now with gain and pan only; P.7 adds the timbre parameters to the same table. The C ABI gains `synth_set_param` (gain = 0, pan = 1) and a `patch` argument on `synth_schedule`.
+- Gain and pan changes are smoothed: each patch's channel gains move toward their target by the segment's share of 5 ms, ramped linearly within the segment (segments are at most 128 frames). A test pans a sounding note from centre to hard right and checks the left fades rather than drops.
+- `mt_server::playback` decides each voice's patch (`patch_of`, voice mod 16) and default pan (`default_pan`, ±0.4 from the top voice on the left to the bottom voice on the right, property-tested to be in range and ordered). `VoiceView` carries both and `PlaybackView` carries the patch, so the page and `mt-cli render` place voices alike. A test in `mt-cli` checks that the server's and the synth's patch counts agree.
+- Before regenerating the golden file, each channel of the centred stereo render was checked against the old mono golden times cos(π/4): the worst difference was 3×10⁻⁸.
+- The level meter shows left and right (`data-left`, `data-right`), fed by a channel splitter after the volume.
+- The page refuses a WASM module whose `synth_abi_version()` is not the one it speaks, with a message saying to rebuild.
 
 ## P.7 Per-voice timbre
 

@@ -6,18 +6,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PlaybackView } from '../generated/wire';
 import { Player } from './player';
-import { RENDER_QUANTUM, SynthEngine } from './synth-engine';
+import { PARAM_GAIN, PARAM_PAN, RENDER_QUANTUM, SynthEngine } from './synth-engine';
 
 const WASM = new URL('../../public/mt_synth.wasm', import.meta.url);
 const built = existsSync(WASM);
 
-function note(key: number, start: number, end: number, frequency: number): PlaybackView {
+function note(key: number, start: number, end: number, frequency: number, patch = 0): PlaybackView {
   return {
     key,
     start_seconds: start,
     end_seconds: end,
     frequency_hz: frequency,
     velocity: 0.8,
+    patch,
   };
 }
 
@@ -36,18 +37,50 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     return new Player(new SynthEngine(compiled(), sampleRate), sampleRate);
   }
 
-  function renderQuanta(synth: Player, count: number): Float32Array {
-    const all = new Float32Array(count * RENDER_QUANTUM);
+  /** Both channels of `count` quanta. */
+  function renderStereo(
+    synth: { render(left: Float32Array, right: Float32Array): void },
+    count: number,
+  ): { left: Float32Array; right: Float32Array } {
+    const left = new Float32Array(count * RENDER_QUANTUM);
+    const right = new Float32Array(count * RENDER_QUANTUM);
     for (let index = 0; index < count; index += 1) {
-      const block = new Float32Array(RENDER_QUANTUM);
-      synth.render(block);
-      all.set(block, index * RENDER_QUANTUM);
+      const blockLeft = new Float32Array(RENDER_QUANTUM);
+      const blockRight = new Float32Array(RENDER_QUANTUM);
+      synth.render(blockLeft, blockRight);
+      left.set(blockLeft, index * RENDER_QUANTUM);
+      right.set(blockRight, index * RENDER_QUANTUM);
     }
-    return all;
+    return { left, right };
+  }
+
+  /** The left channel (every patch is centred unless a test pans one, so the right is equal). */
+  function renderQuanta(synth: Player, count: number): Float32Array {
+    return renderStereo(synth, count).left;
   }
 
   it('needs no imports, because an AudioWorklet cannot provide any', () => {
     expect(WebAssembly.Module.imports(compiled())).toEqual([]);
+  });
+
+  it('speaks the ABI version the page expects, and renders a centred note equally in both channels', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    expect(synth.schedule(note(1, 0, 1, 440), 0, 1)).toBe(true);
+    const { left, right } = renderStereo(synth, 10);
+    expect(peak(left)).toBeGreaterThan(0.01);
+    expect(Array.from(left)).toEqual(Array.from(right));
+  });
+
+  it('places a patch panned hard right only in the right channel', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    expect(synth.setParam(4, PARAM_PAN, 1)).toBe(true);
+    synth.stop();
+    expect(synth.schedule(note(1, 0, 1, 440, 4), 0, 1)).toBe(true);
+    const { left, right } = renderStereo(synth, 10);
+    expect(peak(left)).toBeLessThan(1e-6);
+    expect(peak(right)).toBeGreaterThan(0.01);
+    expect(synth.setParam(4, PARAM_PAN, 2)).toBe(false);
+    expect(synth.setParam(16, PARAM_GAIN, 1)).toBe(false);
   });
 
   it('is silent before a note starts and sounds after it, at the scheduled time', () => {

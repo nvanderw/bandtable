@@ -10,7 +10,7 @@ mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
-    use mt_synth::{EventKind, NoteKey, Synth, SynthConfig, SynthEvent};
+    use mt_synth::{EventKind, NoteKey, Patch, PatchId, Synth, SynthConfig, SynthEvent};
 
     thread_local! {
         /// Allocations made on this thread. A `const` initializer means the cell itself never
@@ -71,6 +71,7 @@ mod tests {
         };
         let mut synth = Synth::new(config, 48_000.0);
         let mut block = vec![0.0_f32; 128];
+        let mut right = vec![0.0_f32; 128];
 
         // The counter must see an allocation at all, or "zero" below would prove nothing.
         let probe = allocations();
@@ -89,22 +90,30 @@ mod tests {
                 key: NoteKey(key),
                 frequency_hz,
                 velocity: 0.8,
+                patch: PatchId::new(key % 3).unwrap(),
             };
             let off = EventKind::NoteOff { key: NoteKey(key) };
             for (frame, kind) in [(start, on), (start + 900, off)] {
                 synth.schedule(SynthEvent { frame, kind }).unwrap();
             }
         }
-        for _ in 0..200 {
-            synth.render(&mut block);
+        for round in 0..200_u16 {
+            // Patch changes while notes sound are on the audio thread too.
+            if round % 20 == 0 {
+                let pan = f32::from(round) / 200.0 - 0.5;
+                synth
+                    .set_patch(PatchId::new(1).unwrap(), Patch { gain: 0.8, pan })
+                    .unwrap();
+            }
+            synth.render(&mut block, &mut right);
         }
         synth.clear();
-        synth.render(&mut block);
+        synth.render(&mut block, &mut right);
         let after = allocations();
 
-        assert_eq!(after - before, 0, "schedule/render allocated");
+        assert_eq!(after - before, 0, "schedule/render/set_patch allocated");
         assert!(
-            block.iter().all(|sample| *sample == 0.0),
+            block.iter().chain(&right).all(|sample| *sample == 0.0),
             "clear should silence the synth"
         );
     }

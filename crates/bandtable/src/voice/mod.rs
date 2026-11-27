@@ -4,6 +4,7 @@
 use crate::envelope::{Adsr, AdsrConfig};
 use crate::event_queue::NoteKey;
 use crate::oscillator::{MAX_MORPH, Oscillator, lookup};
+use crate::patch::PatchId;
 use crate::wavetable::Wavetables;
 
 /// The sound of a voice.
@@ -57,6 +58,7 @@ pub(crate) struct NoteParams {
     pub(crate) table_index: usize,
     pub(crate) frequency_hz: f32,
     pub(crate) velocity: f32,
+    pub(crate) patch: PatchId,
 }
 
 /// A note waiting for the voice it stole to finish fading out.
@@ -79,6 +81,8 @@ pub(crate) struct Voice {
     lfo_increment: f64,
     table_index: usize,
     velocity: f32,
+    /// The patch of the note that is sounding (while a stolen note fades, still the old one's).
+    patch: PatchId,
     key: Option<NoteKey>,
     released: bool,
     age: u64,
@@ -97,6 +101,7 @@ impl Voice {
             lfo_increment: f64::from(config.lfo_rate_hz) / f64::from(sample_rate),
             table_index: 0,
             velocity: 0.0,
+            patch: PatchId::FIRST,
             key: None,
             released: false,
             age: 0,
@@ -121,6 +126,11 @@ impl Voice {
         self.age
     }
 
+    /// The patch of the sound the voice is making now.
+    pub(crate) const fn patch(&self) -> PatchId {
+        self.patch
+    }
+
     /// Starts a note on this voice, from the current envelope level (no click if it still rings).
     pub(crate) fn start(&mut self, params: NoteParams, age: u64) {
         self.key = Some(params.key);
@@ -129,6 +139,7 @@ impl Voice {
         self.pending = None;
         self.table_index = params.table_index;
         self.velocity = params.velocity;
+        self.patch = params.patch;
         self.oscillator.reset();
         self.oscillator
             .set_frequency(params.frequency_hz, self.sample_rate);
@@ -232,6 +243,7 @@ mod tests {
             table_index: tables.table_index_for(frequency_hz, RATE).unwrap(),
             frequency_hz,
             velocity: 1.0,
+            patch: PatchId::FIRST,
         }
     }
 

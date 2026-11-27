@@ -1,7 +1,8 @@
 //! Golden audio and determinism (docs/synth.md, plans/phase-0.md 0.9).
 //!
 //! A fixed event list renders to `tests/fixtures/audio/chord_progression.f32` (little-endian
-//! `f32`) within a tolerance of 1e-5: never bit-exact across platforms. `UPDATE_GOLDEN=1`
+//! `f32`, stereo, interleaved left first) within a tolerance of 1e-5: never bit-exact across
+//! platforms. `UPDATE_GOLDEN=1`
 //! rewrites the file; any regeneration must be justified in its commit message
 //! (docs/evaluation.md).
 
@@ -9,7 +10,7 @@
 mod tests {
     use std::path::PathBuf;
 
-    use mt_synth::{EventKind, NoteKey, Synth, SynthConfig, SynthEvent};
+    use mt_synth::{EventKind, NoteKey, PatchId, Synth, SynthConfig, SynthEvent};
 
     const RATE: f32 = 8_000.0;
     const FRAMES: usize = 8_000;
@@ -39,6 +40,7 @@ mod tests {
                             key: NoteKey(key),
                             frequency_hz,
                             velocity: 0.8,
+                            patch: PatchId::FIRST,
                         },
                     },
                     SynthEvent {
@@ -60,13 +62,18 @@ mod tests {
         for event in events() {
             synth.schedule(event).unwrap();
         }
-        let mut out = vec![0.0_f32; FRAMES];
+        let mut left = vec![0.0_f32; FRAMES];
+        let mut right = vec![0.0_f32; FRAMES];
         // Blocks of 100 frames: the rendering must not depend on how it is cut (see the synth's own
         // unit test), so the golden file is independent of the block size too.
-        for block in out.chunks_mut(100) {
-            synth.render(block);
+        for (block_left, block_right) in left.chunks_mut(100).zip(right.chunks_mut(100)) {
+            synth.render(block_left, block_right);
         }
-        out
+        // Interleaved, left first, as in a stereo WAV file.
+        left.iter()
+            .zip(&right)
+            .flat_map(|(sample_left, sample_right)| [*sample_left, *sample_right])
+            .collect()
     }
 
     fn golden_path() -> PathBuf {
