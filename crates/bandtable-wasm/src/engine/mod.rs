@@ -4,7 +4,7 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{NoteKey, NoteSpec, PatchId, Synth, SynthConfig, SynthEvent, note_events};
+use mt_synth::{Kernel, NoteKey, NoteSpec, PatchId, Synth, SynthConfig, SynthEvent, note_events};
 
 /// The frames per `AudioWorklet` render quantum, fixed by the Web Audio specification.
 pub const RENDER_QUANTUM: usize = 128;
@@ -14,8 +14,9 @@ pub const RENDER_QUANTUM: usize = 128;
 /// The loader refuses a module with another version, so a page and a module built from different
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
 /// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
-/// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8).
-pub const ABI_VERSION: u32 = 4;
+/// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8). Version 5:
+/// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13).
+pub const ABI_VERSION: u32 = 5;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -174,6 +175,25 @@ impl Engine {
         }
     }
 
+    /// Asks for the summation kernel with this number in `mt_synth::Kernel::ALL`. The synth
+    /// builds its tables over the next render calls and crossfades to them; [`Engine::kernel`]
+    /// reports the switch when it is done. `InvalidArgument` for an unknown number.
+    pub fn set_kernel(&mut self, index: u32) -> Status {
+        match Kernel::from_index(index) {
+            Some(kernel) => {
+                self.synth.set_kernel(kernel);
+                Status::Ok
+            }
+            None => Status::InvalidArgument,
+        }
+    }
+
+    /// The number of the kernel the notes are being played with now.
+    #[must_use]
+    pub const fn kernel(&self) -> u32 {
+        self.synth.kernel().index()
+    }
+
     /// Sets one setting of one patch, by its number in `mt_synth::PATCH_PARAMS`.
     /// `InvalidArgument` for an unknown patch or parameter, or a value out of range; nothing
     /// changes then.
@@ -259,9 +279,24 @@ mod tests {
     }
 
     #[test]
-    fn the_abi_version_is_four_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 4);
+    fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
+        assert_eq!(ABI_VERSION, 5);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
+    }
+
+    #[test]
+    fn a_kernel_is_chosen_by_number_and_reported_once_built() {
+        let mut engine = Engine::new(8000.0);
+        assert_eq!(engine.kernel(), Kernel::Dirichlet.index());
+        let unknown = u32::try_from(Kernel::ALL.len()).unwrap();
+        assert_eq!(engine.set_kernel(unknown), Status::InvalidArgument);
+        assert_eq!(engine.set_kernel(Kernel::Fejer.index()), Status::Ok);
+        // Not at once: the tables are built over the next render calls.
+        assert_eq!(engine.kernel(), Kernel::Dirichlet.index());
+        for _ in 0..1_000 {
+            engine.render(RENDER_QUANTUM).unwrap();
+        }
+        assert_eq!(engine.kernel(), Kernel::Fejer.index());
     }
 
     #[test]

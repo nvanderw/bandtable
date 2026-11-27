@@ -15,7 +15,7 @@ use crate::envelope::{Adsr, AdsrConfig};
 use crate::event_queue::NoteKey;
 use crate::oscillator::{MAX_MORPH, Oscillator, lookup};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
-use crate::wavetable::Wavetables;
+use crate::wavetable::{Fade, TableSet, Wavetables};
 
 /// The sound of a voice.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -230,19 +230,21 @@ impl Voice {
     }
 
     /// Adds this voice's next `out.len()` samples to `out`, with its patch's current settings.
-    pub(crate) fn render_add(
+    pub(crate) fn render_add<'a>(
         &mut self,
         out: &mut [f32],
-        tables: &Wavetables,
+        tables: impl Into<TableSet<'a>>,
         patches: &PatchTable,
     ) {
+        let tables = tables.into();
+        let mut fade = tables.leaving;
         let mut config = patches.get(self.patch).voice;
         for slot in out {
             if !self.keep_sounding(patches, &mut config) {
                 return;
             }
             self.follow(patches, &config);
-            *slot += self.next_sample(tables, &config);
+            *slot += self.next_sample(tables.current, fade.as_mut(), &config);
         }
     }
 
@@ -273,7 +275,12 @@ impl Voice {
     }
 
     /// One sample of the note, its live settings moved one step toward `config`'s.
-    fn next_sample(&mut self, tables: &Wavetables, config: &VoiceConfig) -> f32 {
+    fn next_sample(
+        &mut self,
+        tables: &Wavetables,
+        fade: Option<&mut Fade<'_>>,
+        config: &VoiceConfig,
+    ) -> f32 {
         let live = &mut self.live;
         live.morph += (config.morph - live.morph) * self.smoothing;
         live.morph_depth += (config.morph_depth - live.morph_depth) * self.smoothing;
@@ -286,7 +293,13 @@ impl Voice {
             self.lfo_phase -= 1.0;
         }
         let morph = (live.morph + live.morph_depth * morph_level + lfo).clamp(0.0, MAX_MORPH);
-        let sample = self.oscillator.next_sample(tables, self.table_index, morph);
+        let sample = match fade {
+            Some(fade) => {
+                self.oscillator
+                    .next_sample_fading(tables, fade, (self.table_index, morph))
+            }
+            None => self.oscillator.next_sample(tables, self.table_index, morph),
+        };
         sample * level * self.velocity
     }
 
@@ -326,7 +339,7 @@ mod tests {
         let table = patches();
         (
             Voice::new(table.get(PatchId::FIRST).voice, RATE),
-            Wavetables::new(),
+            Wavetables::default(),
             table,
         )
     }

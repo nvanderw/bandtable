@@ -21,7 +21,7 @@ use crate::patch::{
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
 use crate::voice::{NoteParams, VoiceConfig};
 use crate::voice_pool::VoicePool;
-use crate::wavetable::Wavetables;
+use crate::wavetable::{Fade, Kernel, TableBuilder, TableSet, Wavetables};
 
 /// The longest stretch rendered in one piece; longer blocks are cut into pieces of this size, so
 /// the scratch block can be allocated once.
@@ -39,6 +39,8 @@ pub struct SynthConfig {
     pub master_gain: f32,
     /// The sound of every voice.
     pub voice: VoiceConfig,
+    /// The summation kernel of the wavetables the synth starts with, built in [`Synth::new`].
+    pub kernel: Kernel,
 }
 
 impl Default for SynthConfig {
@@ -48,8 +50,32 @@ impl Default for SynthConfig {
             queue_capacity: 8192,
             master_gain: 0.15,
             voice: VoiceConfig::default(),
+            kernel: Kernel::default(),
         }
     }
+}
+
+/// The most rows of table building a [`Synth::render`] call does during a switch of kernel.
+///
+/// A row is one 4,096-sample pass: about 16 µs, so a call costs well under 0.2 ms, and a tapered
+/// kernel's 5,000 to 8,000 rows take 300 to 500 calls, about 1 s of 128-frame blocks at 48 kHz.
+pub const BUILD_ROWS_PER_RENDER: usize = 16;
+
+/// The crossfade from the old tables to the new ones, in seconds.
+const FADE_SECONDS: f32 = 0.005;
+
+/// Where a switch of kernel is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Switch {
+    /// The tables in use are the requested kernel's, or no build has started yet.
+    Idle,
+    /// The spare set is being built.
+    Building,
+    /// The spare set is built and the sound is crossfading to it.
+    Fading {
+        /// Frames of the fade done.
+        frames: usize,
+    },
 }
 
 /// A polyphonic wavetable synthesizer with stereo output.
@@ -57,7 +83,16 @@ impl Default for SynthConfig {
 pub struct Synth {
     sample_rate: f32,
     master_gain: f32,
+    /// The tables the notes are played from.
     tables: Wavetables,
+    /// Where the next kernel's tables are built, and the set left behind after a switch.
+    spare: Wavetables,
+    builder: TableBuilder,
+    /// The kernel the host asked for last; the tables follow it as the build allows.
+    requested: Kernel,
+    switch: Switch,
+    /// Frames in the crossfade between two sets of tables.
+    fade_frames: usize,
     pool: VoicePool,
     queue: EventQueue,
     limiter: Limiter,
@@ -83,7 +118,17 @@ impl Synth {
         Self {
             sample_rate,
             master_gain: config.master_gain,
-            tables: Wavetables::new(),
+            tables: Wavetables::new(config.kernel),
+            spare: Wavetables::empty(config.kernel),
+            builder: TableBuilder::new(config.kernel),
+            requested: config.kernel,
+            switch: Switch::Idle,
+            fade_frames: usize::try_from(seconds_to_frames(
+                f64::from(FADE_SECONDS),
+                f64::from(sample_rate),
+            ))
+            .unwrap_or(1)
+            .max(1),
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
@@ -116,6 +161,26 @@ impl Synth {
         gains.aim(patch.channel_gains());
         self.patches.set(id, patch);
         Ok(())
+    }
+
+    /// The summation kernel the notes are being played with.
+    #[must_use]
+    pub const fn kernel(&self) -> Kernel {
+        self.tables.kernel()
+    }
+
+    /// Asks for another summation kernel (plans/player.md, P.13). The tables are built in the
+    /// background of the next render calls ([`BUILD_ROWS_PER_RENDER`] rows each), then the sound
+    /// crossfades to them over 5 ms; [`Synth::kernel`] reports the switch when it is done. A
+    /// request made during a build starts the build again. Allocates nothing.
+    pub const fn set_kernel(&mut self, kernel: Kernel) {
+        self.requested = kernel;
+    }
+
+    /// The kernel last asked for, which [`Synth::kernel`] reaches once the build is done.
+    #[must_use]
+    pub const fn requested_kernel(&self) -> Kernel {
+        self.requested
     }
 
     /// The reverb's settings.
@@ -217,6 +282,7 @@ impl Synth {
     /// Renders as many frames as the shorter of the two holds.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let frames = left.len().min(right.len());
+        self.advance_switch();
         let block_start = self.frame;
         let block_end = block_start.saturating_add(u64::try_from(frames).unwrap_or(u64::MAX));
         let mut position = 0_usize;
@@ -243,6 +309,29 @@ impl Synth {
             position = end;
         }
         self.frame = block_end;
+    }
+
+    /// Does this call's share of a switch of kernel: starts a build if the requested kernel is
+    /// not the one in use, or builds a few more rows of it.
+    fn advance_switch(&mut self) {
+        if self.switch == Switch::Idle && self.requested != self.tables.kernel() {
+            self.builder.restart(self.requested);
+            self.switch = Switch::Building;
+        }
+        if self.switch != Switch::Building {
+            return;
+        }
+        if self.requested == self.tables.kernel() {
+            // Asked to go back to the kernel in use: the half-built set is not needed.
+            self.switch = Switch::Idle;
+            return;
+        }
+        if self.builder.kernel() != self.requested {
+            self.builder.restart(self.requested);
+        }
+        if self.builder.step(&mut self.spare, BUILD_ROWS_PER_RENDER) {
+            self.switch = Switch::Fading { frames: 0 };
+        }
     }
 
     /// Applies every queued event due at or before `now`.
@@ -276,11 +365,36 @@ impl Synth {
             return;
         };
         let step = 1.0 / narrow(index_to_f64(length));
+        // While crossfading, the new tables (the spare set) are the current ones and the old
+        // ones are read too, with the new set's weight rising from 0 to 1.
+        let tables = match self.switch {
+            Switch::Fading { frames } => {
+                let total = narrow(index_to_f64(self.fade_frames));
+                TableSet {
+                    current: &self.spare,
+                    leaving: Some(Fade {
+                        from: &self.tables,
+                        weight: narrow(index_to_f64(frames)) / total,
+                        step: 1.0 / total,
+                    }),
+                }
+            }
+            Switch::Idle | Switch::Building => TableSet::from(&self.tables),
+        };
         self.pool
-            .render_each(scratch, (&self.tables, &self.patches), |patch, samples| {
+            .render_each(scratch, (tables, &self.patches), |patch, samples| {
                 let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
                 mix_into(left, right, samples, (start, end, step));
             });
+        if let Switch::Fading { frames } = self.switch {
+            let done = frames.saturating_add(length);
+            if done >= self.fade_frames {
+                core::mem::swap(&mut self.tables, &mut self.spare);
+                self.switch = Switch::Idle;
+            } else {
+                self.switch = Switch::Fading { frames: done };
+            }
+        }
         // Master gain, then the reverb, then the limiter, last (docs/synth.md).
         for (sample_left, sample_right) in left.iter_mut().zip(right.iter_mut()) {
             let wet = self.reverb.process([
@@ -378,6 +492,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::envelope::AdsrConfig;
     use crate::limiter::THRESHOLD;
 
     const RATE: f32 = 8000.0;
@@ -659,6 +774,176 @@ mod tests {
         render(&mut synth, 200);
         assert!(synth.pool().slot(0).unwrap().released);
         assert!(!synth.pool().slot(1).unwrap().released);
+    }
+
+    /// A synth with one flat full-level saw voice, for hearing a kernel switch without an
+    /// envelope's movement.
+    fn steady_saw(kernel: Kernel) -> Synth {
+        let flat = AdsrConfig {
+            attack_seconds: 0.001,
+            decay_seconds: 0.001,
+            sustain: 1.0,
+            release_seconds: 0.001,
+        };
+        let mut synth = Synth::new(
+            SynthConfig {
+                voices: 1,
+                queue_capacity: 4,
+                master_gain: 0.2,
+                voice: VoiceConfig {
+                    morph: 3.0,
+                    morph_depth: 0.0,
+                    morph_envelope: flat,
+                    lfo_depth: 0.0,
+                    amplitude: flat,
+                    ..VoiceConfig::default()
+                },
+                kernel,
+            },
+            RATE,
+        );
+        synth.schedule(on(0, 1, 100.0)).unwrap();
+        synth
+    }
+
+    /// Renders blocks of 128 frames until `done` says so (at most 2,000 blocks), returning the
+    /// samples and the number of blocks.
+    fn render_until(synth: &mut Synth, done: impl Fn(&Synth) -> bool) -> (Vec<f32>, usize) {
+        let mut samples = Vec::new();
+        for blocks in 1..=2000 {
+            samples.extend(render(synth, 128));
+            if done(synth) {
+                return (samples, blocks);
+            }
+        }
+        panic!("the switch did not finish in 2,000 blocks");
+    }
+
+    /// The largest change from one sample to the next.
+    fn largest_step(samples: &[f32]) -> f32 {
+        samples
+            .windows(2)
+            .fold(0.0_f32, |step, pair| step.max((pair[1] - pair[0]).abs()))
+    }
+
+    #[test]
+    fn the_synth_starts_with_the_kernel_it_is_given() {
+        for kernel in [Kernel::Dirichlet, Kernel::Jackson] {
+            let synth = steady_saw(kernel);
+            assert_eq!(synth.kernel(), kernel);
+            assert_eq!(synth.requested_kernel(), kernel);
+            assert!(synth.tables.same_samples(&Wavetables::new(kernel)));
+        }
+    }
+
+    #[test]
+    fn a_switch_is_built_in_bounded_steps_then_equals_the_eager_tables() {
+        let mut synth = steady_saw(Kernel::Dirichlet);
+        render(&mut synth, 128);
+        synth.set_kernel(Kernel::Fejer);
+        assert_eq!(synth.kernel(), Kernel::Dirichlet, "not at once");
+        let mut worst = 0;
+        let mut blocks = 0;
+        while synth.kernel() != Kernel::Fejer {
+            let before = synth.builder.rows();
+            render(&mut synth, 128);
+            let rows = usize::try_from(synth.builder.rows() - before).unwrap();
+            worst = worst.max(rows);
+            blocks += 1;
+            assert!(blocks < 2000, "never finished");
+        }
+        assert!(worst <= BUILD_ROWS_PER_RENDER, "{worst} rows in one call");
+        // About 6,000 rows at 16 per call: a few hundred blocks, under a second at 48 kHz.
+        assert!((300..=500).contains(&blocks), "{blocks} blocks");
+        assert_eq!(synth.switch, Switch::Idle);
+        assert!(synth.tables.same_samples(&Wavetables::new(Kernel::Fejer)));
+        assert_eq!(synth.tables.kernel(), Kernel::Fejer);
+    }
+
+    #[test]
+    fn a_request_during_a_build_starts_it_again_and_a_return_cancels_it() {
+        let mut synth = steady_saw(Kernel::Dirichlet);
+        synth.set_kernel(Kernel::Fejer);
+        for _ in 0..20 {
+            render(&mut synth, 128);
+        }
+        assert_eq!(synth.switch, Switch::Building);
+        synth.set_kernel(Kernel::Jackson);
+        render(&mut synth, 128);
+        assert_eq!(synth.builder.kernel(), Kernel::Jackson);
+        assert_eq!(
+            synth.builder.rows(),
+            u64::try_from(BUILD_ROWS_PER_RENDER).unwrap()
+        );
+        // Asking for the kernel already in use drops the half-built set.
+        synth.set_kernel(Kernel::Dirichlet);
+        render(&mut synth, 128);
+        assert_eq!(synth.switch, Switch::Idle);
+        assert_eq!(synth.kernel(), Kernel::Dirichlet);
+        // And a later request builds from the start.
+        synth.set_kernel(Kernel::Jackson);
+        render_until(&mut synth, |synth| synth.kernel() == Kernel::Jackson);
+        assert!(synth.tables.same_samples(&Wavetables::new(Kernel::Jackson)));
+    }
+
+    #[test]
+    fn a_request_during_the_crossfade_is_built_after_it() {
+        let mut synth = steady_saw(Kernel::Dirichlet);
+        synth.set_kernel(Kernel::Fejer);
+        // Blocks of 8 frames, so the 40-frame fade at 8 kHz is seen part-way.
+        for _ in 0..2000 {
+            render(&mut synth, 8);
+            if matches!(synth.switch, Switch::Fading { .. }) {
+                break;
+            }
+        }
+        assert!(matches!(synth.switch, Switch::Fading { .. }));
+        synth.set_kernel(Kernel::Gaussian);
+        render_until(&mut synth, |synth| synth.kernel() == Kernel::Gaussian);
+        assert!(
+            synth
+                .tables
+                .same_samples(&Wavetables::new(Kernel::Gaussian))
+        );
+    }
+
+    #[test]
+    fn the_crossfade_has_no_step_beyond_what_the_two_kernels_already_have() {
+        let steady = |kernel| {
+            let mut synth = steady_saw(kernel);
+            render(&mut synth, 2_000);
+            largest_step(&render(&mut synth, 4_000))
+        };
+        let allowed_by_waves = steady(Kernel::Dirichlet).max(steady(Kernel::Fejer));
+        let mut synth = steady_saw(Kernel::Dirichlet);
+        render(&mut synth, 2_000);
+        synth.set_kernel(Kernel::Fejer);
+        let (samples, _) = render_until(&mut synth, |synth| synth.kernel() == Kernel::Fejer);
+        let fade = synth.fade_frames;
+        let mut more = samples;
+        more.extend(render(&mut synth, 1_000));
+        // The weight moves by 1/fade per sample, and the two sets differ by at most 2 in a
+        // full-scale table (0.2 master gain here).
+        let allowed = 1.1 * allowed_by_waves + 2.0 * 0.2 / narrow(index_to_f64(fade));
+        let seen = largest_step(&more);
+        assert!(seen <= allowed, "step {seen} against {allowed}");
+    }
+
+    #[test]
+    fn a_switch_is_deterministic() {
+        let run = || {
+            let mut synth = steady_saw(Kernel::Dirichlet);
+            render(&mut synth, 300);
+            synth.set_kernel(Kernel::RaisedCosine);
+            render_until(&mut synth, |synth| synth.kernel() == Kernel::RaisedCosine).0
+        };
+        let (first, second) = (run(), run());
+        assert!(
+            first
+                .iter()
+                .zip(&second)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+        );
     }
 
     #[test]

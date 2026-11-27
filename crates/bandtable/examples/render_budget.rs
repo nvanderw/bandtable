@@ -10,7 +10,9 @@
 
 use std::time::Instant;
 
-use mt_synth::{EventKind, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
+use mt_synth::{
+    EventKind, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent,
+};
 
 const RATE: f32 = 48_000.0;
 const BLOCKS: u32 = 20_000;
@@ -46,4 +48,30 @@ fn main() {
         100.0 * per_block / budget,
         budget * 1e6
     );
+    switch_cost(&mut synth, budget);
+}
+
+/// The worst block while the tables of every tapered kernel are built and crossfaded in, and how
+/// many blocks the switch takes (plans/player.md, P.13).
+fn switch_cost(synth: &mut Synth, budget: f64) {
+    let mut left = [0.0_f32; 128];
+    let mut right = [0.0_f32; 128];
+    for kernel in Kernel::ALL.into_iter().skip(1) {
+        synth.set_kernel(kernel);
+        let mut worst = 0.0_f64;
+        let mut blocks = 0_u32;
+        while synth.kernel() != kernel && blocks < 5_000 {
+            let start = Instant::now();
+            synth.render(&mut left, &mut right);
+            worst = worst.max(start.elapsed().as_secs_f64());
+            blocks = blocks.saturating_add(1);
+        }
+        println!(
+            "switch to {}: {blocks} blocks ({:.2} s at {RATE} Hz), worst block {:.1} µs, {:.1}% of the budget",
+            kernel.key(),
+            f64::from(blocks) * 128.0 / f64::from(RATE),
+            worst * 1e6,
+            100.0 * worst / budget
+        );
+    }
 }

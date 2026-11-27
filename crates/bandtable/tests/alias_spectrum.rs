@@ -13,7 +13,8 @@ mod tests {
     use core::f64::consts::PI;
 
     use mt_synth::{
-        AdsrConfig, EventKind, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig,
+        AdsrConfig, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent,
+        VoiceConfig,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -48,7 +49,7 @@ mod tests {
         }
     }
 
-    fn render_tone(frequency_hz: f32, morph: f32) -> Vec<f32> {
+    fn render_tone(frequency_hz: f32, morph: f32, kernel: Kernel) -> Vec<f32> {
         let config = SynthConfig {
             voices: 1,
             queue_capacity: 4,
@@ -56,6 +57,7 @@ mod tests {
             // the oscillator alone.
             master_gain: 0.5,
             voice: steady_voice(morph),
+            kernel,
         };
         let mut synth = Synth::new(config, RATE);
         synth
@@ -138,13 +140,17 @@ mod tests {
         )
     }
 
+    /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist
+    /// limit holds for each.
     fn check(frequency_hz: f32, morph: f32) {
-        let samples = render_tone(frequency_hz, morph);
-        let (worst, at_hz) = worst_alias_db(&spectrum(&samples), f64::from(frequency_hz));
-        assert!(
-            worst < REQUIRED_DB,
-            "{frequency_hz} Hz, morph {morph}: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
-        );
+        for kernel in Kernel::ALL {
+            let samples = render_tone(frequency_hz, morph, kernel);
+            let (worst, at_hz) = worst_alias_db(&spectrum(&samples), f64::from(frequency_hz));
+            assert!(
+                worst < REQUIRED_DB,
+                "{kernel:?}, {frequency_hz} Hz, morph {morph}: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
+            );
+        }
     }
 
     #[test]

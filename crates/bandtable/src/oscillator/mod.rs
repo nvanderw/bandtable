@@ -2,7 +2,7 @@
 //! morphing between the shapes (like the TS `getBlendedSample`).
 
 use crate::cast::{floor_index, index_to_f64, narrow};
-use crate::wavetable::{Shape, TABLE_SIZE, Wavetables};
+use crate::wavetable::{Fade, Shape, TABLE_SIZE, Wavetables};
 
 /// The highest morph position: 0 is a sine, 1 a triangle, 2 a square, 3 a saw.
 pub(crate) const MAX_MORPH: f32 = 3.0;
@@ -43,6 +43,29 @@ impl Oscillator {
     /// Returns the current sample (the shapes at `morph`, from table `table_index`) and advances.
     pub fn next_sample(&mut self, tables: &Wavetables, table_index: usize, morph: f32) -> f32 {
         let sample = morphed_sample(tables, table_index, morph, self.phase);
+        self.advance();
+        sample
+    }
+
+    /// Like [`Oscillator::next_sample`], reading the older set of a crossfade too: the sample is
+    /// the older set's, moved toward the current set's by the fade's weight (plans/player.md,
+    /// P.13). Only the weight moves, so the difference between the sets is spread over the fade.
+    pub(crate) fn next_sample_fading(
+        &mut self,
+        tables: &Wavetables,
+        fade: &mut Fade<'_>,
+        (table_index, morph): (usize, f32),
+    ) -> f32 {
+        let current = morphed_sample(tables, table_index, morph, self.phase);
+        let older = morphed_sample(fade.from, table_index, morph, self.phase);
+        let sample = older + (current - older) * fade.weight;
+        fade.advance();
+        self.advance();
+        sample
+    }
+
+    /// Moves the phase on by one sample.
+    fn advance(&mut self) {
         self.phase += self.increment;
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -50,7 +73,6 @@ impl Oscillator {
                 self.phase = 0.0;
             }
         }
-        sample
     }
 }
 
@@ -91,7 +113,7 @@ mod tests {
 
     #[test]
     fn a_sine_oscillator_follows_the_sine() {
-        let tables = Wavetables::new();
+        let tables = Wavetables::default();
         let mut oscillator = Oscillator::new();
         oscillator.set_frequency(1000.0, 48_000.0);
         let index = tables.table_index_for(1000.0, 48_000.0).unwrap();
@@ -108,7 +130,7 @@ mod tests {
 
     #[test]
     fn the_phase_wraps_and_stays_in_range() {
-        let tables = Wavetables::new();
+        let tables = Wavetables::default();
         let mut oscillator = Oscillator::new();
         oscillator.set_frequency(440.0, 48_000.0);
         for _ in 0..100_000 {
@@ -119,7 +141,7 @@ mod tests {
 
     #[test]
     fn morphing_blends_neighbouring_shapes() {
-        let tables = Wavetables::new();
+        let tables = Wavetables::default();
         let index = 10;
         let phase = 0.1;
         let at = |morph: f32| morphed_sample(&tables, index, morph, phase);

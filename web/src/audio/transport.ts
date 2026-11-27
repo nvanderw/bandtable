@@ -41,9 +41,13 @@ export class Transport {
   private readonly params = new Map<string, { patch: number; param: number; value: number }>();
   /** Every reverb setting set so far, by number, likewise. */
   private readonly reverb = new Map<number, number>();
+  /** The summation kernel asked for last (its number), sent again to a new worklet. */
+  private kernel: number | undefined;
 
   /** Called when the synth refuses notes, with how many so far in this playback. */
   onRefused: (count: number) => void = () => undefined;
+  /** Called with the number of the summation kernel that is sounding, when it is known or changes. */
+  onKernel: (active: number) => void = () => undefined;
 
   /** Whether playing has been asked for and not stopped (the first notes may still be loading). */
   get playing(): boolean {
@@ -159,6 +163,12 @@ export class Transport {
     this.post({ type: 'reverb', param, value });
   }
 
+  /** Asks for a summation kernel (`synth_set_kernel`), kept and sent again to a new worklet. */
+  setKernel(kernel: number): void {
+    this.kernel = kernel;
+    this.post({ type: 'kernel', kernel });
+  }
+
   private post(message: ToWorklet): void {
     this.running?.node.port.postMessage(message);
   }
@@ -199,6 +209,9 @@ export class Transport {
     for (const [param, value] of this.reverb) {
       this.post({ type: 'reverb', param, value });
     }
+    if (this.kernel !== undefined) {
+      this.post({ type: 'kernel', kernel: this.kernel });
+    }
     await context.resume();
     return this.running;
   }
@@ -206,6 +219,8 @@ export class Transport {
   private receive(message: FromWorklet): void {
     if (message.type === 'started' && this.requested) {
       this.startedAt = message.contextTime;
+    } else if (message.type === 'kernel') {
+      this.onKernel(message.active);
     } else if (message.type === 'refused') {
       this.onRefused(message.count);
     }

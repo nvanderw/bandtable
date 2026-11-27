@@ -23,7 +23,7 @@ export interface Preset {
 }
 
 /** The C ABI version the page speaks (`mt_synth_wasm::engine::ABI_VERSION`). */
-export const SYNTH_ABI_VERSION = 4;
+export const SYNTH_ABI_VERSION = 5;
 
 /** How many patches the synth has. */
 export const PATCH_COUNT = 16;
@@ -73,4 +73,25 @@ export const REVERB_PARAMS: readonly ParamSpec[] = [
 export const REVERB_PRESETS: readonly Preset[] = [
   { name: 'Church', values: { enabled: 1, wet: 0.35, decay_low: 4.5, decay_high: 2.5, pre_delay: 0.035, size: 1.3 } },
   { name: 'Room', values: { enabled: 1, wet: 0.2, decay_low: 0.8, decay_high: 0.5, pre_delay: 0.008, size: 0.6 } },
+];
+
+/** A summation kernel of the wavetables (`mt_synth::Kernel`). */
+export interface KernelSpec {
+  /** Its number in the C ABI (`synth_set_kernel`). */
+  readonly id: number;
+  /** A stable name for code, storage and links. */
+  readonly key: string;
+  readonly name: string;
+  /** One line on how it sounds, for a tooltip. */
+  readonly description: string;
+}
+
+/** Every summation kernel, by number; the first is the default. */
+export const KERNELS: readonly KernelSpec[] = [
+  { id: 0, key: 'dirichlet', name: 'Dirichlet', description: 'Plain truncated sum: full weight on every harmonic, with ringing at the edges of square and saw waves.' },
+  { id: 1, key: 'fejer', name: 'Fejér', description: 'Linear taper (Cesàro mean): no ringing, and the darkest of the tapers.' },
+  { id: 2, key: 'lanczos', name: 'Lanczos σ', description: 'Sinc taper (σ factors): a little ringing, the least dulling.' },
+  { id: 3, key: 'raised_cosine', name: 'Raised cosine', description: 'Raised-cosine (Hann) taper: little ringing, mildly dulled.' },
+  { id: 4, key: 'jackson', name: 'Jackson', description: 'Jackson kernel: no ringing, and a sharper cut than Fejér.' },
+  { id: 5, key: 'gaussian', name: 'Gaussian', description: 'Gaussian taper: very little ringing, and a dark tone.' },
 ];

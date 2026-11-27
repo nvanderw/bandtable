@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PlaybackView } from '../generated/wire';
 import { Player } from './player';
-import { PATCH_PARAMS } from '../generated/synth_params';
+import { KERNELS, PATCH_PARAMS } from '../generated/synth_params';
 import { RENDER_QUANTUM, SynthEngine } from './synth-engine';
 
 /** A setting's number in the generated table. */
@@ -112,6 +112,22 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(sine[32]).toBeGreaterThan(0.9);
     const saw = synth.wavePreview(3, 128);
     expect(Array.from(saw)).not.toEqual(Array.from(sine));
+  });
+
+  it('switches the summation kernel over render calls, and a preview then shows it', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    expect(synth.kernel()).toBe(0);
+    const square = synth.wavePreview(2, 240);
+    expect(synth.setKernel(KERNELS.length)).toBe(false);
+    expect(synth.setKernel(1)).toBe(true);
+    // Not at once: the tables are built over the next render calls.
+    expect(synth.kernel()).toBe(0);
+    expect(synth.settleKernel(1)).toBe(true);
+    expect(synth.kernel()).toBe(1);
+    const tapered = synth.wavePreview(2, 240);
+    expect(Array.from(tapered)).not.toEqual(Array.from(square));
+    // The plain sum rings above the ideal square's height; Fejér's positive kernel does not.
+    expect(peak(square)).toBeGreaterThan(peak(tapered));
   });
 
   it('a changed wavetable position changes the sound of a held note', () => {

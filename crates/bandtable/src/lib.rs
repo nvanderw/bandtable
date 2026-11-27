@@ -42,7 +42,7 @@ pub use patch::{
 pub use reverb::{
     InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, Reverb, ReverbPreset, ReverbSettings,
 };
-pub use synth::{NoteSpec, Synth, SynthConfig, note_events};
+pub use synth::{BUILD_ROWS_PER_RENDER, NoteSpec, Synth, SynthConfig, note_events};
 pub use voice::{DEFAULT_VOICE, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};
-pub use wavetable::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};
+pub use wavetable::{Kernel, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

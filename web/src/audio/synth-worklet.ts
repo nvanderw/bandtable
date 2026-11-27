@@ -36,12 +36,16 @@ export type ToWorklet =
       readonly value: number;
     }
   /** Sets one reverb setting (`synth_set_reverb`). */
-  | { readonly type: 'reverb'; readonly param: number; readonly value: number };
+  | { readonly type: 'reverb'; readonly param: number; readonly value: number }
+  /** Asks for a summation kernel (`synth_set_kernel`). */
+  | { readonly type: 'kernel'; readonly kernel: number };
 
 /** Messages to the main thread. */
 export type FromWorklet =
   | { readonly type: 'started'; readonly contextTime: number }
   | { readonly type: 'stopped' }
+  /** The kernel that is sounding now, sent first and again whenever a switch is done. */
+  | { readonly type: 'kernel'; readonly active: number }
   /** The synth refused notes in this playback: `count` so far. */
   | { readonly type: 'refused'; readonly count: number };
 
@@ -50,6 +54,8 @@ class SynthProcessor extends AudioWorkletProcessor {
   private readonly player: Player;
   /** The refused count last reported, so a report is sent only when it grows. */
   private reported = 0;
+  /** The kernel last reported as sounding, so a report is sent only when it changes. */
+  private reportedKernel: number | undefined;
 
   constructor(options: { readonly processorOptions: SynthProcessorOptions }) {
     super();
@@ -69,6 +75,11 @@ class SynthProcessor extends AudioWorkletProcessor {
     }
     if (message.type === 'reverb') {
       this.engine.setReverb(message.param, message.value);
+      return;
+    }
+    if (message.type === 'kernel') {
+      // The synth builds the tables a few rows per render call and crossfades; nothing here waits.
+      this.engine.setKernel(message.kernel);
       return;
     }
     if (message.type === 'play') {
@@ -94,12 +105,22 @@ class SynthProcessor extends AudioWorkletProcessor {
     }
   }
 
+  private reportKernel(): void {
+    const active = this.engine.kernel();
+    if (active !== this.reportedKernel) {
+      this.reportedKernel = active;
+      const report: FromWorklet = { type: 'kernel', active };
+      this.port.postMessage(report);
+    }
+  }
+
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const left = outputs[0]?.[0];
     const right = outputs[0]?.[1];
     if (left !== undefined && right !== undefined) {
       this.player.render(left, right);
       this.reportRefused();
+      this.reportKernel();
     }
     return true;
   }

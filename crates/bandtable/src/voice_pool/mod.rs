@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use crate::event_queue::NoteKey;
 use crate::patch::{PatchId, PatchTable};
 use crate::voice::{NoteParams, Voice, VoiceConfig};
-use crate::wavetable::Wavetables;
+use crate::wavetable::TableSet;
 
 /// What a voice holds, for observation and tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,7 +153,7 @@ impl VoicePool {
     pub(crate) fn render_each(
         &mut self,
         scratch: &mut [f32],
-        (tables, patches): (&Wavetables, &PatchTable),
+        (tables, patches): (TableSet<'_>, &PatchTable),
         mut mix: impl FnMut(PatchId, &[f32]),
     ) {
         for voice in self.voices.iter_mut().filter(|voice| !voice.is_free()) {
@@ -170,13 +170,14 @@ impl VoicePool {
 mod tests {
     use super::*;
     use crate::patch::Patch;
+    use crate::wavetable::Wavetables;
 
     const RATE: f32 = 8000.0;
 
     fn pool(count: usize) -> (VoicePool, Wavetables) {
         (
             VoicePool::new(count, VoiceConfig::default(), RATE),
-            Wavetables::new(),
+            Wavetables::default(),
         )
     }
 

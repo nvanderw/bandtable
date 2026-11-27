@@ -8,8 +8,8 @@
 //! `0.4` and the page reads exactly the value the synth holds.
 
 use mt_synth::{
-    Group, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS, REVERB_PRESETS,
-    ReverbSettings, Scale,
+    Group, Kernel, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS,
+    REVERB_PRESETS, ReverbSettings, Scale,
 };
 use mt_synth_wasm::engine::{ABI_VERSION, PREVIEW_MAX};
 
@@ -130,7 +130,31 @@ pub(super) fn typescript() -> String {
     }
     text.push_str("];\n");
     text.push_str(&reverb_tables());
+    text.push_str(&kernel_table());
     text
+}
+
+/// The summation kernels (`synth_set_kernel`), in the order of their numbers; the first is the
+/// default.
+fn kernel_table() -> String {
+    let mut text = String::from(
+        "\n/** A summation kernel of the wavetables (`mt_synth::Kernel`). */\nexport interface KernelSpec {\n  /** Its number in the C ABI (`synth_set_kernel`). */\n  readonly id: number;\n  /** A stable name for code, storage and links. */\n  readonly key: string;\n  readonly name: string;\n  /** One line on how it sounds, for a tooltip. */\n  readonly description: string;\n}\n\n/** Every summation kernel, by number; the first is the default. */\nexport const KERNELS: readonly KernelSpec[] = [\n",
+    );
+    for kernel in Kernel::ALL {
+        text.push_str(&kernel_line(kernel));
+    }
+    text.push_str("];\n");
+    text
+}
+
+fn kernel_line(kernel: Kernel) -> String {
+    format!(
+        "  {{ id: {}, key: {}, name: {}, description: {} }},\n",
+        kernel.index(),
+        quoted(kernel.key()),
+        quoted(kernel.name()),
+        quoted(kernel.description()),
+    )
 }
 
 /// The reverb's settings (`synth_set_reverb`) and its presets, every value included.
@@ -185,6 +209,13 @@ mod tests {
             assert!(text.contains(&format!("name: '{}'", preset.name)));
         }
         assert!(text.contains(&format!("SYNTH_ABI_VERSION = {ABI_VERSION};")));
+        for kernel in Kernel::ALL {
+            assert!(
+                text.contains(&format!("id: {}, key: '{}'", kernel.index(), kernel.key())),
+                "{}",
+                kernel.key()
+            );
+        }
         // Shortest round-tripping f32: the default wavetable position is 0.4, not 0.4000000059604645.
         assert!(text.contains("key: 'morph'") && text.contains("default: 0.4,"));
     }

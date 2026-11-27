@@ -10,7 +10,7 @@ mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
-    use mt_synth::{EventKind, NoteKey, Patch, PatchId, Synth, SynthConfig, SynthEvent};
+    use mt_synth::{EventKind, Kernel, NoteKey, Patch, PatchId, Synth, SynthConfig, SynthEvent};
 
     thread_local! {
         /// Allocations made on this thread. A `const` initializer means the cell itself never
@@ -73,6 +73,40 @@ mod tests {
         .and_then(|patch| patch.with(13, 0.3 + pan / 2.0))
         .unwrap();
         synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
+    }
+
+    /// Building another kernel's tables and crossfading to them (plans/player.md, P.13) happen
+    /// in render calls, so they must not allocate either.
+    #[test]
+    fn a_kernel_switch_allocates_nothing() {
+        let config = SynthConfig {
+            voices: 4,
+            queue_capacity: 64,
+            ..SynthConfig::default()
+        };
+        let mut synth = Synth::new(config, 48_000.0);
+        let mut left = vec![0.0_f32; 128];
+        let mut right = vec![0.0_f32; 128];
+        let on = EventKind::NoteOn {
+            key: NoteKey(1),
+            frequency_hz: 220.0,
+            velocity: 0.8,
+            patch: PatchId::FIRST,
+        };
+        synth.schedule(SynthEvent { frame: 0, kind: on }).unwrap();
+        let before = allocations();
+        // Two switches, the second asked for while the first is still being built.
+        synth.set_kernel(Kernel::Fejer);
+        for round in 0..1_500_u16 {
+            if round == 100 {
+                synth.set_kernel(Kernel::Jackson);
+            }
+            synth.render(&mut left, &mut right);
+        }
+        let after = allocations();
+        assert_eq!(synth.kernel(), Kernel::Jackson, "the switch should be done");
+        assert_eq!(after - before, 0, "building or crossfading allocated");
+        assert!(left.iter().any(|sample| sample.abs() > 0.0));
     }
 
     #[test]

@@ -66,6 +66,33 @@ pub unsafe extern "C" fn synth_set_reverb(handle: *mut Engine, param: u32, value
     engine.set_reverb(param, value).code()
 }
 
+/// Asks for a summation kernel, by its number in `mt_synth::Kernel::ALL`. The synth builds the
+/// tables over the next `synth_render` calls and crossfades to them. Returns a [`Status`] code.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_set_kernel(handle: *mut Engine, kernel: u32) -> u32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return Status::NullHandle.code();
+    };
+    engine.set_kernel(kernel).code()
+}
+
+/// The number of the summation kernel the notes are being played with now: the one last asked
+/// for once its tables are built, the one before until then. `u32::MAX` for a null handle.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_kernel(handle: *mut Engine) -> u32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    unsafe { handle.as_mut() }.map_or(u32::MAX, |engine| engine.kernel())
+}
+
 /// Sets one parameter of one patch. Returns a [`Status`] code.
 ///
 /// # Safety
@@ -171,6 +198,11 @@ mod tests {
         // SAFETY: as above.
         let reverb = unsafe { synth_set_reverb(core::ptr::null_mut(), 0, 1.0) };
         assert_eq!(reverb, Status::NullHandle.code());
+        // SAFETY: as above.
+        let kernel = unsafe { synth_set_kernel(core::ptr::null_mut(), 1) };
+        assert_eq!(kernel, Status::NullHandle.code());
+        // SAFETY: as above.
+        assert_eq!(unsafe { synth_kernel(core::ptr::null_mut()) }, u32::MAX);
     }
 
     #[test]
@@ -182,6 +214,14 @@ mod tests {
         // SAFETY: as above.
         let set = unsafe { synth_set_param(handle, 3, 1, -0.5) };
         assert_eq!(set, Status::Ok.code());
+        // SAFETY: as above.
+        let chosen = unsafe { synth_set_kernel(handle, 1) };
+        assert_eq!(chosen, Status::Ok.code());
+        // SAFETY: as above.
+        let unknown = unsafe { synth_set_kernel(handle, 99) };
+        assert_eq!(unknown, Status::InvalidArgument.code());
+        // SAFETY: as above.
+        assert_eq!(unsafe { synth_kernel(handle) }, 0);
         assert_eq!(synth_abi_version(), ABI_VERSION);
         // SAFETY: as above.
         assert!(!unsafe { synth_wave_preview(handle, 1.0, 256) }.is_null());

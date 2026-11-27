@@ -20,6 +20,8 @@ interface SynthExports {
   ): number;
   synth_set_param(handle: number, patch: number, param: number, value: number): number;
   synth_set_reverb(handle: number, param: number, value: number): number;
+  synth_set_kernel(handle: number, kernel: number): number;
+  synth_kernel(handle: number): number;
   synth_wave_preview(handle: number, morph: number, samples: number): number;
   synth_clear(handle: number): void;
   synth_render(handle: number, frames: number): number;
@@ -38,6 +40,8 @@ const EXPORTS = [
   'synth_schedule',
   'synth_set_param',
   'synth_set_reverb',
+  'synth_set_kernel',
+  'synth_kernel',
   'synth_wave_preview',
   'synth_clear',
   'synth_render',
@@ -100,6 +104,36 @@ export class SynthEngine {
   /** Sets one reverb setting (`REVERB_PARAMS`). Returns false if refused. */
   setReverb(param: number, value: number): boolean {
     return this.exports.synth_set_reverb(this.handle, param, value) === STATUS_OK;
+  }
+
+  /**
+   * Asks for a summation kernel (`KERNELS`). The synth builds its tables over the next render
+   * calls and crossfades to them, so the sound changes after about a second; `kernel()` reports
+   * the switch when it is done. Returns false if refused (an unknown number).
+   */
+  setKernel(kernel: number): boolean {
+    return this.exports.synth_set_kernel(this.handle, kernel) === STATUS_OK;
+  }
+
+  /** The number of the kernel that is sounding now. */
+  kernel(): number {
+    return this.exports.synth_kernel(this.handle);
+  }
+
+  /**
+   * Asks for a kernel and renders silent quanta until it is in use, so a waveform preview drawn
+   * next shows it. Nothing sounds on an engine nobody plays, so this is only a way to run the
+   * build. Gives up after `limit` quanta; returns whether the kernel is in use.
+   */
+  settleKernel(kernel: number, limit = 2000): boolean {
+    if (!this.setKernel(kernel)) {
+      return false;
+    }
+    const silence = new Float32Array(RENDER_QUANTUM);
+    for (let quanta = 0; quanta < limit && this.kernel() !== kernel; quanta += 1) {
+      this.render(silence, new Float32Array(RENDER_QUANTUM));
+    }
+    return this.kernel() === kernel;
   }
 
   /**
