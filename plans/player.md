@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.12) · **Last updated:** 2026-11-27
+> **Status:** Done, except the checks by ear (P.7, P.8, P.11), which wait for the owner · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -32,7 +32,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.9 Score details](#p9-score-details)
 - [x] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
 - [x] [P.11 Historical tunings](#p11-historical-tunings) (the check by ear is open)
-- [ ] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
+- [x] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
 
 P.1 comes first, so that every later step lands with its browser tests. P.6 comes before P.7 (pan is a patch parameter) and P.8 (the reverb is stereo).
 
@@ -340,7 +340,14 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 
 **Acceptance**
 
-- [ ] The exploration passes on its fixed seeds; a deliberately broken invariant fails it with a seed that reproduces.
+- [x] The exploration passes on its fixed seeds; a deliberately broken invariant fails it with a seed that reproduces.
+
+**Done (2026-11-27)**
+
+- `src/testing/explore.ts` plans the walk from a seed (`planActions`, 14 actions of the 14 kinds, play twice as likely; unit tested for determinism, range and coverage) and reads `MT_E2E_SEEDS` (`seedsFrom`: a seed, a range `1-30` or a list). `e2e/explore.spec.ts` carries the actions out (clicks, wheel, Ctrl and Shift, drags in the ruler, selects, Space) and polls the invariants after each: no page error or console error or failed request; the playhead finite and within the piece; the Play label agreeing with `data-state`; the loop inside the piece; a title and an attribution shown; the meter silent when stopped (after a reverb's tail) or when every voice is muted or un-soloed. A failure prints its seed, the actions so far and the command that reruns the seed. Seeds 1, 2 and 3 run in `cargo xtask e2e` (so in `check`); seeds 1 to 60 passed once the bugs below were fixed.
+- **What it found.** (1) A real page bug: a click on the roll to the right of the piece's last note moved the playhead past the end (13.1 s of an 8.7 s piece); a click now stops at the end of the piece. (2) Harness mistakes, each a failed seed: Space pressed while the Voices button had focus pressed that button (the page handles Space only for the page itself), so the action now blurs first; and an action on a control that is not there waited out the whole test timeout, so actions now time out in 10 s.
+- **The broken invariant, shown once and reverted.** With the playhead invariant tightened to "never past 3 s", seeds 1, 5 and 6 failed with their action lists (`seed 6, at action 2`: `1. mute`, `2. seek`, with the playhead at 7.688 s), and `MT_E2E_SEEDS=6` alone failed again, twice, with the same actions (it tripped at action 2 once and at 3 the other times: the audio clock keeps running, so the exact action differs by a step, the seed and the plan do not). The break was then reverted. A first version of the hint printed `MT_E2E_SEEDS=6`, which meant "seeds 1 to 6"; a lone number now means that seed.
+- Under WSL2 the variable reaches the Windows side only with `WSLENV=MT_E2E_SEEDS/u` (docs/testing.md).
 
 ---
 
