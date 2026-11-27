@@ -13,13 +13,12 @@ pub const RENDER_QUANTUM: usize = 128;
 ///
 /// The loader refuses a module with another version, so a page and a module built from different
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
-/// (plans/player.md, P.6).
-pub const ABI_VERSION: u32 = 2;
+/// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
+/// waveform preview (P.7).
+pub const ABI_VERSION: u32 = 3;
 
-/// `synth_set_param`'s parameter number for a patch's gain. Parameter numbers are part of the ABI.
-pub const PARAM_GAIN: u32 = 0;
-/// The pan, −1 (left) to 1 (right).
-pub const PARAM_PAN: u32 = 1;
+/// The most samples `synth_wave_preview` draws.
+pub const PREVIEW_MAX: usize = 512;
 
 /// The result of a call across the C ABI. The numbers are part of the ABI and never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +71,8 @@ pub struct Engine {
     queue_capacity: usize,
     /// Planar stereo: the left channel's quantum, then the right's.
     buffer: [f32; 2 * RENDER_QUANTUM],
+    /// One cycle of a wavetable position, for the page to draw.
+    preview: [f32; PREVIEW_MAX],
 }
 
 impl Engine {
@@ -83,7 +84,22 @@ impl Engine {
             synth: Synth::new(config, sample_rate),
             queue_capacity: config.queue_capacity,
             buffer: [0.0; 2 * RENDER_QUANTUM],
+            preview: [0.0; PREVIEW_MAX],
         }
+    }
+
+    /// Draws one cycle of the wavetable at `morph` into the preview buffer and returns it, or
+    /// `None` for more than [`PREVIEW_MAX`] samples.
+    pub fn wave_preview(&mut self, morph: f32, samples: usize) -> Option<&[f32]> {
+        let out = self.preview.get_mut(..samples)?;
+        self.synth.wave_preview(morph, out);
+        self.preview.get(..samples)
+    }
+
+    /// The address of the preview buffer.
+    #[must_use]
+    pub const fn preview_pointer(&self) -> *const f32 {
+        self.preview.as_ptr()
     }
 
     /// Schedules a note's on and off events, converting seconds to frames.
@@ -148,19 +164,15 @@ impl Engine {
         Some((left.get(..frames)?, right.get(..frames)?))
     }
 
-    /// Sets one setting of one patch. `InvalidArgument` for an unknown patch or parameter, or a
-    /// value out of range; nothing changes then.
+    /// Sets one setting of one patch, by its number in `mt_synth::PATCH_PARAMS`.
+    /// `InvalidArgument` for an unknown patch or parameter, or a value out of range; nothing
+    /// changes then.
     pub fn set_param(&mut self, patch: u32, param: u32, value: f32) -> Status {
         let Some(id) = PatchId::new(patch) else {
             return Status::InvalidArgument;
         };
-        let mut settings = self.synth.patch(id);
-        match param {
-            PARAM_GAIN => settings.gain = value,
-            PARAM_PAN => settings.pan = value,
-            _ => return Status::InvalidArgument,
-        }
-        match self.synth.set_patch(id, settings) {
+        let changed = self.synth.patch(id).with(param, value);
+        match changed.and_then(|settings| self.synth.set_patch(id, settings)) {
             Ok(()) => Status::Ok,
             Err(_) => Status::InvalidArgument,
         }
@@ -208,16 +220,66 @@ mod tests {
         left.max(right)
     }
 
+    /// Parameter numbers from the table, by key.
+    fn param(key: &str) -> u32 {
+        mt_synth::PATCH_PARAMS
+            .iter()
+            .find(|spec| spec.key == key)
+            .unwrap()
+            .id
+    }
+
+    const PARAM_GAIN: &str = "gain";
+    const PARAM_PAN: &str = "pan";
+
     #[test]
-    fn the_abi_version_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 2);
-        assert_eq!((PARAM_GAIN, PARAM_PAN), (0, 1));
+    fn the_abi_version_is_three_and_parameter_numbers_are_stable() {
+        assert_eq!(ABI_VERSION, 3);
+        assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
+    }
+
+    #[test]
+    fn every_setting_of_the_table_can_be_set_at_its_ends_and_not_beyond() {
+        let mut engine = Engine::new(8000.0);
+        for spec in &mt_synth::PATCH_PARAMS {
+            assert_eq!(
+                engine.set_param(2, spec.id, spec.min),
+                Status::Ok,
+                "{}",
+                spec.key
+            );
+            assert_eq!(
+                engine.set_param(2, spec.id, spec.max),
+                Status::Ok,
+                "{}",
+                spec.key
+            );
+            let beyond = spec.max + 1.0;
+            assert_eq!(
+                engine.set_param(2, spec.id, beyond),
+                Status::InvalidArgument,
+                "{}",
+                spec.key
+            );
+        }
+    }
+
+    #[test]
+    fn the_preview_is_one_cycle_of_the_chosen_shape() {
+        let mut engine = Engine::new(8000.0);
+        let sine = engine.wave_preview(0.0, 256).unwrap().to_vec();
+        // A sine starts at zero and peaks a quarter of the way through.
+        assert!(sine[0].abs() < 1e-3);
+        assert!(sine[64] > 0.9);
+        let square = engine.wave_preview(2.0, 256).unwrap().to_vec();
+        assert!(sine.iter().zip(&square).any(|(a, b)| (a - b).abs() > 0.1));
+        assert!(engine.wave_preview(0.0, PREVIEW_MAX + 1).is_none());
     }
 
     #[test]
     fn a_patch_panned_hard_right_sounds_only_on_the_right() {
         let mut engine = Engine::new(8000.0);
-        assert_eq!(engine.set_param(5, PARAM_PAN, 1.0), Status::Ok);
+        assert_eq!(engine.set_param(5, param(PARAM_PAN), 1.0), Status::Ok);
         engine.clear();
         let note = NoteRequest {
             patch: 5,
@@ -232,13 +294,16 @@ mod tests {
     fn bad_patches_and_parameters_are_refused() {
         let mut engine = Engine::new(8000.0);
         assert_eq!(
-            engine.set_param(16, PARAM_PAN, 0.0),
+            engine.set_param(16, param(PARAM_PAN), 0.0),
             Status::InvalidArgument
         );
         assert_eq!(engine.set_param(0, 99, 0.0), Status::InvalidArgument);
-        assert_eq!(engine.set_param(0, PARAM_PAN, 2.0), Status::InvalidArgument);
         assert_eq!(
-            engine.set_param(0, PARAM_GAIN, f32::NAN),
+            engine.set_param(0, param(PARAM_PAN), 2.0),
+            Status::InvalidArgument
+        );
+        assert_eq!(
+            engine.set_param(0, param(PARAM_GAIN), f32::NAN),
             Status::InvalidArgument
         );
         let note = NoteRequest {

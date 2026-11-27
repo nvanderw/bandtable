@@ -62,6 +62,19 @@ mod tests {
         ALLOCATIONS.with(Cell::get)
     }
 
+    /// Moves patch 1's pan, wavetable position and release, as a person dragging sliders would.
+    fn change_patch(synth: &mut Synth, pan: f32) {
+        let changed = Patch {
+            gain: 0.8,
+            pan,
+            ..Patch::default()
+        }
+        .with(2, 1.0 + pan)
+        .and_then(|patch| patch.with(13, 0.3 + pan / 2.0))
+        .unwrap();
+        synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
+    }
+
     #[test]
     fn schedule_and_render_allocate_nothing_after_new() {
         let config = SynthConfig {
@@ -100,10 +113,7 @@ mod tests {
         for round in 0..200_u16 {
             // Patch changes while notes sound are on the audio thread too.
             if round % 20 == 0 {
-                let pan = f32::from(round) / 200.0 - 0.5;
-                synth
-                    .set_patch(PatchId::new(1).unwrap(), Patch { gain: 0.8, pan })
-                    .unwrap();
+                change_patch(&mut synth, f32::from(round) / 200.0 - 0.5);
             }
             synth.render(&mut block, &mut right);
         }

@@ -6,7 +6,20 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PlaybackView } from '../generated/wire';
 import { Player } from './player';
-import { PARAM_GAIN, PARAM_PAN, RENDER_QUANTUM, SynthEngine } from './synth-engine';
+import { PATCH_PARAMS } from '../generated/synth_params';
+import { RENDER_QUANTUM, SynthEngine } from './synth-engine';
+
+/** A setting's number in the generated table. */
+function param(key: string): number {
+  const found = PATCH_PARAMS.find((spec) => spec.key === key);
+  if (found === undefined) {
+    throw new Error(`no setting ${key}`);
+  }
+  return found.id;
+}
+
+const PARAM_GAIN = param('gain');
+const PARAM_PAN = param('pan');
 
 const WASM = new URL('../../public/mt_synth.wasm', import.meta.url);
 const built = existsSync(WASM);
@@ -81,6 +94,35 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(right)).toBeGreaterThan(0.01);
     expect(synth.setParam(4, PARAM_PAN, 2)).toBe(false);
     expect(synth.setParam(16, PARAM_GAIN, 1)).toBe(false);
+  });
+
+  it('accepts every setting of the generated table at both ends of its range', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    for (const spec of PATCH_PARAMS) {
+      expect(synth.setParam(1, spec.id, spec.min), spec.key).toBe(true);
+      expect(synth.setParam(1, spec.id, spec.max), spec.key).toBe(true);
+      expect(synth.setParam(1, spec.id, spec.max + 1), spec.key).toBe(false);
+    }
+  });
+
+  it('draws a cycle of the wavetable: a sine at 0, something else at 3', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    const sine = synth.wavePreview(0, 128);
+    expect(sine).toHaveLength(128);
+    expect(sine[32]).toBeGreaterThan(0.9);
+    const saw = synth.wavePreview(3, 128);
+    expect(Array.from(saw)).not.toEqual(Array.from(sine));
+  });
+
+  it('a changed wavetable position changes the sound of a held note', () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    expect(synth.schedule(note(1, 0, 2, 220), 0, 2)).toBe(true);
+    renderStereo(synth, 10);
+    const before = renderStereo(synth, 4).left;
+    expect(synth.setParam(0, param('morph'), 3)).toBe(true);
+    renderStereo(synth, 10);
+    const after = renderStereo(synth, 4).left;
+    expect(Array.from(after)).not.toEqual(Array.from(before));
   });
 
   it('is silent before a note starts and sounds after it, at the scheduled time', () => {

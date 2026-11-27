@@ -84,6 +84,33 @@ pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
     }
 }
 
+/// Draws one cycle of the wavetable at position `morph` (0 sine to 3 saw) as `samples` samples
+/// (at most 512) and returns a pointer to them, valid until the next call.
+///
+/// Returns null for a null handle or too many samples.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_wave_preview(
+    handle: *mut Engine,
+    morph: f32,
+    samples: u32,
+) -> *const f32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return core::ptr::null();
+    };
+    let Ok(samples) = usize::try_from(samples) else {
+        return core::ptr::null();
+    };
+    match engine.wave_preview(morph, samples) {
+        Some(_) => engine.preview_pointer(),
+        None => core::ptr::null(),
+    }
+}
+
 /// Renders `frames` (at most 128) stereo frames and returns a pointer to them.
 ///
 /// The pointer is valid until the next call. It points at the left channel's `frames` samples,
@@ -125,6 +152,8 @@ mod tests {
         unsafe { synth_clear(core::ptr::null_mut()) };
         // SAFETY: as above.
         assert!(unsafe { synth_render(core::ptr::null_mut(), 128) }.is_null());
+        // SAFETY: as above.
+        assert!(unsafe { synth_wave_preview(core::ptr::null_mut(), 0.0, 16) }.is_null());
     }
 
     #[test]
@@ -137,6 +166,10 @@ mod tests {
         let set = unsafe { synth_set_param(handle, 3, 1, -0.5) };
         assert_eq!(set, Status::Ok.code());
         assert_eq!(synth_abi_version(), ABI_VERSION);
+        // SAFETY: as above.
+        assert!(!unsafe { synth_wave_preview(handle, 1.0, 256) }.is_null());
+        // SAFETY: as above.
+        assert!(unsafe { synth_wave_preview(handle, 1.0, 513) }.is_null());
         // SAFETY: as above.
         assert!(!unsafe { synth_render(handle, 128) }.is_null());
         // SAFETY: as above.

@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.7) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.8) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -27,7 +27,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
 - [x] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
 - [x] [P.6 Stereo synth](#p6-stereo-synth)
-- [ ] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3)
+- [x] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3; the check by ear is open)
 - [ ] [P.8 Church reverb](#p8-church-reverb) (request 4)
 - [ ] [P.9 Score details](#p9-score-details)
 - [ ] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
@@ -218,10 +218,19 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 
 **Acceptance**
 
-- [ ] Rust: two patches give different spectra; changing `morph` or `gain` during a note gives no step above a bound; a release change during a held note changes its release; out-of-range and non-finite values are refused (property over the whole table); zero allocation in `set_param`; the default-patch golden is unchanged.
-- [ ] Vitest: ADSR editor geometry round-trips and clamps; mute/solo laws (property); parameter coalescing keeps the last value.
-- [ ] Playwright: muting every voice silences the meter; solo of one voice keeps sound; a preset change is sent; settings survive a reload.
+- [x] Rust: two patches give different spectra; changing `morph` or `gain` during a note gives no step above a bound; a release change during a held note changes its release; out-of-range and non-finite values are refused (property over the whole table); zero allocation in `set_param`; the default-patch golden is unchanged.
+- [x] Vitest: ADSR editor geometry round-trips and clamps; mute/solo laws (property); parameter coalescing keeps the last value.
+- [x] Playwright: muting every voice silences the meter; solo of one voice keeps sound; a preset change is sent; settings survive a reload.
 - [ ] Manual (by ear, owner): changes are heard at once, without clicks.
+
+**Done (2026-11-26), except the check by ear**
+
+- `Patch` gained `voice: VoiceConfig`; the table is `mt-synth/src/patch/params.rs` (14 settings, numbers 0–13), presets `patch/presets.rs` (Organ, the default, Flute, Principal, Reed, Strings, Pure). `PatchTable` keeps a version per patch, and a voice re-reads its envelope times and LFO rate only when its patch's version changes: re-reading every block would turn a linear decay into an exponential one. `Adsr::configure` gives a held note a glide to a new sustain level, and a decay may now rise (after a raised sustain).
+- The wavetable glide is tested on the live position itself (monotone, never more than one smoothing step a sample, arriving): a first version of the test bounded the waveform's sample-to-sample change, which a saw's own edge exceeds.
+- ABI version 3: `synth_set_param` takes any setting of the table; `synth_wave_preview` draws one cycle of a wavetable position (from the table with up to 32 harmonics) for the panel.
+- `cargo xtask codegen` writes `web/src/generated/synth_params.ts` (the table, the presets, the ABI version, the patch count and the preview size); the hand-written constants of P.6 are gone. xtask now depends on `mt-synth` and `mt-synth-wasm`.
+- The page: `timbre/model.ts` (settings, mute/solo, slider scales, storage), `timbre/adsr.ts` (editor geometry), `timbre/panel.ts` (DOM), `timbre/wiring.ts` (storage per score, one message per setting per frame, previews from a page-side synth instance), `audio/module.ts` (the module compiled once for both).
+- A browser test showed the envelope editors start below an 800-pixel window, so the drag test scrolls the canvas into view first; nothing was wrong with the editor.
 
 ## P.8 Church reverb
 

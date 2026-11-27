@@ -7,10 +7,9 @@
 
 import type { PlaybackView } from '../generated/wire';
 import { volumeGain } from './level';
+import { synthModule } from './module';
 import workletUrl from './synth-worklet.ts?worker&url';
 import type { FromWorklet, SynthProcessorOptions, ToWorklet } from './synth-worklet';
-
-const WASM_URL = '/mt_synth.wasm';
 
 interface Running {
   readonly context: AudioContext;
@@ -162,11 +161,7 @@ export class Transport {
       return this.running;
     }
     const context = new AudioContext();
-    const response = await fetch(WASM_URL);
-    if (!response.ok) {
-      throw new Error(`cannot load ${WASM_URL}: HTTP ${String(response.status)}`);
-    }
-    const module = await WebAssembly.compile(await response.arrayBuffer());
+    const module = await synthModule();
     await context.audioWorklet.addModule(workletUrl);
     const processorOptions: SynthProcessorOptions = { module, sampleRate: context.sampleRate };
     const node = new AudioWorkletNode(context, 'mt-synth', {

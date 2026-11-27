@@ -12,7 +12,15 @@
 //! gains it is currently playing at and moves them toward the new target over about
 //! [`SMOOTHING_SECONDS`], ramping linearly within each rendered block (docs/synth.md).
 
+mod params;
+mod presets;
+
 use core::fmt;
+
+pub use params::{Group, PATCH_PARAMS, ParamSpec, Scale, param};
+pub use presets::{PRESETS, Preset};
+
+use crate::voice::{DEFAULT_VOICE, VoiceConfig};
 
 /// How many patches the synth holds.
 pub const PATCH_COUNT: usize = 16;
@@ -52,14 +60,17 @@ pub struct Patch {
     pub gain: f32,
     /// Its place in the stereo image, −1 (left) to 1 (right).
     pub pan: f32,
+    /// The sound of its notes.
+    pub voice: VoiceConfig,
 }
 
 impl Default for Patch {
-    /// Unity gain, centred.
+    /// Unity gain, centred, the default sound.
     fn default() -> Self {
         Self {
             gain: 1.0,
             pan: 0.0,
+            voice: DEFAULT_VOICE,
         }
     }
 }
@@ -83,13 +94,11 @@ impl Patch {
     ///
     /// [`InvalidPatch`] otherwise.
     pub fn validate(&self) -> Result<(), InvalidPatch> {
-        let gain = self.gain.is_finite() && (0.0..=MAX_PATCH_GAIN).contains(&self.gain);
-        let pan = self.pan.is_finite() && (-1.0..=1.0).contains(&self.pan);
-        if gain && pan {
-            Ok(())
-        } else {
-            Err(InvalidPatch)
-        }
+        let in_range = PATCH_PARAMS.iter().all(|spec| {
+            self.get(spec.id)
+                .is_some_and(|value| value.is_finite() && (spec.min..=spec.max).contains(&value))
+        });
+        if in_range { Ok(()) } else { Err(InvalidPatch) }
     }
 
     /// The gains of the left and right channel: the pan law times the patch gain.
@@ -105,6 +114,46 @@ impl Patch {
 pub fn pan_gains(pan: f32) -> [f32; 2] {
     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * core::f32::consts::FRAC_PI_4;
     [libm::cosf(angle), libm::sinf(angle)]
+}
+
+/// The patches, and a version of each that changes whenever it does, so a voice reconfigures its
+/// envelopes only when its patch actually changed (reconfiguring every block would bend a linear
+/// decay into a curve).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PatchTable {
+    patches: [Patch; PATCH_COUNT],
+    versions: [u32; PATCH_COUNT],
+}
+
+impl PatchTable {
+    /// Every patch set to `initial`.
+    pub(crate) const fn new(initial: Patch) -> Self {
+        Self {
+            patches: [initial; PATCH_COUNT],
+            versions: [0; PATCH_COUNT],
+        }
+    }
+
+    /// A patch, or the default for an index out of range (which `PatchId` prevents).
+    pub(crate) fn get(&self, id: PatchId) -> Patch {
+        self.patches.get(id.index()).copied().unwrap_or_default()
+    }
+
+    /// A patch's version.
+    pub(crate) fn version(&self, id: PatchId) -> u32 {
+        self.versions.get(id.index()).copied().unwrap_or(0)
+    }
+
+    /// Replaces a patch and moves its version on.
+    pub(crate) fn set(&mut self, id: PatchId, patch: Patch) {
+        if let (Some(slot), Some(version)) = (
+            self.patches.get_mut(id.index()),
+            self.versions.get_mut(id.index()),
+        ) {
+            *slot = patch;
+            *version = version.wrapping_add(1);
+        }
+    }
 }
 
 /// The channel gains a patch is playing at, moving toward its target without a jump.
@@ -176,27 +225,20 @@ mod tests {
         assert_eq!(PatchId::new(16), None);
         assert_eq!(PatchId::new(u32::MAX), None);
         assert_eq!(Patch::default().validate(), Ok(()));
+        let mixed = |gain, pan| Patch {
+            gain,
+            pan,
+            ..Patch::default()
+        };
+        let mut slow_attack = Patch::default();
+        slow_attack.voice.amplitude.attack_seconds = 9.0;
         for bad in [
-            Patch {
-                gain: -0.1,
-                pan: 0.0,
-            },
-            Patch {
-                gain: 2.5,
-                pan: 0.0,
-            },
-            Patch {
-                gain: f32::NAN,
-                pan: 0.0,
-            },
-            Patch {
-                gain: 1.0,
-                pan: 1.5,
-            },
-            Patch {
-                gain: 1.0,
-                pan: f32::INFINITY,
-            },
+            mixed(-0.1, 0.0),
+            mixed(2.5, 0.0),
+            mixed(f32::NAN, 0.0),
+            mixed(1.0, 1.5),
+            mixed(1.0, f32::INFINITY),
+            slow_attack,
         ] {
             assert_eq!(bad.validate(), Err(InvalidPatch), "{bad:?}");
         }

@@ -14,7 +14,10 @@ use alloc::vec::Vec;
 use crate::cast::{frames_to_f64, index_to_f64, narrow, seconds_to_frames};
 use crate::event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 use crate::limiter::Limiter;
-use crate::patch::{InvalidPatch, PATCH_COUNT, Patch, PatchId, SMOOTHING_SECONDS, Smoothed};
+use crate::oscillator::morphed_sample;
+use crate::patch::{
+    InvalidPatch, PATCH_COUNT, Patch, PatchId, PatchTable, SMOOTHING_SECONDS, Smoothed,
+};
 use crate::voice::{NoteParams, VoiceConfig};
 use crate::voice_pool::VoicePool;
 use crate::wavetable::Wavetables;
@@ -57,7 +60,7 @@ pub struct Synth {
     pool: VoicePool,
     queue: EventQueue,
     limiter: Limiter,
-    patches: [Patch; PATCH_COUNT],
+    patches: PatchTable,
     /// The channel gains each patch is playing at, smoothed toward its settings.
     gains: [Smoothed; PATCH_COUNT],
     /// One voice's samples for the segment being rendered.
@@ -67,10 +70,14 @@ pub struct Synth {
 }
 
 impl Synth {
-    /// Builds a synth. This is the only place that allocates.
+    /// Builds a synth. This is the only place that allocates. Every patch starts centred, at
+    /// unity gain, with `config.voice` as its sound.
     #[must_use]
     pub fn new(config: SynthConfig, sample_rate: f32) -> Self {
-        let centre = Patch::default();
+        let initial = Patch {
+            voice: config.voice,
+            ..Patch::default()
+        };
         Self {
             sample_rate,
             master_gain: config.master_gain,
@@ -78,8 +85,8 @@ impl Synth {
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
-            patches: [centre; PATCH_COUNT],
-            gains: [Smoothed::at(centre.channel_gains()); PATCH_COUNT],
+            patches: PatchTable::new(initial),
+            gains: [Smoothed::at(initial.channel_gains()); PATCH_COUNT],
             scratch: vec![0.0; MAX_SEGMENT],
             frame: 0,
         }
@@ -88,26 +95,39 @@ impl Synth {
     /// A patch's settings.
     #[must_use]
     pub fn patch(&self, id: PatchId) -> Patch {
-        self.patches.get(id.index()).copied().unwrap_or_default()
+        self.patches.get(id)
     }
 
-    /// Changes a patch. Notes already sounding with it follow within a few milliseconds, without
-    /// a jump. Allocates nothing.
+    /// Changes a patch. Notes already sounding with it follow at once: gain, pan, wavetable
+    /// position and depths glide over a few milliseconds, the envelopes take new times from their
+    /// next stage. Allocates nothing.
     ///
     /// # Errors
     ///
     /// [`InvalidPatch`] for a setting out of range or not finite; nothing is changed.
     pub fn set_patch(&mut self, id: PatchId, patch: Patch) -> Result<(), InvalidPatch> {
         patch.validate()?;
-        let (Some(slot), Some(gains)) = (
-            self.patches.get_mut(id.index()),
-            self.gains.get_mut(id.index()),
-        ) else {
+        let Some(gains) = self.gains.get_mut(id.index()) else {
             return Err(InvalidPatch);
         };
-        *slot = patch;
         gains.aim(patch.channel_gains());
+        self.patches.set(id, patch);
         Ok(())
+    }
+
+    /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), as `out.len()` samples
+    /// from phase 0: what a control panel draws. Allocates nothing.
+    ///
+    /// It uses the table with up to 32 harmonics, enough to show each shape's corners without
+    /// the ripple of hundreds of harmonics sampled at a few hundred points. (The table for a
+    /// frequency of 1 at a sample rate of 64 is the largest whose harmonics stay at or below 32.)
+    pub fn wave_preview(&self, morph: f32, out: &mut [f32]) {
+        let table = self.tables.table_index_for(1.0, 64.0).unwrap_or(0);
+        let count = index_to_f64(out.len().max(1));
+        for (step, sample) in (0_u32..).zip(out.iter_mut()) {
+            let phase = f64::from(step) / count;
+            *sample = morphed_sample(&self.tables, table, morph, phase);
+        }
     }
 
     /// The sample rate in hertz.
@@ -237,7 +257,7 @@ impl Synth {
         };
         let step = 1.0 / narrow(index_to_f64(length));
         self.pool
-            .render_each(scratch, &self.tables, |patch, samples| {
+            .render_each(scratch, (&self.tables, &self.patches), |patch, samples| {
                 let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
                 mix_into(left, right, samples, (start, end, step));
             });
@@ -267,7 +287,7 @@ impl Synth {
                         velocity: velocity.clamp(0.0, 1.0),
                         patch,
                     };
-                    self.pool.note_on(params);
+                    self.pool.note_on(params, &self.patches);
                 }
             }
             EventKind::NoteOff { key } => {
@@ -409,6 +429,7 @@ mod tests {
         let hard_left = Patch {
             gain: 1.0,
             pan: -1.0,
+            ..Patch::default()
         };
         synth.set_patch(patch(3), hard_left).unwrap();
         synth.clear();
@@ -427,6 +448,7 @@ mod tests {
                 Patch {
                     gain: 1.0,
                     pan: -1.0,
+                    ..Patch::default()
                 },
             )
             .unwrap();
@@ -436,6 +458,7 @@ mod tests {
                 Patch {
                     gain: 0.0,
                     pan: 1.0,
+                    ..Patch::default()
                 },
             )
             .unwrap();
@@ -459,6 +482,7 @@ mod tests {
                 Patch {
                     gain: 1.0,
                     pan: 1.0,
+                    ..Patch::default()
                 },
             )
             .unwrap();
@@ -479,6 +503,7 @@ mod tests {
         let bad = Patch {
             gain: f32::NAN,
             pan: 0.0,
+            ..Patch::default()
         };
         assert_eq!(synth.set_patch(patch(1), bad), Err(InvalidPatch));
         assert_eq!(synth.patch(patch(1)), Patch::default());

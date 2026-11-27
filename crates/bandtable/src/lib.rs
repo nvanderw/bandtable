@@ -35,9 +35,10 @@ pub use envelope::{Adsr, AdsrConfig};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use oscillator::Oscillator;
 pub use patch::{
-    InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, Patch, PatchId, SMOOTHING_SECONDS, pan_gains,
+    Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch,
+    PatchId, Preset, SMOOTHING_SECONDS, Scale, pan_gains, param,
 };
 pub use synth::{NoteSpec, Synth, SynthConfig, note_events};
-pub use voice::VoiceConfig;
+pub use voice::{DEFAULT_VOICE, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};
 pub use wavetable::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

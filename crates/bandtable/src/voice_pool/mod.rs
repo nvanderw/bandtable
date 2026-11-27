@@ -8,7 +8,7 @@
 use alloc::vec::Vec;
 
 use crate::event_queue::NoteKey;
-use crate::patch::PatchId;
+use crate::patch::{PatchId, PatchTable};
 use crate::voice::{NoteParams, Voice, VoiceConfig};
 use crate::wavetable::Wavetables;
 
@@ -83,17 +83,21 @@ impl VoicePool {
     }
 
     /// Starts a note. `None` only if the pool has no voices.
-    pub(crate) fn note_on(&mut self, params: NoteParams) -> Option<Allocation> {
+    pub(crate) fn note_on(
+        &mut self,
+        params: NoteParams,
+        patches: &PatchTable,
+    ) -> Option<Allocation> {
         let age = self.next_age;
         self.next_age = self.next_age.wrapping_add(1);
         if let Some(slot) = self.voices.iter().position(Voice::is_free) {
-            self.voices.get_mut(slot)?.start(params, age);
+            self.voices.get_mut(slot)?.start(params, age, patches);
             return Some(Allocation { slot, stolen: None });
         }
         let slot = self.victim()?;
         let voice = self.voices.get_mut(slot)?;
         let stolen = voice.key().filter(|_| !voice.is_released());
-        voice.steal(params, age);
+        voice.steal(params, age, patches);
         Some(Allocation { slot, stolen })
     }
 
@@ -149,14 +153,14 @@ impl VoicePool {
     pub(crate) fn render_each(
         &mut self,
         scratch: &mut [f32],
-        tables: &Wavetables,
+        (tables, patches): (&Wavetables, &PatchTable),
         mut mix: impl FnMut(PatchId, &[f32]),
     ) {
         for voice in self.voices.iter_mut().filter(|voice| !voice.is_free()) {
             scratch.fill(0.0);
             // The patch before rendering: a stolen voice's fade-out keeps its old placement.
             let patch = voice.patch();
-            voice.render_add(scratch, tables);
+            voice.render_add(scratch, tables, patches);
             mix(patch, scratch);
         }
     }
@@ -165,6 +169,7 @@ impl VoicePool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::patch::Patch;
 
     const RATE: f32 = 8000.0;
 
@@ -185,11 +190,22 @@ mod tests {
         }
     }
 
+    /// `note_on` with the default patches, which is all the allocation tests need.
+    trait On {
+        fn on(&mut self, params: NoteParams) -> Option<Allocation>;
+    }
+
+    impl On for VoicePool {
+        fn on(&mut self, params: NoteParams) -> Option<Allocation> {
+            self.note_on(params, &PatchTable::new(Patch::default()))
+        }
+    }
+
     #[test]
     fn notes_take_free_voices_in_order_and_unisons_are_kept() {
         let (mut pool, tables) = pool(4);
         for key in [7, 7, 7] {
-            pool.note_on(params(key, &tables));
+            pool.on(params(key, &tables));
         }
         assert_eq!(pool.active(), 3);
         let keys: Vec<_> = (0..3).map(|index| pool.slot(index).unwrap().key).collect();
@@ -201,9 +217,9 @@ mod tests {
     fn a_full_pool_steals_the_oldest_and_reports_it() {
         let (mut pool, tables) = pool(3);
         for key in 1..=3 {
-            pool.note_on(params(key, &tables));
+            pool.on(params(key, &tables));
         }
-        let allocation = pool.note_on(params(4, &tables)).unwrap();
+        let allocation = pool.on(params(4, &tables)).unwrap();
         assert_eq!(
             allocation,
             Allocation {
@@ -218,10 +234,10 @@ mod tests {
     fn released_voices_are_stolen_before_sounding_ones_and_are_not_lost_notes() {
         let (mut pool, tables) = pool(3);
         for key in 1..=3 {
-            pool.note_on(params(key, &tables));
+            pool.on(params(key, &tables));
         }
         assert!(pool.note_off(NoteKey(2)));
-        let allocation = pool.note_on(params(4, &tables)).unwrap();
+        let allocation = pool.on(params(4, &tables)).unwrap();
         assert_eq!(
             allocation,
             Allocation {
@@ -234,8 +250,8 @@ mod tests {
     #[test]
     fn note_off_releases_the_oldest_sounding_note_of_a_key() {
         let (mut pool, tables) = pool(4);
-        pool.note_on(params(5, &tables));
-        pool.note_on(params(5, &tables));
+        pool.on(params(5, &tables));
+        pool.on(params(5, &tables));
         assert!(pool.note_off(NoteKey(5)));
         assert!(pool.slot(0).unwrap().released);
         assert!(!pool.slot(1).unwrap().released);
@@ -248,7 +264,7 @@ mod tests {
     fn an_empty_pool_loses_the_note_without_panicking() {
         let (mut pool, tables) = pool(0);
         assert!(pool.is_empty());
-        assert_eq!(pool.note_on(params(1, &tables)), None);
+        assert_eq!(pool.on(params(1, &tables)), None);
         assert!(!pool.note_off(NoteKey(1)));
     }
 
@@ -335,7 +351,7 @@ mod tests {
         match op {
             0..=3 => {
                 // Only a note that is cut off while still sounding is reported lost.
-                let allocation = pool.note_on(params(key, tables)).unwrap();
+                let allocation = pool.on(params(key, tables)).unwrap();
                 allocation.stolen.map(|stolen| stolen.0) == model.note_on(key)
             }
             4 | 5 => pool.note_off(NoteKey(key)) == model.note_off(key),
