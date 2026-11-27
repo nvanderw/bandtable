@@ -1,0 +1,259 @@
+# Player track: a piano roll that is good to listen with
+
+> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
+> **Status:** In progress (step P.1) · **Last updated:** 2026-11-26
+
+This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
+
+**Decisions taken with the owner (2026-11-26)**
+
+- A side track next to the roadmap, not new Phase 0 steps.
+- Tempo is a **percent scale** of the score's own tempo map, not a BPM override.
+- The synth goes **stereo**, so each voice can be panned and the reverb is stereo.
+- **Playwright is approved** for end-to-end tests in `web/` (docs/dependencies.md), and the owner asked for property-based tests wherever they fit.
+- Do every item, the "what else" list included, except CI (needs a remote) and the remaining Mozart and Joplin import failures (IR work, which belongs with Phase 1's corpus ingestion).
+
+**How to work through this plan**
+
+- One commit per step on `main`, after `cargo fmt --all` and `cargo xtask check` pass ([docs/build-and-check.md](../docs/build-and-check.md)). The commit ticks the step's boxes and updates this status line and [plans/README.md](README.md) ([docs/git-workflow.md](../docs/git-workflow.md)).
+- No dependency is added besides `@playwright/test`.
+- Every step that changes what is heard or seen adds end-to-end tests to `web/e2e/` (see "Testing strategy"). Listening by ear is still a person's job, and the plan says where.
+
+## Steps
+
+- [ ] [P.1 End-to-end harness](#p1-end-to-end-harness)
+- [ ] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
+- [ ] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
+- [ ] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
+- [ ] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
+- [ ] [P.6 Stereo synth](#p6-stereo-synth)
+- [ ] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3)
+- [ ] [P.8 Church reverb](#p8-church-reverb) (request 4)
+- [ ] [P.9 Score details](#p9-score-details)
+- [ ] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
+- [ ] [P.11 Historical tunings](#p11-historical-tunings)
+- [ ] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
+
+P.1 comes first, so that every later step lands with its browser tests. P.6 comes before P.7 (pan is a patch parameter) and P.8 (the reverb is stereo).
+
+---
+
+## Testing strategy
+
+**Three layers**, each testing what only it can see.
+
+| Layer | Tool | What it owns |
+|---|---|---|
+| Rust unit and property tests | `cargo test`, `mt-proptest` | Every law of the music and DSP code: tempo scaling, tunings, pan law, limiter, reverb stability, patch validation, the query parser |
+| Pure TypeScript | Vitest, `testing/seeded.ts` | The page's pure logic: pixel snapping, sounding-note search, scheduling windows, ADSR editor geometry, mute/solo, URL state, loop regions |
+| The real page in a real browser | Playwright (`web/e2e/`) | Everything that needs a browser: the AudioWorklet and the real WASM, audio actually coming out, canvas pixels at real device pixel ratios, the controls, downloads, deep links |
+
+**Where Playwright adds what nothing else can**
+
+1. **The AudioWorklet path.** The WASM module instantiated inside a real worklet, the `?worker&url` bundle, the secure-context requirement. Node tests run the module, but not in a worklet.
+2. **Sound comes out.** The page has a level meter (P.4) fed by an `AnalyserNode` after the synth, and it publishes its reading as a `data-level` attribute. Tests assert silence before play, sound while playing, silence when everything is muted, and a tail after the end with the reverb on.
+3. **Sync.** The playhead's position, published as `data-position` on the roll, advances at the rate of the audio clock.
+4. **Pixels.** The canvas is read back with `getImageData` at device pixel ratios 1, 1.25, 1.5 and 2. A crisp drawing has no antialiased edges: no pixel along a note's horizontal run is a strict blend of its two neighbours.
+5. **Controls and state.** Picker, play/stop/rewind, Space, seek by click, tempo, the timbre panel, the reverb checkbox, loop, deep links (open a URL, find the state), downloads (the file starts with `MThd` or `RIFF`).
+6. **Error paths.** A score that does not import shows the server's message; a missing WASM module is reported.
+7. **The attribution rule** (docs/data.md): every score shown has its attribution visible.
+8. **Property-based exploration** (P.12): seeded random sequences of UI actions, with invariants checked after every action.
+
+**How it runs.** `cargo xtask e2e` builds `mt-server`, assembles a scores directory from our own CC0 fixtures (plus a generated long piece and a broken file), starts the server on port 3100, runs `npm run e2e` and stops the server. `cargo xtask check` runs it last. On Windows, Playwright drives the installed Microsoft Edge (`channel: 'msedge'`, present on every Windows 10 and 11), because Smart App Control blocks freshly downloaded browsers. Elsewhere it uses Playwright's Chromium (`npx playwright install chromium`). Under WSL2 the server runs in Linux and the browser in Windows; Windows reaches WSL's `127.0.0.1` through localhost forwarding.
+
+**Property tests, by step.** Each step lists its properties. In short:
+
+- P.2: snapped rectangles tile, share edges, survive integer scrolls, stay within half a pixel; hit testing agrees with drawing.
+- P.3: `soundingAt` equals a brute-force scan.
+- P.4: the scheduling window delivers every note exactly once and in order, whatever the window sizes and seek points.
+- P.5: a tempo scale divides every exact second by the scale; the playhead mapping round-trips.
+- P.6: constant-power pan; linked limiter.
+- P.7: every parameter in the table validates its range; smoothing bounds the step; mute/solo laws.
+- P.8: reverb stability and decay for random parameters; orthogonal feedback matrix.
+- P.10: URL state round-trips; loop regions normalize.
+- P.11: octaves are exactly 2:1 in every tuning; regular temperaments have equal fifths; well temperaments ignore spelling; 12-TET matches the old formula.
+- P.12: random UI action sequences keep the page's invariants.
+
+---
+
+## P.1 End-to-end harness
+
+- `@playwright/test` 1.65.1 in `web/` (devDependency, exact version), recorded in docs/dependencies.md with the owner's approval.
+- `web/playwright.config.ts`: base URL `http://localhost:3100`, one worker, Edge on Windows and bundled Chromium elsewhere (`MT_E2E_BROWSER` overrides), Chromium flags that allow audio without a gesture.
+- `web/e2e/`, its own `tsconfig` for the Node side, linted and formatted like `src/`.
+- `xtask/src/e2e/`: `cargo xtask e2e` as described above. It fails with the install command when Playwright or its browser is missing, like the other web checks.
+- First specs (`smoke.spec.ts`): the page loads; the picker lists the fixtures by composer; the first score's title and attribution are shown; play starts audio (the worklet's `currentTime` advances and the playhead moves) and stop stops it; Space toggles; rewind goes to 0; previous and next step through pieces; hovering a note describes it; a broken score shows its error.
+
+**Acceptance**
+
+- [ ] `cargo xtask e2e` passes under WSL2 with Edge on Windows, and is the last step of `cargo xtask check`.
+- [ ] The smoke specs above pass.
+- [ ] docs/build-and-check.md and docs/testing.md describe the e2e layer; docs/dependencies.md records Playwright.
+
+## P.2 Crisp drawing
+
+**The problem.** `draw.ts` draws in CSS pixels at fractional positions under a `devicePixelRatio` transform. Note edges are antialiased, and the blur changes as the view scrolls by fractions of a pixel, so edges shimmer and widths flicker. A note edge and a barline at the same time are rounded separately. Rows are `height / 88` tall, so rows come out uneven. One-pixel strokes straddle two device pixels. The canvas is resized and `getComputedStyle` called on every frame.
+
+**The approach: snap every edge once, in device pixels.**
+
+- `Viewport` gains `pixelRatio`; geometry works in device pixels and drawing uses the identity transform.
+- The scroll offset is quantized: `originPx = round(originSeconds · pps · ratio)`, and a time's x is `round(seconds · pps · ratio) − originPx`. Scrolling then moves every edge by the same whole number of pixels, and no width changes.
+- Each edge is rounded independently (left = `x(start)`, right = `x(end)`, width = `max(1, right − left)`), so touching notes share an edge and a note on a barline starts on the barline's pixel.
+- Rows have one integer height, `max(1, floor(heightPx / rows))`.
+- Lines are filled rectangles of whole device pixels, never strokes.
+- `hitTest` uses the same snapped rectangles.
+- The canvas is resized only when its size or the pixel ratio changes; theme colors are read once and on a theme change; drawing skips notes outside the view by binary search.
+
+**Acceptance**
+
+- [ ] Vitest properties: touching notes share an edge; widths ≥ 1; an integer scroll moves every rectangle by exactly that much; edges within 0.5 device pixels of exact; rows tile; a note at a measure start has the barline's x; hit testing matches the rectangles.
+- [ ] Playwright: no antialiased note edges at device pixel ratios 1, 1.25, 1.5 and 2, before and after scrolling by a fraction of a second.
+
+## P.3 Highlight the sounding notes
+
+- `soundingAt(notes, maxDuration, t)`: indices with `start ≤ t < end`, by binary search. `t` is the latency-corrected playhead, so the highlight follows what is heard.
+- Sounding notes are drawn opaque, tinted lighter, with an outline in `--playing`. While stopped, the notes under the playhead are highlighted the same way.
+- A keyboard strip at the left edge draws the pitch axis's keys; a sounding key lights in its voice's color (a unison splits the key between colors).
+- A visually hidden live region names what is sounding ("Soprano G4, Alto D4, …") for screen readers. The e2e tests read it too.
+
+**Acceptance**
+
+- [ ] Property: `soundingAt` equals a brute-force scan, including `t = start` and `t = end`.
+- [ ] Playwright: while playing, the sounding set changes over time and matches the notes under the playhead; after a seek while stopped, it names the notes under the new position.
+
+## P.4 Transport
+
+- **Seek while playing**: a click on the roll jumps there and keeps playing (today it is ignored).
+- **Ring out at the end**: the natural end of the piece releases the notes instead of clearing the synth, so release tails (and P.8's reverb) are heard.
+- **Streaming scheduling**: the worklet keeps the piece and schedules a window (4 s) ahead of the render position, refilling as it goes. The queue's capacity (4,096 notes) no longer limits a piece's length, and a refused note is reported to the page and shown. The window logic is a pure, tested module (`audio/schedule.ts`).
+- **Master volume** (a slider; a `GainNode` before the destination) and a **level meter** (an `AnalyserNode`, drawn as a small bar, with `data-level` for tests).
+
+**Acceptance**
+
+- [ ] Property: for any notes, any window sizes and any seek points, the windows deliver every note that ends after the start point exactly once, in start order, and never one that has ended.
+- [ ] Playwright: the meter shows sound while playing and silence after stop; a click while playing moves the playhead and playback continues; a generated piece of 6,000 notes plays its last bar; volume 0 is silent.
+
+## P.5 Tempo scale
+
+- **`mt-core`**: `PerformanceOptions::tempo_scale: Rational` (positive, default 1) multiplies every tempo segment, fermata segments included. Property: with scale s, every exact second is the unscaled one divided by s.
+- **`mt-io`**: the MIDI importer takes the same scale (`import_scaled`).
+- **`mt-server`**: `GET /api/scores/{id}?tempo=P`, P a whole percentage in 25–200; anything else, or an unknown key, is a 400. `ScoreView` gains `tempo_percent`; `RollView` gains `initial_quarter_bpm`.
+- **`mt-cli`**: `render --tempo P` and `midi --tempo P`.
+- **Web**: a 25–200 % slider (step 5) with a readout such as `90 % · ♩ = 72`; `[` and `]` step it. A change refetches the view. The playhead keeps its place in the music (`new = old · oldPercent / newPercent`, exact for a uniform scale and the only time conversion besides seconds ↔ pixels), and the zoom is scaled by the same ratio so notes keep their width on screen. Playing continues from the mapped position.
+
+**Acceptance**
+
+- [ ] The tempo-map property; a fermata at 50 % lasts twice as long as at 100 %.
+- [ ] Route tests: `tempo=50` doubles every time; 24, 201, `abc` and unknown keys are 400s; a MIDI score honors the scale. Property: the query parser never panics.
+- [ ] Vitest: the position and zoom mapping round-trips.
+- [ ] Playwright: the slider changes the request, the readout and the duration, and keeps the playhead's place in the music.
+
+## P.6 Stereo synth
+
+- `Synth::render(left, right)`. Each voice renders into a preallocated scratch block and is added to both channels with constant-power pan gains (θ = (p + 1)·π/4; cos θ, sin θ).
+- The limiter is linked: one gain from `max(|L|, |R|)`, applied to both, so loud passages cannot shift the image. It stays last in the chain.
+- The C ABI renders a planar 2 × 128 buffer, and a new `synth_abi_version()` lets the loader refuse a mismatched module. The worklet has two output channels.
+- `mt-io::wav::write_f32(channels, …)` writes interleaved float WAV; `mt-cli render` writes stereo.
+- The default pan spreads voices across ±0.4 in score order.
+
+**Acceptance**
+
+- [ ] Property: `gL² + gR² = 1`; at pan 0, L and R are bit-identical. A hard-left voice leaves R silent, and limiting is equal in both channels.
+- [ ] Zero allocation in stereo render; determinism; WASM size budget.
+- [ ] Golden audio regenerated as stereo, justified in the commit (docs/evaluation.md).
+- [ ] `synth-engine.test.ts` reads both channels; Playwright: the worklet node has two output channels and the meter sees sound.
+
+## P.7 Per-voice timbre
+
+- **`Patch`** = today's `VoiceConfig` plus `gain` and `pan`; the default is exactly today's sound. The synth holds 16 patches; `NoteOn` names one. A voice reads its patch while rendering, so the pool stays shared.
+- **Live and next-stage parameters.** Wavetable position, morph depth, LFO, gain and pan apply live through a one-pole smoother (about 5 ms). ADSR changes apply from the next envelope stage (`Adsr::set_config`).
+- **One parameter table in Rust** (`PATCH_PARAMS`: id, name, unit, range, default, scale), with validation and presets. `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`, checked for staleness like `wire.ts`.
+- **ABI**: `synth_schedule` takes a patch; `synth_set_param(handle, patch, param, value)`; `synth_wave_preview(handle, morph)` renders one cycle for the UI.
+- **Wire**: `PlaybackView.voice`; voice *n* plays patch *n* mod 16.
+- **UI** (`web/src/timbre/`): one card per voice with its color, preset, mute, solo, gain, pan, and on expanding the wavetable position with a live waveform from the synth, morph depth, LFO, and two ADSR editors with draggable points. "Copy to all", "Reset". Settings persist per score in `localStorage`.
+
+**Acceptance**
+
+- [ ] Rust: two patches give different spectra; changing `morph` or `gain` during a note gives no step above a bound; a release change during a held note changes its release; out-of-range and non-finite values are refused (property over the whole table); zero allocation in `set_param`; the default-patch golden is unchanged.
+- [ ] Vitest: ADSR editor geometry round-trips and clamps; mute/solo laws (property); parameter coalescing keeps the last value.
+- [ ] Playwright: muting every voice silences the meter; solo of one voice keeps sound; a preset change is sent; settings survive a reload.
+- [ ] Manual (by ear, owner): changes are heard at once, without clicks.
+
+## P.8 Church reverb
+
+A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reverb/`:
+
+- eight delay lines with mutually prime lengths scaled by a size parameter, each with gain `10^(−3·mᵢ/(RT60·sr))`;
+- a Householder feedback matrix `I − (2/N)·11ᵀ`, orthogonal and O(N) per sample;
+- a one-pole low-pass in each line, giving separate low and high RT60s, so the tail darkens;
+- pre-delay, a short early-reflection tap delay panned left and right, and two orthogonal output tap vectors for decorrelated channels.
+
+**Signal flow:** voices → stereo dry bus → dry + wet · reverb(dry) → limiter.
+
+**Controls:** a "Church" checkbox (RT60 about 4.5 s low and 2.5 s high, pre-delay 35 ms, wet 0.35), plus wet, RT60 and size sliders and a "Room" preset behind a disclosure. They are global parameters in the generated table, set with `synth_set_param`.
+
+**Real time:** delay memory is allocated in `Synth::new`. Toggling ramps the wet gain over 50 ms; the network idles when fully off and clears its buffers before it turns back on. `clear` clears them. `mt-cli render --reverb church` renders the tail.
+
+**Acceptance**
+
+- [ ] The impulse response's backward-integrated energy decay gives a mid-band RT60 within 10 % of the target.
+- [ ] Property: random in-range parameters keep the output finite and decaying below −60 dB within twice the RT60. The matrix is orthogonal.
+- [ ] Reverb off is bit-identical to the path without it; toggling never jumps; L and R tails are decorrelated (|ρ| < 0.3); zero allocation; a 128-frame block with 24 voices and the reverb stays well inside 2.67 ms natively.
+- [ ] Playwright: with "Church" on, the meter still shows sound a second after the last note ends; with it off, the end is silent sooner.
+- [ ] Manual (by ear, owner): it sounds like a large stone room and never clicks.
+
+## P.9 Score details
+
+- **Spelled pitch and bar/beat in the hover**: "Alto: C♯4, bar 7 beat 2". `NoteView` gains `pitch` (spelled, from the IR), `bar` and `beat`.
+- **Fit the pitch axis to the score** (its range plus a margin, instead of the whole piano), with vertical zoom (Ctrl-wheel) and a "whole piano" toggle.
+- **Fermatas and the beat grid**: `RollView` gains fermata marks and beat lines (from the meter's levels). Beats are drawn as faint lines; fermatas as marks in the ruler.
+- **How repeats are played**: an expansion menu (`default`, `norep`, as written), via `?expansion=`.
+
+**Acceptance**
+
+- [ ] Rust: the spelling in `NoteView` matches the IR (C♯4 and D♭4 differ); beat lines fall on the meter's beats in 3/4, 4/4 and 6/8; route tests for `?expansion=`.
+- [ ] Vitest: the fitted range contains every note.
+- [ ] Playwright: the hover names the spelled pitch; choosing `norep` shortens the piece.
+
+## P.10 Loop, deep links, downloads
+
+- **Loop**: drag in the ruler to select a region; playback loops it (the worklet reschedules at the loop end). Escape clears it.
+- **Deep links**: score, position, tempo, expansion and loop live in the URL fragment; opening a link restores them.
+- **Downloads**: `GET /api/scores/{id}/export.mid` and `export.wav` (with the tempo and expansion query), served by the existing exporters, and two buttons.
+
+**Acceptance**
+
+- [ ] Vitest properties: URL state round-trips; loop regions normalize (start < end, inside the piece).
+- [ ] Route tests for both exports, with their content types and `Content-Disposition`.
+- [ ] Playwright: a loop brings the playhead back to its start; a deep link restores its state; both downloads arrive and start with `MThd` and `RIFF`.
+
+## P.11 Historical tunings
+
+- `mt-core::tuning`: 12-TET, quarter-comma meantone, Pythagorean, Werckmeister III, Kirnberger III, Vallotti and just intonation (5-limit, relative to a chosen tonic). Regular temperaments (meantone, Pythagorean) work from the **spelled** pitch's line-of-fifths position, so G♯ and A♭ differ. Well temperaments are 12-note tables by pitch class, cited from published cent values.
+- `PlaybackNote` frequencies come from the tuning; the roll keeps the spelled pitch for that. MIDI-imported rolls have no spelling and use the pitch-class tables only.
+- `?tuning=` on the API, `--tuning` on `mt-cli render`, and a tuning menu with A4's frequency (default 440 Hz; 415 Hz is common for Baroque pitch).
+
+**Acceptance**
+
+- [ ] Properties: octaves are exactly 2:1 in every tuning; regular temperaments have one fifth size everywhere; well temperaments ignore spelling; 12-TET matches the old formula; quarter-comma meantone's major third is exactly 5:4.
+- [ ] Known values against published cent tables, with the source cited in the code.
+- [ ] Playwright: choosing a tuning changes the request.
+
+## P.12 Property-based UI exploration
+
+- `web/e2e/explore.spec.ts`: seeded random sequences (with `testing/seeded.ts`) of play, stop, rewind, seek, zoom, scroll, tempo, mute, solo, preset, reverb, loop, piece change and Space.
+- After each action: no page error or console error; the playhead is finite and within the piece; the Play button's label matches the transport; the meter is silent when stopped (after the tail) or fully muted; the title and attribution are shown.
+- A failure prints its seed and the action list; a fixed set of seeds runs in `cargo xtask check`, and `MT_E2E_SEEDS` runs more.
+
+**Acceptance**
+
+- [ ] The exploration passes on its fixed seeds; a deliberately broken invariant fails it with a seed that reproduces.
+
+---
+
+## Not in this track
+
+- **CI**: needs a remote and the owner's go-ahead to push (phase-0.md, "Risks").
+- **The Mozart and Joplin files that still fail** `mt-cli check` (chords whose notes have different durations, and the others listed in phase-0.md, 0.13): IR work, for Phase 1.
+- **Dynamics and expressive timing**: a model's job later.
+- **Analysis lanes under the roll**: Phase 2.
