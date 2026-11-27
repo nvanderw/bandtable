@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.3) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.4) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -23,7 +23,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 
 - [x] [P.1 End-to-end harness](#p1-end-to-end-harness)
 - [x] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
-- [ ] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
+- [x] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
 - [ ] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
 - [ ] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
 - [ ] [P.6 Stereo synth](#p6-stereo-synth)
@@ -125,14 +125,20 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 ## P.3 Highlight the sounding notes
 
 - `soundingAt(notes, maxDuration, t)`: indices with `start ≤ t < end`, by binary search. `t` is the latency-corrected playhead, so the highlight follows what is heard.
-- Sounding notes are drawn opaque, tinted lighter, with an outline in `--playing`. While stopped, the notes under the playhead are highlighted the same way.
+- Sounding notes are drawn opaque (the others are translucent by velocity), with an outline in `--playing`. While stopped, the notes under the playhead are highlighted the same way.
 - A keyboard strip at the left edge draws the pitch axis's keys; a sounding key lights in its voice's color (a unison splits the key between colors).
 - A visually hidden live region names what is sounding ("Soprano G4, Alto D4, …") for screen readers. The e2e tests read it too.
 
 **Acceptance**
 
-- [ ] Property: `soundingAt` equals a brute-force scan, including `t = start` and `t = end`.
-- [ ] Playwright: while playing, the sounding set changes over time and matches the notes under the playhead; after a seek while stopped, it names the notes under the new position.
+- [x] Property: `soundingAt` equals a brute-force scan, including `t = start` and `t = end`.
+- [x] Playwright: while playing, the sounding set changes over time and matches the notes under the playhead; after a seek while stopped, it names the notes under the new position.
+
+**Done (2026-11-26)**
+
+- A lighter tint was tried first and dropped after a screenshot: it made the playing note paler than the others. Sounding notes are opaque with an outline instead.
+- The live region names each sounding note's part and MIDI number until P.9 brings spelled pitch to the page.
+- The note area is right of the keyboard, so pointer positions are measured from the note area's corner (`notePoint`), and the hover no longer reports notes under the ruler.
 
 ## P.4 Transport
 
