@@ -59,6 +59,19 @@ export class Transport {
     }
   }
 
+  /**
+   * Swaps in a new performance of the same piece (another tempo) with the playhead at `seconds`
+   * of it. While playing, playback carries on from there with the new notes.
+   */
+  replace(notes: readonly PlaybackView[], seconds: number): void {
+    this.notes = notes;
+    if (this.playing) {
+      this.seek(seconds);
+    } else {
+      this.offset = Math.max(0, seconds);
+    }
+  }
+
   /** Starts playing `notes` from the current start point. */
   async play(notes: readonly PlaybackView[]): Promise<void> {
     this.requested = true;

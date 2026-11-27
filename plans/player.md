@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.5) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.6) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -25,7 +25,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
 - [x] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
 - [x] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
-- [ ] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
+- [x] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
 - [ ] [P.6 Stereo synth](#p6-stereo-synth)
 - [ ] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3)
 - [ ] [P.8 Church reverb](#p8-church-reverb) (request 4)
@@ -170,10 +170,18 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 
 **Acceptance**
 
-- [ ] The tempo-map property; a fermata at 50 % lasts twice as long as at 100 %.
-- [ ] Route tests: `tempo=50` doubles every time; 24, 201, `abc` and unknown keys are 400s; a MIDI score honors the scale. Property: the query parser never panics.
-- [ ] Vitest: the position and zoom mapping round-trips.
-- [ ] Playwright: the slider changes the request, the readout and the duration, and keeps the playhead's place in the music.
+- [x] The tempo-map property; a fermata at 50 % lasts twice as long as at 100 %.
+- [x] Route tests: `tempo=50` doubles every time; 24, 201, `abc` and unknown keys are 400s; a MIDI score honors the scale. Property: the query parser never panics.
+- [x] Vitest: the position and zoom mapping round-trips.
+- [x] Playwright: the slider changes the request, the readout and the duration, and keeps the playhead's place in the music.
+
+**Done (2026-11-26)**
+
+- `TempoMap::scaled` multiplies every segment's tempo, and `tempo_map_for` applies `PerformanceOptions::tempo_scale` last, after fermata stretches. Property: the scaled map's exact seconds times the factor equal the unscaled ones, for random maps and whole percentages.
+- **Departure:** `initial_quarter_bpm` is on `ScoreView`, next to `tempo_percent`, not on `RollView`: both describe how the view was performed, not the roll. To read it without performing the score twice, `PianoRoll::from_performance` builds a roll from a `Performance` the caller already has (`from_score` now calls it). `MidiImport` gained `initial_tempo`, and `import_scaled` refuses a non-positive scale with `MidiError::InvalidTempoScale`.
+- `routes/query.rs` is the strict query parser the later steps extend (`expansion`, `tuning`). It percent-decodes keys and values, and refuses unknown and repeated keys.
+- `mt-cli render` of a `.mid` file honours `--tempo` too.
+- The page asks for a new view 150 ms after the slider stops moving, and a counter discards answers that arrive after a newer request. The view's zoom is rescaled with the playhead, so notes stay where they were on screen (property-tested in `tempo/tempo.test.ts`).
 
 ## P.6 Stereo synth
 
