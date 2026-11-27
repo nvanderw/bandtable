@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.9) · **Last updated:** 2026-11-27
+> **Status:** In progress (step P.10) · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -29,7 +29,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.6 Stereo synth](#p6-stereo-synth)
 - [x] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3; the check by ear is open)
 - [x] [P.8 Church reverb](#p8-church-reverb) (request 4; the check by ear is open)
-- [ ] [P.9 Score details](#p9-score-details)
+- [x] [P.9 Score details](#p9-score-details)
 - [ ] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
 - [ ] [P.11 Historical tunings](#p11-historical-tunings)
 - [ ] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
@@ -273,9 +273,18 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 
 **Acceptance**
 
-- [ ] Rust: the spelling in `NoteView` matches the IR (C♯4 and D♭4 differ); beat lines fall on the meter's beats in 3/4, 4/4 and 6/8; route tests for `?expansion=`.
-- [ ] Vitest: the fitted range contains every note.
-- [ ] Playwright: the hover names the spelled pitch; choosing `norep` shortens the piece.
+- [x] Rust: the spelling in `NoteView` matches the IR (C♯4 and D♭4 differ); beat lines fall on the meter's beats in 3/4, 4/4 and 6/8; route tests for `?expansion=`.
+- [x] Vitest: the fitted range contains every note.
+- [x] Playwright: the hover names the spelled pitch; choosing `norep` shortens the piece.
+
+**Done (2026-11-27)**
+
+- `mt-core/src/score/position.rs`: `Score::bar_position` gives a time's notated bar and its offset from the bar's downbeat, so a pickup is the end of its bar (a one-beat pickup in 3/4 is beat 3) and the second unit of a bar split by a repeat sign continues the first; a run with a whole unit in it is a bar played again, not a split bar. `Score::beat_times` is the beat grid aligned to downbeats. Properties over generated scores: every note's beat lies in `[1, beats in the bar + 1)`, and the grid increases and never falls on a unit's start; known values on `pickup_repeat.krn` in `mt-io/tests/positions.rs`.
+- `RollNote` carries a `NoteNotation` (spelled sounding pitch, bar, beat, fermata) and `PianoRoll` the beat times; both are absent for MIDI, which has no spelling or trusted meter. The wire's `NoteView` and `RollView` carry them; `ScoreView` names its expansions and the one played.
+- `?expansion=NAME` or `?expansion=none` (as written); a name the score lacks is a 422 that names it. The page's "Repeats" menu shows only for a score with expansions.
+- The page: the hover reads like "Soprano: F♯4, bar 1, beat 2 · 1.50 to 2.25 s" (`pianoroll/describe.ts`), and the live region names spelled pitches. The pitch axis fits the score (its range plus three rows, at least 24 rows) with a "Whole piano" switch, and Ctrl-wheel zooms it around the row under the pointer (12 to 128 rows). Beats are faint one-pixel lines; a fermata is an arc and dot in the ruler.
+- **A bug found by a screenshot:** `display` set by a class (`.control`, `.voices`) overrode the `hidden` attribute, so the Voices panel and the Repeats menu were always shown. A global `[hidden] { display: none !important }` fixes it, and a browser test now checks both are hidden until they apply.
+- The query string is percent-encoded by hand (`%20`, not `URLSearchParams`'s `+`), because the server's strict decoder reads `+` as a plus.
 
 ## P.10 Loop, deep links, downloads
 
