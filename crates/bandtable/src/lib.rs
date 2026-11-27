@@ -23,6 +23,7 @@ extern crate std;
 mod cast;
 mod envelope;
 mod event_queue;
+mod limiter;
 mod oscillator;
 mod synth;
 mod voice;

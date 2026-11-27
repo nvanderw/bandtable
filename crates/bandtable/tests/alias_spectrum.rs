@@ -50,7 +50,9 @@ mod tests {
         let config = SynthConfig {
             voices: 1,
             queue_capacity: 4,
-            master_gain: 1.0,
+            // Below the limiter's threshold, so it never turns the tone down: what is measured is
+            // the oscillator alone.
+            master_gain: 0.5,
             voice: steady_voice(morph),
         };
         let mut synth = Synth::new(config, RATE);

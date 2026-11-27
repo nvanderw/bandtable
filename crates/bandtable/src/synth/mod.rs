@@ -3,12 +3,13 @@
 //! **Real-time contract.** [`Synth::new`] does all the allocation: the tables, the voices and
 //! the fixed-capacity event queue. [`Synth::schedule`] returns `Err(QueueFull)` rather than
 //! growing the queue. [`Synth::render`] applies events at their exact sample offsets within the
-//! block, mixes the voices, multiplies by the master gain and clamps to [−1, 1]. Neither
-//! allocates, locks, does I/O or panics, and rendering is deterministic for a given event list,
-//! sample rate and configuration.
+//! block, mixes the voices, multiplies by the master gain and passes the mix through a look-ahead
+//! limiter (so the output lags the events by about 2 ms). Neither allocates, locks, does I/O or
+//! panics, and rendering is deterministic for a given event list, sample rate and configuration.
 
 use crate::cast::{frames_to_f64, seconds_to_frames};
 use crate::event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
+use crate::limiter::Limiter;
 use crate::voice::{NoteParams, VoiceConfig};
 use crate::voice_pool::VoicePool;
 use crate::wavetable::Wavetables;
@@ -20,7 +21,8 @@ pub struct SynthConfig {
     pub voices: usize,
     /// How many events can wait in the queue.
     pub queue_capacity: usize,
-    /// The gain applied to the sum of the voices, before clamping.
+    /// The gain applied to the sum of the voices, before the limiter. Low enough that most
+    /// textures never reach the limiter: it is a safety net for the densest ones.
     pub master_gain: f32,
     /// The sound of every voice.
     pub voice: VoiceConfig,
@@ -31,7 +33,7 @@ impl Default for SynthConfig {
         Self {
             voices: 24,
             queue_capacity: 8192,
-            master_gain: 0.3,
+            master_gain: 0.15,
             voice: VoiceConfig::default(),
         }
     }
@@ -45,6 +47,7 @@ pub struct Synth {
     tables: Wavetables,
     pool: VoicePool,
     queue: EventQueue,
+    limiter: Limiter,
     /// The frame at the start of the next block.
     frame: u64,
 }
@@ -59,6 +62,7 @@ impl Synth {
             tables: Wavetables::new(),
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
+            limiter: Limiter::new(sample_rate),
             frame: 0,
         }
     }
@@ -119,6 +123,7 @@ impl Synth {
     pub fn clear(&mut self) {
         self.queue.clear();
         self.pool.reset();
+        self.limiter.reset();
     }
 
     /// Fills `out` with the next samples (mono), applying events at their exact frames.
@@ -153,7 +158,7 @@ impl Synth {
             if let Some(segment) = out.get_mut(position..end) {
                 segment.fill(0.0);
                 self.pool.render_add(segment, &self.tables);
-                apply_master_gain(segment, self.master_gain);
+                apply_master_gain(segment, self.master_gain, &mut self.limiter);
             }
             position = end;
         }
@@ -187,10 +192,10 @@ impl Synth {
     }
 }
 
-/// The mix: the sum of the voices times the master gain, clamped to [−1, 1].
-fn apply_master_gain(samples: &mut [f32], gain: f32) {
+/// The mix: the sum of the voices times the master gain, through the limiter.
+fn apply_master_gain(samples: &mut [f32], gain: f32, limiter: &mut Limiter) {
     for sample in samples {
-        *sample = (*sample * gain).clamp(-1.0, 1.0);
+        *sample = limiter.process(*sample * gain);
     }
 }
 
@@ -224,6 +229,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::limiter::THRESHOLD;
 
     const RATE: f32 = 8000.0;
 
@@ -317,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn output_is_clamped_and_a_full_queue_is_an_error() {
+    fn output_stays_in_range_and_a_full_queue_is_an_error() {
         let config = SynthConfig {
             voices: 16,
             queue_capacity: 3,
@@ -330,8 +336,35 @@ mod tests {
         }
         assert_eq!(synth.schedule(on(0, 9, 200.0)), Err(QueueFull));
         let out = render(&mut synth, 2000);
-        assert!(out.iter().all(|s| (-1.0..=1.0).contains(s)));
-        assert!(out.iter().any(|s| s.abs() > 0.999_999));
+        assert!(out.iter().all(|s| s.abs() <= THRESHOLD + 1e-5));
+        assert!(out.iter().any(|s| s.abs() > 0.85));
+    }
+
+    #[test]
+    fn many_loud_voices_are_turned_down_instead_of_flat_topped() {
+        // Sixteen near-unison voices at full velocity sum far past full scale. A clamp would
+        // hold the ceiling for long runs of samples; the limiter lowers the level instead, so
+        // only the peaks themselves come near the threshold.
+        let config = SynthConfig {
+            voices: 16,
+            queue_capacity: 32,
+            ..SynthConfig::default()
+        };
+        let mut synth = Synth::new(config, RATE);
+        for key in 0..16 {
+            synth
+                .schedule(on(
+                    0,
+                    key,
+                    200.0 + f32::from(u8::try_from(key).unwrap_or(0)),
+                ))
+                .unwrap();
+        }
+        let out = render(&mut synth, 4000);
+        assert!(out.iter().all(|s| s.abs() <= THRESHOLD + 1e-5));
+        assert!(out.iter().any(|s| s.abs() > 0.8));
+        let at_ceiling = out.iter().filter(|s| s.abs() > THRESHOLD - 1e-3).count();
+        assert!(at_ceiling < 40, "{at_ceiling} samples sit at the ceiling");
     }
 
     #[test]
