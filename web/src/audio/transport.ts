@@ -7,6 +7,7 @@
 
 import type { PlaybackView } from '../generated/wire';
 import { volumeGain } from './level';
+import type { SoundState } from '../sound/state';
 import { synthModule } from './module';
 import workletUrl from './synth-worklet.ts?worker&url';
 import type { FromWorklet, SynthProcessorOptions, ToWorklet } from './synth-worklet';
@@ -43,6 +44,7 @@ export class Transport {
   private readonly reverb = new Map<number, number>();
   /** The summation kernel asked for last (its number), sent again to a new worklet. */
   private kernel: number | undefined;
+  private changes = 0;
 
   /** Called when the synth refuses notes, with how many so far in this playback. */
   onRefused: (count: number) => void = () => undefined;
@@ -154,19 +156,43 @@ export class Transport {
    */
   setParam(patch: number, param: number, value: number): void {
     this.params.set(`${String(patch)}:${String(param)}`, { patch, param, value });
+    this.changes += 1;
     this.post({ type: 'param', patch, param, value });
   }
 
   /** Sets one reverb setting (`synth_set_reverb`), kept and sent again to a new worklet. */
   setReverb(param: number, value: number): void {
     this.reverb.set(param, value);
+    this.changes += 1;
     this.post({ type: 'reverb', param, value });
   }
 
   /** Asks for a summation kernel (`synth_set_kernel`), kept and sent again to a new worklet. */
   setKernel(kernel: number): void {
     this.kernel = kernel;
+    this.changes += 1;
     this.post({ type: 'kernel', kernel });
+  }
+
+  /**
+   * How many settings have been sent to the synth. It changes whenever the sound does, so a
+   * download link made from `sound()` can be refreshed exactly when it has to be.
+   */
+  get settingsVersion(): number {
+    return this.changes;
+  }
+
+  /**
+   * Everything sent to the synth that makes the sound, for the download (`sound/state.ts`).
+   * `startingPans` is the pan a server starts each patch's voice at.
+   */
+  sound(startingPans: ReadonlyMap<number, number>): SoundState {
+    return {
+      kernel: this.kernel,
+      reverb: this.reverb,
+      params: this.params.values(),
+      startingPans,
+    };
   }
 
   private post(message: ToWorklet): void {
