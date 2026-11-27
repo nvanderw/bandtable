@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.1) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.2) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -21,7 +21,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 
 ## Steps
 
-- [ ] [P.1 End-to-end harness](#p1-end-to-end-harness)
+- [x] [P.1 End-to-end harness](#p1-end-to-end-harness)
 - [ ] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
 - [ ] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
 - [ ] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
@@ -86,9 +86,15 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 
 **Acceptance**
 
-- [ ] `cargo xtask e2e` passes under WSL2 with Edge on Windows, and is the last step of `cargo xtask check`.
-- [ ] The smoke specs above pass.
-- [ ] docs/build-and-check.md and docs/testing.md describe the e2e layer; docs/dependencies.md records Playwright.
+- [x] `cargo xtask e2e` passes under WSL2 with Edge on Windows, and is the last step of `cargo xtask check`.
+- [x] The smoke specs above pass.
+- [x] docs/build-and-check.md and docs/testing.md describe the e2e layer; docs/dependencies.md records Playwright.
+
+**Done (2026-11-26)**
+
+- The first run in Edge was also the first time the AudioWorklet path (0.10's open check) ran in a browser under test: the worklet instantiates the module and the playhead follows it.
+- The page publishes `data-score`, `data-position` and `data-state` on `#roll`, and a clock shows position and length. `watchProblems` fails a test on any failed request, which found the browser's request for a missing `/favicon.ico`; the page now declares an empty icon.
+- `cargo xtask e2e` refuses to start when port 3100 is taken, and writes the server's output to `<target>/e2e/server.log`.
 
 ## P.2 Crisp drawing
 
