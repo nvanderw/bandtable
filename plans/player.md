@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.2) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.3) · **Last updated:** 2026-11-26
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -22,7 +22,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 ## Steps
 
 - [x] [P.1 End-to-end harness](#p1-end-to-end-harness)
-- [ ] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
+- [x] [P.2 Crisp drawing](#p2-crisp-drawing) (request 5)
 - [ ] [P.3 Highlight the sounding notes](#p3-highlight-the-sounding-notes) (request 1)
 - [ ] [P.4 Transport fixes, streaming scheduling, volume](#p4-transport)
 - [ ] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
@@ -112,8 +112,15 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 
 **Acceptance**
 
-- [ ] Vitest properties: touching notes share an edge; widths ≥ 1; an integer scroll moves every rectangle by exactly that much; edges within 0.5 device pixels of exact; rows tile; a note at a measure start has the barline's x; hit testing matches the rectangles.
-- [ ] Playwright: no antialiased note edges at device pixel ratios 1, 1.25, 1.5 and 2, before and after scrolling by a fraction of a second.
+- [x] Vitest properties: touching notes share an edge; widths ≥ 1; an integer scroll moves every rectangle by exactly that much; edges within 0.5 device pixels of exact; rows tile; a note at a measure start has the barline's x; hit testing matches the rectangles.
+- [x] Playwright: no antialiased note edges at device pixel ratios 1, 1.25, 1.5 and 2, before and after scrolling by a fraction of a second.
+
+**Done (2026-11-26)**
+
+- `pianoroll/surface.ts` sizes the bitmap from a `ResizeObserver` on the device-pixel content box and resizes only when that changes. A browser test found that under Playwright's emulated pixel ratio the device-pixel box is reported in CSS pixels, which would have halved the bitmap and let the browser upscale it: the box is now used only when it agrees with the CSS size times the ratio (`exactSize`, unit tested), else that product rounded. A second browser test checks that the bitmap matches the canvas's device size at every ratio, because reading the bitmap back cannot see an upscale.
+- The canvas is exactly the ruler plus a whole number of rows tall, so there is no blank remainder at the bottom.
+- The pixel test counts pixels that are a strict premultiplied blend of their neighbours, along rows and columns. A control case (a rectangle drawn half a pixel off) shows that it finds them.
+- Drawing finds the visible notes by binary search (`candidateRange`, property-tested against a scan), and the theme's colors are read once and on a theme change.
 
 ## P.3 Highlight the sounding notes
 
