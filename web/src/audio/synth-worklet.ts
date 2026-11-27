@@ -1,7 +1,9 @@
-// The AudioWorklet processor: it owns a SynthEngine and fills each output block from it. Table
-// generation happens in the constructor, never in `process()`.
+// The AudioWorklet processor: it owns a Player over a SynthEngine and fills each output block from
+// it, handing the synth a window of notes ahead as it goes. Table generation happens in the
+// constructor, never in `process()`.
 
 import type { PlaybackView } from '../generated/wire';
+import { Player } from './player';
 import { SynthEngine } from './synth-engine';
 
 // The Web Audio worklet scope is not in TypeScript's DOM library, so what is used is declared.
@@ -29,16 +31,20 @@ export type ToWorklet =
 
 /** Messages to the main thread. */
 export type FromWorklet =
-  | { readonly type: 'started'; readonly contextTime: number; readonly refused: number }
-  | { readonly type: 'stopped' };
+  | { readonly type: 'started'; readonly contextTime: number }
+  | { readonly type: 'stopped' }
+  /** The synth refused notes in this playback: `count` so far. */
+  | { readonly type: 'refused'; readonly count: number };
 
 class SynthProcessor extends AudioWorkletProcessor {
-  private readonly engine: SynthEngine;
+  private readonly player: Player;
+  /** The refused count last reported, so a report is sent only when it grows. */
+  private reported = 0;
 
   constructor(options: { readonly processorOptions: SynthProcessorOptions }) {
     super();
     const { module, sampleRate } = options.processorOptions;
-    this.engine = new SynthEngine(module, sampleRate);
+    this.player = new Player(new SynthEngine(module, sampleRate), sampleRate);
     this.port.onmessage = (event: MessageEvent<ToWorklet>): void => {
       this.handle(event.data);
     };
@@ -46,22 +52,33 @@ class SynthProcessor extends AudioWorkletProcessor {
 
   private handle(message: ToWorklet): void {
     if (message.type === 'play') {
-      const refused = this.engine.play(message.notes, message.offsetSeconds);
+      this.player.play(message.notes, message.offsetSeconds);
+      this.reported = 0;
       // Messages run between render quanta, so `currentTime` is when the first note's time zero
       // is rendered: the exact moment the playhead starts.
-      const reply: FromWorklet = { type: 'started', contextTime: currentTime, refused };
+      const reply: FromWorklet = { type: 'started', contextTime: currentTime };
       this.port.postMessage(reply);
     } else {
-      this.engine.stop();
+      this.player.stop();
       const reply: FromWorklet = { type: 'stopped' };
       this.port.postMessage(reply);
+    }
+    this.reportRefused();
+  }
+
+  private reportRefused(): void {
+    if (this.player.refused > this.reported) {
+      this.reported = this.player.refused;
+      const report: FromWorklet = { type: 'refused', count: this.reported };
+      this.port.postMessage(report);
     }
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const channel = outputs[0]?.[0];
     if (channel !== undefined) {
-      this.engine.render(channel);
+      this.player.render(channel);
+      this.reportRefused();
     }
     return true;
   }

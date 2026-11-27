@@ -52,30 +52,19 @@ export class SynthEngine {
   }
 
   /**
-   * Stops everything and schedules `notes` as if the piece started at `offsetSeconds`: notes that
-   * ended before it are dropped, and a note that is already sounding starts at once.
-   * Returns how many notes were refused (a full queue or a bad argument).
+   * Schedules a note to start and end `startSeconds` and `endSeconds` from the next sample to be
+   * rendered. Returns false if the synth refused it (a full queue or a bad argument).
    */
-  play(notes: readonly PlaybackView[], offsetSeconds: number): number {
-    this.exports.synth_clear(this.handle);
-    let refused = 0;
-    for (const note of notes) {
-      if (note.end_seconds <= offsetSeconds) {
-        continue;
-      }
-      const status = this.exports.synth_schedule(
-        this.handle,
-        note.key,
-        Math.max(0, note.start_seconds - offsetSeconds),
-        note.end_seconds - offsetSeconds,
-        note.frequency_hz,
-        note.velocity,
-      );
-      if (status !== STATUS_OK) {
-        refused += 1;
-      }
-    }
-    return refused;
+  schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean {
+    const status = this.exports.synth_schedule(
+      this.handle,
+      note.key,
+      startSeconds,
+      endSeconds,
+      note.frequency_hz,
+      note.velocity,
+    );
+    return status === STATUS_OK;
   }
 
   /** Stops every voice at once. */

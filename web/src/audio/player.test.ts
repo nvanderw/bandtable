@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import type { PlaybackView } from '../generated/wire';
+import { check } from '../testing/seeded';
+import { Player, WINDOW_SECONDS, type Synth } from './player';
+
+/** A synth that records what it was given, with each time made absolute (seconds of the piece). */
+class Recorder implements Synth {
+  readonly scheduled: { key: number; start: number; end: number; at: number }[] = [];
+  now = 0;
+  stops = 0;
+  refuseAfter = Infinity;
+
+  schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean {
+    if (this.scheduled.length >= this.refuseAfter) {
+      return false;
+    }
+    this.scheduled.push({
+      key: note.key,
+      start: this.now + startSeconds,
+      end: this.now + endSeconds,
+      at: this.now,
+    });
+    return true;
+  }
+
+  stop(): void {
+    this.stops += 1;
+  }
+
+  render(): void {
+    // Nothing to render: the test only watches what is scheduled.
+  }
+}
+
+const RATE = 1000;
+
+function note(key: number, start: number, end: number): PlaybackView {
+  return { key, start_seconds: start, end_seconds: end, frequency_hz: 440, velocity: 0.5 };
+}
+
+/** Renders blocks of the given sizes, keeping the recorder's clock in step with the player's. */
+function run(player: Player, recorder: Recorder, blocks: readonly number[]): void {
+  for (const size of blocks) {
+    recorder.now = player.position;
+    player.render(new Float32Array(size));
+  }
+}
+
+describe('the player', () => {
+  it('schedules every note once, at its own time, before it is due and at most a window ahead', () => {
+    check(
+      200,
+      (random) => {
+        const list: PlaybackView[] = [];
+        const count = random.integer(0, 60);
+        for (let key = 0; key < count; key += 1) {
+          const start = random.integer(0, 200) / 10;
+          list.push(note(key, start, start + random.integer(0, 30) / 10));
+        }
+        list.sort((a, b) => a.start_seconds - b.start_seconds);
+        const blocks: number[] = [];
+        for (let block = 0; block < 400; block += 1) {
+          blocks.push(random.integer(1, 128));
+        }
+        return { list, offset: random.integer(0, 100) / 10, blocks };
+      },
+      ({ list, offset, blocks }) => {
+        const recorder = new Recorder();
+        const player = new Player(recorder, RATE);
+        recorder.now = offset;
+        player.play(list, offset);
+        run(player, recorder, blocks);
+        run(
+          player,
+          recorder,
+          Array.from({ length: 300 }, () => 128),
+        );
+        const expected = list.filter((candidate) => candidate.end_seconds > offset);
+        expect(recorder.scheduled.map((entry) => entry.key)).toEqual(expected.map((n) => n.key));
+        recorder.scheduled.forEach((entry, index) => {
+          const source = expected[index];
+          if (source === undefined) {
+            throw new Error('more scheduled than expected');
+          }
+          // At its own time (or at once, if it was already sounding at the offset).
+          expect(entry.start).toBeCloseTo(Math.max(source.start_seconds, entry.at), 9);
+          expect(entry.end).toBeCloseTo(Math.max(source.end_seconds, entry.start), 9);
+          // Never late, and never more than a window early.
+          expect(entry.at).toBeLessThanOrEqual(Math.max(source.start_seconds, offset) + 1e-9);
+          expect(source.start_seconds - entry.at).toBeLessThan(WINDOW_SECONDS + 1e-9);
+        });
+        expect(player.refused).toBe(0);
+      },
+    );
+  });
+
+  it('counts refused notes, and starts again from zero on the next play', () => {
+    const recorder = new Recorder();
+    recorder.refuseAfter = 2;
+    const player = new Player(recorder, RATE);
+    player.play([note(1, 0, 1), note(2, 0, 1), note(3, 0, 1), note(4, 1, 2)], 0);
+    expect(player.refused).toBe(2);
+    recorder.refuseAfter = Infinity;
+    player.play([note(1, 0, 1)], 0);
+    expect(player.refused).toBe(0);
+    expect(recorder.stops).toBe(2);
+  });
+
+  it('schedules nothing after stop', () => {
+    const recorder = new Recorder();
+    const player = new Player(recorder, RATE);
+    player.play([note(1, 0, 1), note(2, 10, 11)], 0);
+    player.stop();
+    run(
+      player,
+      recorder,
+      Array.from({ length: 200 }, () => 128),
+    );
+    expect(recorder.scheduled.map((entry) => entry.key)).toEqual([1]);
+  });
+});
