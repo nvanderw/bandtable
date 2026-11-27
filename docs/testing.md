@@ -56,7 +56,8 @@ Pure TS logic (piano-roll geometry, for example) is tested with Vitest. Canvas d
 Rules:
 
 - **Only our own CC0 fixtures**, never `data/`. `xtask/src/e2e/scores.rs` assembles the scores directory, and generates any larger piece a test needs.
-- **The page publishes its state for tests** as `data-*` attributes on `#roll` (`data-score`, `data-position`, `data-state`, …) and the level meter's `data-level`. Tests read those, never the page's internals.
+- **The page publishes its state for tests** as `data-*` attributes on `#roll` (`data-score`, `data-position`, `data-state`, `data-loop`, …) and the level meter's `data-level`. Tests read those, never the page's internals.
 - **No fixed sleeps to wait for state.** Use `expect.poll` or a web-first assertion. A short wait is allowed only to show that something does *not* change.
+- **Downloads and links.** A download test clicks the link (the browser's `download` event, the file name) and reads the bytes with `page.request`, since a file's signature (`MThd`, `RIFF`) is what proves it is the right kind. A deep-link test opens a page with a fragment and reads the published state; the page writes its address with `replaceState`, and a test checks that history does not grow.
 - **A test fails on any page error, console error or failed request** it does not expect (`watchProblems` in `e2e/player.ts`).
 - Listening is not automated: a step that changes the sound still lists a check by ear for a person.

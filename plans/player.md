@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.10) · **Last updated:** 2026-11-27
+> **Status:** In progress (step P.11) · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -30,7 +30,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3; the check by ear is open)
 - [x] [P.8 Church reverb](#p8-church-reverb) (request 4; the check by ear is open)
 - [x] [P.9 Score details](#p9-score-details)
-- [ ] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
+- [x] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
 - [ ] [P.11 Historical tunings](#p11-historical-tunings)
 - [ ] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
 
@@ -294,9 +294,17 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 
 **Acceptance**
 
-- [ ] Vitest properties: URL state round-trips; loop regions normalize (start < end, inside the piece).
-- [ ] Route tests for both exports, with their content types and `Content-Disposition`.
-- [ ] Playwright: a loop brings the playhead back to its start; a deep link restores its state; both downloads arrive and start with `MThd` and `RIFF`.
+- [x] Vitest properties: URL state round-trips; loop regions normalize (start < end, inside the piece).
+- [x] Route tests for both exports, with their content types and `Content-Disposition`.
+- [x] Playwright: a loop brings the playhead back to its start; a deep link restores its state; both downloads arrive and start with `MThd` and `RIFF`.
+
+**Done (2026-11-27)**
+
+- **The WAV renderer moved to `mt-server::render`** (`render_roll`, `SAMPLE_RATE`), so `mt-cli render` and the download make the same sound; the CLI is a thin wrapper. `mt-server` now depends on `mt-synth` (a path dependency of ours, no new external one). The WAV is dry: the page's reverb is its own setting.
+- **Routes** (`routes/api.rs`): the `/export.mid` and `/export.wav` suffix is split off before the id is decoded; the id lookup and query parse are shared with the view (`lookup`); a notated score is performed once (`perform`) and the performance is shared by the view and the WAV. Files are named after the id's stem, with anything outside ASCII letters, digits, `-` and `_` replaced (`download_stem`), so the header stays valid. `Response` already carried binary bodies and headers.
+- **Departure: a MIDI score's `.mid` download is the original file**, and ignores `tempo`. No writer from a roll to MIDI exists (`mt_io::midi::export` takes a score), and writing one is IR-adjacent work; its WAV does follow the tempo.
+- **Web** (`web/src/link/`): `loop.ts` (`normalizeLoop`, `loopJump`) and `url-state.ts` (`encodeLink`, `decodeLink`) are pure and property-tested. A drag in the ruler selects the loop (a drag of no length, a click, clears it); at the loop's end the page seeks to its start through `Transport.seek`; Escape clears it. A new performance (another piece or other repeats) clears the loop; a tempo change rescales it with the playhead.
+- The fragment is `#score=…&t=…&tempo=…&expansion=…&loop=a-b`, defaults left out, written by `replaceState` at most twice a second; a pasted fragment (`hashchange`) restores too. A link to a score the server lacks opens the first piece. `data-loop` on `#roll` publishes the loop; the two download links carry the tempo and repeats on screen.
 
 ## P.11 Historical tunings
 
