@@ -52,6 +52,20 @@ pub unsafe extern "C" fn synth_schedule(
         .code()
 }
 
+/// Sets one setting of the reverb. Returns a [`Status`] code.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_set_reverb(handle: *mut Engine, param: u32, value: f32) -> u32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return Status::NullHandle.code();
+    };
+    engine.set_reverb(param, value).code()
+}
+
 /// Sets one parameter of one patch. Returns a [`Status`] code.
 ///
 /// # Safety
@@ -154,6 +168,9 @@ mod tests {
         assert!(unsafe { synth_render(core::ptr::null_mut(), 128) }.is_null());
         // SAFETY: as above.
         assert!(unsafe { synth_wave_preview(core::ptr::null_mut(), 0.0, 16) }.is_null());
+        // SAFETY: as above.
+        let reverb = unsafe { synth_set_reverb(core::ptr::null_mut(), 0, 1.0) };
+        assert_eq!(reverb, Status::NullHandle.code());
     }
 
     #[test]

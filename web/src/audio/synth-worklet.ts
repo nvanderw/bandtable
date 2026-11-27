@@ -34,7 +34,9 @@ export type ToWorklet =
       readonly patch: number;
       readonly param: number;
       readonly value: number;
-    };
+    }
+  /** Sets one reverb setting (`synth_set_reverb`). */
+  | { readonly type: 'reverb'; readonly param: number; readonly value: number };
 
 /** Messages to the main thread. */
 export type FromWorklet =
@@ -63,6 +65,10 @@ class SynthProcessor extends AudioWorkletProcessor {
     if (message.type === 'param') {
       // Between render quanta; the synth smooths the change, so it never clicks.
       this.engine.setParam(message.patch, message.param, message.value);
+      return;
+    }
+    if (message.type === 'reverb') {
+      this.engine.setReverb(message.param, message.value);
       return;
     }
     if (message.type === 'play') {

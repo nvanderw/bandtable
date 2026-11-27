@@ -39,6 +39,8 @@ export class Transport {
   private volume = 0.8;
   /** Every patch parameter set so far, by patch and parameter, so a new worklet gets them too. */
   private readonly params = new Map<string, { patch: number; param: number; value: number }>();
+  /** Every reverb setting set so far, by number, likewise. */
+  private readonly reverb = new Map<number, number>();
 
   /** Called when the synth refuses notes, with how many so far in this playback. */
   onRefused: (count: number) => void = () => undefined;
@@ -151,6 +153,12 @@ export class Transport {
     this.post({ type: 'param', patch, param, value });
   }
 
+  /** Sets one reverb setting (`synth_set_reverb`), kept and sent again to a new worklet. */
+  setReverb(param: number, value: number): void {
+    this.reverb.set(param, value);
+    this.post({ type: 'reverb', param, value });
+  }
+
   private post(message: ToWorklet): void {
     this.running?.node.port.postMessage(message);
   }
@@ -187,6 +195,9 @@ export class Transport {
     this.running = { context, node, gain, analysers, samples };
     for (const setting of this.params.values()) {
       this.post({ type: 'param', ...setting });
+    }
+    for (const [param, value] of this.reverb) {
+      this.post({ type: 'reverb', param, value });
     }
     await context.resume();
     return this.running;

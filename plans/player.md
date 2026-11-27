@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.8) · **Last updated:** 2026-11-26
+> **Status:** In progress (step P.9) · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -28,7 +28,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.5 Tempo scale](#p5-tempo-scale) (request 2)
 - [x] [P.6 Stereo synth](#p6-stereo-synth)
 - [x] [P.7 Per-voice timbre](#p7-per-voice-timbre) (request 3; the check by ear is open)
-- [ ] [P.8 Church reverb](#p8-church-reverb) (request 4)
+- [x] [P.8 Church reverb](#p8-church-reverb) (request 4; the check by ear is open)
 - [ ] [P.9 Score details](#p9-score-details)
 - [ ] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
 - [ ] [P.11 Historical tunings](#p11-historical-tunings)
@@ -249,11 +249,20 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 
 **Acceptance**
 
-- [ ] The impulse response's backward-integrated energy decay gives a mid-band RT60 within 10 % of the target.
-- [ ] Property: random in-range parameters keep the output finite and decaying below −60 dB within twice the RT60. The matrix is orthogonal.
-- [ ] Reverb off is bit-identical to the path without it; toggling never jumps; L and R tails are decorrelated (|ρ| < 0.3); zero allocation; a 128-frame block with 24 voices and the reverb stays well inside 2.67 ms natively.
-- [ ] Playwright: with "Church" on, the meter still shows sound a second after the last note ends; with it off, the end is silent sooner.
+- [x] The impulse response's backward-integrated energy decay gives a mid-band RT60 within 10 % of the target.
+- [x] Property: random in-range parameters keep the output finite and decaying below −60 dB within twice the RT60. The matrix is orthogonal.
+- [x] Reverb off is bit-identical to the path without it; toggling never jumps; L and R tails are decorrelated (|ρ| < 0.3); zero allocation; a 128-frame block with 24 voices and the reverb stays well inside 2.67 ms natively.
+- [x] Playwright: with "Church" on, the meter still shows sound a second after the last note ends; with it off, the end is silent sooner.
 - [ ] Manual (by ear, owner): it sounds like a large stone room and never clicks.
+
+**Done (2026-11-27), except the check by ear**
+
+- `mt-synth/src/reverb`: eight lines (29.7–73.1 ms at size 1, rounded up to distinct primes in samples), a Householder matrix, Jot's one-pole absorbent filter per line from the low and high decay times, a pre-delay, eight early reflections panned alternately, and orthogonal left/right output taps. The wet level ramps over 50 ms; fully off, the network stops and is cleared before it starts again. A size change clears the network.
+- The church preset (4.5 s low, 2.5 s high, 35 ms pre-delay, 0.35 wet, size 1.3) is cited in `reverb/settings.rs`: Martellotta et al. (J. Sound Vib., 2016) measured a mid-frequency T30 of 7.1 s in St Peter's, and Cirillo & Martellotta (JASA 118(1), 2005) surveyed Italian churches. There is also a "Room" preset.
+- RT60 measured by Schroeder integration (T30) is within 10 % of the setting at 0.8, 1.5 and 3 s; the treble decays faster than the bass with a darker setting; the property over random settings runs 24 cases at 2 kHz (`check_with`), because each case renders up to 20 seconds.
+- `examples/render_budget.rs` measures, natively in release under WSL2: 24 voices with the church reverb take 47.5 µs per 128-frame block, 1.8 % of the 2,667 µs budget. It is an example, not a test, because tests never read the clock.
+- ABI version 4 (`synth_set_reverb`); the reverb's table and presets are generated into `synth_params.ts`. `mt-cli render --reverb church|room` extends the file by the decay time.
+- The page: the "Church" checkbox in the header, and under "Reverb" a preset menu and sliders (`web/src/reverb/`), kept in `localStorage`. The browser test plays a whole piece at 200 % and checks the level a second after it ends by itself: silent without the reverb, sounding with it. This also covers P.4's ring-out, which the release alone was too short to observe. A first version of the test seeked past the end of the piece, so its "dry" half passed without playing anything; it now checks that the piece ended by itself.
 
 ## P.9 Score details
 

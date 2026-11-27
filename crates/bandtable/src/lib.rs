@@ -26,6 +26,7 @@ mod event_queue;
 mod limiter;
 mod oscillator;
 mod patch;
+mod reverb;
 mod synth;
 mod voice;
 mod voice_pool;
@@ -37,6 +38,9 @@ pub use oscillator::Oscillator;
 pub use patch::{
     Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch,
     PatchId, Preset, SMOOTHING_SECONDS, Scale, pan_gains, param,
+};
+pub use reverb::{
+    InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, Reverb, ReverbPreset, ReverbSettings,
 };
 pub use synth::{NoteSpec, Synth, SynthConfig, note_events};
 pub use voice::{DEFAULT_VOICE, VoiceConfig};

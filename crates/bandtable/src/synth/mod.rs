@@ -18,6 +18,7 @@ use crate::oscillator::morphed_sample;
 use crate::patch::{
     InvalidPatch, PATCH_COUNT, Patch, PatchId, PatchTable, SMOOTHING_SECONDS, Smoothed,
 };
+use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
 use crate::voice::{NoteParams, VoiceConfig};
 use crate::voice_pool::VoicePool;
 use crate::wavetable::Wavetables;
@@ -60,6 +61,7 @@ pub struct Synth {
     pool: VoicePool,
     queue: EventQueue,
     limiter: Limiter,
+    reverb: Reverb,
     patches: PatchTable,
     /// The channel gains each patch is playing at, smoothed toward its settings.
     gains: [Smoothed; PATCH_COUNT],
@@ -85,6 +87,7 @@ impl Synth {
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
+            reverb: Reverb::new(sample_rate),
             patches: PatchTable::new(initial),
             gains: [Smoothed::at(initial.channel_gains()); PATCH_COUNT],
             scratch: vec![0.0; MAX_SEGMENT],
@@ -113,6 +116,22 @@ impl Synth {
         gains.aim(patch.channel_gains());
         self.patches.set(id, patch);
         Ok(())
+    }
+
+    /// The reverb's settings.
+    #[must_use]
+    pub const fn reverb(&self) -> ReverbSettings {
+        self.reverb.settings()
+    }
+
+    /// Changes the reverb (plans/player.md, P.8). Switching it on or off ramps in about 50 ms;
+    /// a new size clears its tail. Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidReverb`] for a setting out of range or not finite; nothing changes.
+    pub fn set_reverb(&mut self, settings: ReverbSettings) -> Result<(), InvalidReverb> {
+        self.reverb.set(settings)
     }
 
     /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), as `out.len()` samples
@@ -187,6 +206,7 @@ impl Synth {
         self.queue.clear();
         self.pool.reset();
         self.limiter.reset();
+        self.reverb.clear();
         // Nothing sounds, so the gains may jump to their settings without a click.
         for gains in &mut self.gains {
             gains.settle();
@@ -261,11 +281,13 @@ impl Synth {
                 let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
                 mix_into(left, right, samples, (start, end, step));
             });
+        // Master gain, then the reverb, then the limiter, last (docs/synth.md).
         for (sample_left, sample_right) in left.iter_mut().zip(right.iter_mut()) {
-            [*sample_left, *sample_right] = self.limiter.process([
+            let wet = self.reverb.process([
                 *sample_left * self.master_gain,
                 *sample_right * self.master_gain,
             ]);
+            [*sample_left, *sample_right] = self.limiter.process(wet);
         }
     }
 

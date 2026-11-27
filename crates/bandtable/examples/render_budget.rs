@@ -1,0 +1,49 @@
+//! How long a 128-frame block takes with every voice sounding and the church reverb on, against
+//! the real-time budget of one Web Audio render quantum (128 / 48,000 s ≈ 2.67 ms).
+//!
+//! A measurement, not a test (tests never read the clock, docs/testing.md). Run it with
+//! `cargo run --release -p mt-synth --example render_budget`.
+#![expect(
+    clippy::print_stdout,
+    reason = "an example reports its measurement on the terminal"
+)]
+
+use std::time::Instant;
+
+use mt_synth::{EventKind, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
+
+const RATE: f32 = 48_000.0;
+const BLOCKS: u32 = 20_000;
+
+fn main() {
+    let config = SynthConfig::default();
+    let mut synth = Synth::new(config, RATE);
+    if let Some(church) = REVERB_PRESETS.first() {
+        synth.set_reverb(church.settings).ok();
+    }
+    // Every voice sounding, held for the whole run, on several patches.
+    for key in 0..u32::try_from(config.voices).unwrap_or(24) {
+        let kind = EventKind::NoteOn {
+            key: NoteKey(key),
+            frequency_hz: 110.0 * (1.0 + f32::from(u16::try_from(key).unwrap_or(0)) / 8.0),
+            velocity: 0.6,
+            patch: PatchId::new(key % 4).unwrap_or(PatchId::FIRST),
+        };
+        synth.schedule(SynthEvent { frame: 0, kind }).ok();
+    }
+    let mut left = [0.0_f32; 128];
+    let mut right = [0.0_f32; 128];
+    let start = Instant::now();
+    for _ in 0..BLOCKS {
+        synth.render(&mut left, &mut right);
+    }
+    let per_block = start.elapsed().as_secs_f64() / f64::from(BLOCKS);
+    let budget = 128.0 / f64::from(RATE);
+    println!(
+        "{} voices + church reverb: {:.1} µs per 128-frame block, {:.1}% of the {:.0} µs budget",
+        config.voices,
+        per_block * 1e6,
+        100.0 * per_block / budget,
+        budget * 1e6
+    );
+}

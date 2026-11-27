@@ -23,7 +23,7 @@ export interface Preset {
 }
 
 /** The C ABI version the page speaks (`mt_synth_wasm::engine::ABI_VERSION`). */
-export const SYNTH_ABI_VERSION = 3;
+export const SYNTH_ABI_VERSION = 4;
 
 /** How many patches the synth has. */
 export const PATCH_COUNT = 16;
@@ -57,4 +57,20 @@ export const PRESETS: readonly Preset[] = [
   { name: 'Reed', values: { morph: 2.3, morph_depth: 0.4, morph_attack: 0.005, morph_decay: 0.15, morph_sustain: 0.3, morph_release: 0.1, lfo_rate: 5, lfo_depth: 0, amp_attack: 0.015, amp_decay: 0.1, amp_sustain: 0.85, amp_release: 0.1 } },
   { name: 'Strings', values: { morph: 2.7, morph_depth: -0.5, morph_attack: 0.15, morph_decay: 0.6, morph_sustain: 0.6, morph_release: 0.3, lfo_rate: 5.5, lfo_depth: 0.08, amp_attack: 0.12, amp_decay: 0.2, amp_sustain: 0.85, amp_release: 0.35 } },
   { name: 'Pure', values: { morph: 0, morph_depth: 0, morph_attack: 0.005, morph_decay: 0.35, morph_sustain: 0.15, morph_release: 0.2, lfo_rate: 5, lfo_depth: 0, amp_attack: 0.01, amp_decay: 0.05, amp_sustain: 1, amp_release: 0.15 } },
+];
+
+/** Every reverb setting, by number (`synth_set_reverb`); `enabled` is 0 or 1. */
+export const REVERB_PARAMS: readonly ParamSpec[] = [
+  { id: 0, key: 'enabled', label: 'On', unit: '', min: 0, max: 1, default: 0, scale: 'linear', group: 'mix' },
+  { id: 1, key: 'wet', label: 'Level', unit: '', min: 0, max: 1, default: 0.35, scale: 'linear', group: 'mix' },
+  { id: 2, key: 'decay_low', label: 'Decay (low)', unit: 's', min: 0.2, max: 10, default: 4.5, scale: 'logarithmic', group: 'mix' },
+  { id: 3, key: 'decay_high', label: 'Decay (high)', unit: 's', min: 0.1, max: 10, default: 2.5, scale: 'logarithmic', group: 'mix' },
+  { id: 4, key: 'pre_delay', label: 'Pre-delay', unit: 's', min: 0, max: 0.1, default: 0.035, scale: 'linear', group: 'mix' },
+  { id: 5, key: 'size', label: 'Size', unit: '', min: 0.5, max: 1.5, default: 1.3, scale: 'linear', group: 'mix' },
+];
+
+/** The named reverbs. */
+export const REVERB_PRESETS: readonly Preset[] = [
+  { name: 'Church', values: { enabled: 1, wet: 0.35, decay_low: 4.5, decay_high: 2.5, pre_delay: 0.035, size: 1.3 } },
+  { name: 'Room', values: { enabled: 1, wet: 0.2, decay_low: 0.8, decay_high: 0.5, pre_delay: 0.008, size: 0.6 } },
 ];

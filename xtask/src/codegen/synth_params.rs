@@ -7,7 +7,10 @@
 //! Numbers are written with Rust's shortest round-tripping `f32` formatting, so `0.4` stays
 //! `0.4` and the page reads exactly the value the synth holds.
 
-use mt_synth::{Group, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, Scale};
+use mt_synth::{
+    Group, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS, REVERB_PRESETS,
+    ReverbSettings, Scale,
+};
 use mt_synth_wasm::engine::{ABI_VERSION, PREVIEW_MAX};
 
 const HEADER: &str =
@@ -60,8 +63,7 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-fn param_line(spec: &ParamSpec) -> String {
-    let default = Patch::default().get(spec.id).unwrap_or(spec.min);
+fn param_line(spec: &ParamSpec, default: f32) -> String {
     format!(
         "  {{ id: {}, key: {}, label: {}, unit: {}, min: {}, max: {}, default: {}, scale: {}, group: {} }},\n",
         spec.id,
@@ -115,7 +117,8 @@ pub(super) fn typescript() -> String {
     ));
     text.push_str("\n/** Every patch setting, by number. */\nexport const PATCH_PARAMS: readonly ParamSpec[] = [\n");
     for spec in &PATCH_PARAMS {
-        text.push_str(&param_line(spec));
+        let default = Patch::default().get(spec.id).unwrap_or(spec.min);
+        text.push_str(&param_line(spec, default));
     }
     text.push_str("];\n\n/** The named sounds; the first is the default. */\nexport const PRESETS: readonly Preset[] = [\n");
     for preset in &PRESETS {
@@ -126,7 +129,40 @@ pub(super) fn typescript() -> String {
         text.push_str(&preset_line(preset.name, &patch));
     }
     text.push_str("];\n");
+    text.push_str(&reverb_tables());
     text
+}
+
+/// The reverb's settings (`synth_set_reverb`) and its presets, every value included.
+fn reverb_tables() -> String {
+    let mut text = String::from(
+        "\n/** Every reverb setting, by number (`synth_set_reverb`); `enabled` is 0 or 1. */\nexport const REVERB_PARAMS: readonly ParamSpec[] = [\n",
+    );
+    for spec in &REVERB_PARAMS {
+        let default = ReverbSettings::default().get(spec.id).unwrap_or(spec.min);
+        text.push_str(&param_line(spec, default));
+    }
+    text.push_str(
+        "];\n\n/** The named reverbs. */\nexport const REVERB_PRESETS: readonly Preset[] = [\n",
+    );
+    for preset in &REVERB_PRESETS {
+        let values: Vec<String> = REVERB_PARAMS
+            .iter()
+            .filter_map(|spec| Some(format!("{}: {}", spec.key, preset.settings.get(spec.id)?)))
+            .collect();
+        text.push_str(&preset_entry(preset.name, &values));
+    }
+    text.push_str("];\n");
+    text
+}
+
+/// One preset: its name and its `key: value` pairs.
+fn preset_entry(name: &str, values: &[String]) -> String {
+    format!(
+        "  {{ name: {}, values: {{ {} }} }},\n",
+        quoted(name),
+        values.join(", ")
+    )
 }
 
 #[cfg(test)]

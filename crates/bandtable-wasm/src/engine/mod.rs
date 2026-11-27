@@ -14,8 +14,8 @@ pub const RENDER_QUANTUM: usize = 128;
 /// The loader refuses a module with another version, so a page and a module built from different
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
 /// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
-/// waveform preview (P.7).
-pub const ABI_VERSION: u32 = 3;
+/// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8).
+pub const ABI_VERSION: u32 = 4;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -164,6 +164,16 @@ impl Engine {
         Some((left.get(..frames)?, right.get(..frames)?))
     }
 
+    /// Sets one setting of the reverb, by its number in `mt_synth::REVERB_PARAMS`.
+    /// `InvalidArgument` for an unknown setting or a value out of range; nothing changes then.
+    pub fn set_reverb(&mut self, param: u32, value: f32) -> Status {
+        let changed = self.synth.reverb().with(param, value);
+        match changed.and_then(|settings| self.synth.set_reverb(settings)) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::InvalidArgument,
+        }
+    }
+
     /// Sets one setting of one patch, by its number in `mt_synth::PATCH_PARAMS`.
     /// `InvalidArgument` for an unknown patch or parameter, or a value out of range; nothing
     /// changes then.
@@ -233,8 +243,24 @@ mod tests {
     const PARAM_PAN: &str = "pan";
 
     #[test]
-    fn the_abi_version_is_three_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 3);
+    fn the_reverb_keeps_sound_going_after_the_notes_end() {
+        let mut engine = Engine::new(8000.0);
+        assert_eq!(engine.set_reverb(0, 1.0), Status::Ok);
+        assert_eq!(engine.set_reverb(1, 9.0), Status::InvalidArgument);
+        assert_eq!(engine.set_reverb(99, 0.0), Status::InvalidArgument);
+        assert_eq!(engine.schedule(request(0.0, 0.1)), Status::Ok);
+        // The note and its 250 ms release are over by 0.5 s (32 quanta); the church is not.
+        loudest(&mut engine, 32);
+        assert!(loudest(&mut engine, 8) > 1e-3);
+        let mut dry = Engine::new(8000.0);
+        assert_eq!(dry.schedule(request(0.0, 0.1)), Status::Ok);
+        loudest(&mut dry, 32);
+        assert!(loudest(&mut dry, 8) < 1e-4);
+    }
+
+    #[test]
+    fn the_abi_version_is_four_and_parameter_numbers_are_stable() {
+        assert_eq!(ABI_VERSION, 4);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 

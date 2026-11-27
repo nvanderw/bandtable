@@ -19,6 +19,7 @@ interface SynthExports {
     patch: number,
   ): number;
   synth_set_param(handle: number, patch: number, param: number, value: number): number;
+  synth_set_reverb(handle: number, param: number, value: number): number;
   synth_wave_preview(handle: number, morph: number, samples: number): number;
   synth_clear(handle: number): void;
   synth_render(handle: number, frames: number): number;
@@ -36,6 +37,7 @@ const EXPORTS = [
   'synth_new',
   'synth_schedule',
   'synth_set_param',
+  'synth_set_reverb',
   'synth_wave_preview',
   'synth_clear',
   'synth_render',
@@ -93,6 +95,11 @@ export class SynthEngine {
   /** Sets one parameter of one patch. Returns false if refused (unknown, or out of range). */
   setParam(patch: number, param: number, value: number): boolean {
     return this.exports.synth_set_param(this.handle, patch, param, value) === STATUS_OK;
+  }
+
+  /** Sets one reverb setting (`REVERB_PARAMS`). Returns false if refused. */
+  setReverb(param: number, value: number): boolean {
+    return this.exports.synth_set_reverb(this.handle, param, value) === STATUS_OK;
   }
 
   /**
