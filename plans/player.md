@@ -1,9 +1,9 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** Done, except the checks by ear (P.7, P.8, P.11), which wait for the owner · **Last updated:** 2026-11-27
+> **Status:** Done, except P.13 (not started) and the checks by ear (P.7, P.8, P.11), which wait for the owner · **Last updated:** 2026-11-27
 
-This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
+This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It also carries the owner's later request for selectable summation kernels (P.13). It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
 **Decisions taken with the owner (2026-11-26)**
 
@@ -33,8 +33,9 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
 - [x] [P.11 Historical tunings](#p11-historical-tunings) (the check by ear is open)
 - [x] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
+- [ ] [P.13 Summation kernels](#p13-summation-kernels)
 
-P.1 comes first, so that every later step lands with its browser tests. P.6 comes before P.7 (pan is a patch parameter) and P.8 (the reverb is stereo).
+P.1 comes first, so that every later step lands with its browser tests. P.6 comes before P.7 (pan is a patch parameter) and P.8 (the reverb is stereo). P.13 needs P.7 (the parameter table, `synth_set_param` and the waveform preview) and otherwise runs at any time.
 
 ---
 
@@ -73,6 +74,7 @@ P.1 comes first, so that every later step lands with its browser tests. P.6 come
 - P.10: URL state round-trips; loop regions normalize.
 - P.11: octaves are exactly 2:1 in every tuning; regular temperaments have equal fifths; well temperaments ignore spelling; 12-TET matches the old formula.
 - P.12: random UI action sequences keep the page's invariants.
+- P.13: kernel weights are bounded and monotone; both Nyquist invariants hold for every kernel; the incremental build equals the eager one; the crossfade is bounded.
 
 ---
 
@@ -348,6 +350,88 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 - **What it found.** (1) A real page bug: a click on the roll to the right of the piece's last note moved the playhead past the end (13.1 s of an 8.7 s piece); a click now stops at the end of the piece. (2) Harness mistakes, each a failed seed: Space pressed while the Voices button had focus pressed that button (the page handles Space only for the page itself), so the action now blurs first; and an action on a control that is not there waited out the whole test timeout, so actions now time out in 10 s.
 - **The broken invariant, shown once and reverted.** With the playhead invariant tightened to "never past 3 s", seeds 1, 5 and 6 failed with their action lists (`seed 6, at action 2`: `1. mute`, `2. seek`, with the playhead at 7.688 s), and `MT_E2E_SEEDS=6` alone failed again, twice, with the same actions (it tripped at action 2 once and at 3 the other times: the audio clock keeps running, so the exact action differs by a step, the seed and the plan do not). The break was then reverted. A first version of the hint printed `MT_E2E_SEEDS=6`, which meant "seeds 1 to 6"; a lone number now means that seed.
 - Under WSL2 the variable reaches the Windows side only with `WSLENV=MT_E2E_SEEDS/u` (docs/testing.md).
+
+## P.13 Summation kernels
+
+**The idea.** A table truncated at its highest harmonic M is the ideal waveform convolved with the Dirichlet kernel, which overshoots by about 9 % of the jump at an edge (the Gibbs phenomenon). A summation kernel instead weights harmonic h by w(h). Write L = M + 1 and x = h/L, so that every tapering kernel reaches 0 at the first harmonic the table leaves out. `shape_tables` in `crates/mt-synth/src/wavetable/mod.rs` today uses weight 1 (Dirichlet).
+
+| Kernel | w(h) | Cite | Overshoot |
+|---|---|---|---|
+| Dirichlet (default, today's sound) | 1 | — | about 9 % (Gibbs) |
+| Fejér | 1 − x | Fejér (1904), Cesàro means | none (positive kernel) |
+| Lanczos σ | sin(πx)/(πx) | Lanczos, *Applied Analysis* (1956) | measured |
+| Raised cosine | ½(1 + cos πx) | Hann window; Gottlieb & Shu, SIAM Review 39 (1997) | measured |
+| Jackson | [(L−h+1)·cos(πh/(L+1)) + sin(πh/(L+1))·cot(π/(L+1))]/(L+1) | Jackson (1912); Weiße et al., Rev. Mod. Phys. 78, 275 (2006) | none (positive kernel) |
+| Gaussian | exp(−½(3x)²) | spectral filtering, truncated at L (weight there ≈ 1.1 %) | measured, small |
+
+- **Global setting.** One kernel for the whole synth, not one per voice.
+- **Normalization.** Each weight is divided by w(1): w̃(h) = w(h)/w(1). This keeps the fundamental at its Dirichlet level in every table. So the sine shape and every M = 1 table are identical under every kernel, and high notes (small M) do not lose 3–6 dB. After that, the existing rule applies per shape and per kernel: the peak over every table is 1. Measure how much the RMS level differs between kernels and record it in the Done notes. There is no loudness compensation unless the owner asks for it.
+- **What it should sound like.** The ripple is not heard as ringing. What is heard is the tilt: tapered kernels damp the upper harmonics, so they darken the sound, Fejér and Gaussian most. And because the taper scales with M, the timbre moves slightly from one table of the ladder to the next. The owner judges this by ear.
+
+**Rust (`mt-synth`)**
+
+- `wavetable/kernel/mod.rs`: `Kernel` (six variants and `ALL`), with `weight(harmonic, highest) -> f64` returning w̃. Each formula cites its source in a comment (docs/principles.md: cite the position taken).
+- `Wavetables::new(kernel)`. `Default` stays Dirichlet.
+  - Dirichlet keeps today's running sum with snapshots, so its tables stay bit-identical.
+  - A tapered kernel has to sum each table separately, because its weights depend on M. That is about 40M multiply-adds per set.
+- `TableBuilder`: fills a preallocated `Wavetables` one bounded chunk at a time (a chunk is a fixed number of 4,096-sample harmonic rows).
+  - It keeps one shape's tables in a preallocated `f64` scratch area, as `shape_tables` does today, and then scales and narrows them.
+  - The eager build is this same builder run to completion, so the eager and incremental results are identical by construction.
+- `Synth` switching (global):
+  - `Synth::new` takes the starting kernel and builds it eagerly. Two table sets are held, about 3.7 MB, plus the scratch area.
+  - `set_kernel` starts the build in the spare set, or restarts it if the request changes during a build.
+  - Each `render` does at most the budgeted number of rows before rendering. Aim for the switch to complete within about 1 s at 48 kHz; measure it and record the result.
+  - When the build is done, the oscillators crossfade from the old set to the new one over 5 ms, reading both sets as morph already reads two shapes (`morphed_sample` in `crates/mt-synth/src/oscillator/mod.rs`). The old set then becomes the spare.
+  - `synth_kernel()` reports the active kernel.
+- **Parameter.** `kernel` is a global enumerated parameter in P.7's generated table, with option names and one-line descriptions. If P.7's table has no enumerated parameters yet, add them here. Bump `synth_abi_version`.
+- **CLI.** `mt-cli render --kernel <name>`, with `dirichlet` as the default.
+
+**Web**
+
+- A "Summation kernel" dropdown among the global controls, next to volume. Its options come from `web/src/generated/synth_params.ts`, with each description as a tooltip.
+- The page shows "applying…" until `synth_kernel()` reports the switch.
+- The choice is kept in `localStorage` as a global setting, like volume.
+- P.7's waveform preview shows the selected kernel, so the ripple at a square's edge can be seen.
+
+**Acceptance**
+
+- [ ] Properties for every kernel and every table: 0 ≤ w̃ ≤ 1, w̃ is non-increasing in h, and w̃(1) = 1. Dirichlet tables are bit-identical to today's, so the default golden is unchanged.
+- [ ] Both Nyquist invariants (docs/synth.md) hold for every kernel. Extend the existing property tests over `Kernel::ALL`.
+- [ ] Known values, worked out by hand:
+  - Jackson with L = 2 gives g₁ = ½ and g₂ = 0.
+  - Lanczos σ at x = ½ is 2/π.
+  - Fejér at h = L is 0.
+- [ ] Overshoot:
+  - With raw weights, Fejér and Jackson square and saw sums stay within the ideal waveform's range (no overshoot).
+  - Lanczos, raised cosine and Gaussian overshoot less than Dirichlet.
+  - The measured values go into the Done notes.
+- [ ] Switching:
+  - After any sequence of render calls, the incremental build equals the eager build bit for bit (property).
+  - No render call exceeds its row budget.
+  - Rendering allocates nothing while building or crossfading.
+  - The crossfade has no step above a bound.
+  - Changing the kernel during a build restarts the build.
+  - Output is deterministic.
+- [ ] Timing and size:
+  - A 128-frame block with 24 voices, while building, stays well inside 2.67 ms natively.
+  - The WASM size budget holds.
+- [ ] Browser:
+  - Vitest: the dropdown model lists the six kernels from the generated table.
+  - Playwright: choosing a kernel sends the parameter, the meter still shows sound, and the choice survives a reload.
+- [ ] Docs: docs/synth.md describes the kernels and the w̃(1) = 1 normalization as table invariants.
+- [ ] Manual (owner, by ear): each kernel is distinguishable, and switching while playing does not click.
+
+**Alternatives considered**
+
+- **PolyBLEP** (Välimäki and Huovilainen, IEEE Signal Processing Magazine 24(2), 2007) works differently: it takes a naive saw or square and adds a two-sample polynomial correction at each discontinuity. It is cheap and needs no tables. Not chosen, for three reasons:
+  - It is not strictly band-limited. Some aliasing remains, worst for high notes, so it would break the output Nyquist invariant that docs/synth.md requires and property-tests.
+  - It is an oscillator, not a weighting of the tables, so it does not combine with morph and wavetable position (P.7). Each morphed shape would need its own correction, and the triangle would need BLAMP.
+  - It fixes aliasing, which the tables already avoid, not the Gibbs ripple, which is what the kernels address.
+
+  It is worth revisiting only if the owner relaxes the invariant.
+- **All six sets resident** (about 11 MB, instant switching): unnecessary for a global setting.
+- **Building on the main thread** with a second WASM instance, then transferring the tables to the worklet: this keeps the audio thread free of build work, but it needs a second instance, a transfer protocol and a 1.8 MB copy inside the worklet. The chunked builder is simpler and can be tested natively.
+- **Not included for now:** Hamming, Blackman, de la Vallée-Poussin and the exponential filter. Each would be one more row in the table later.
 
 ---
 
