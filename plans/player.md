@@ -1,7 +1,7 @@
 # Player track: a piano roll that is good to listen with
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.11) · **Last updated:** 2026-11-27
+> **Status:** In progress (step P.12) · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds the small features the player was missing. It is a **side track, not a roadmap phase**: Phase 0's exit criterion is unchanged and still waits for the manual browser check of 0.12.
 
@@ -31,7 +31,7 @@ This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the pla
 - [x] [P.8 Church reverb](#p8-church-reverb) (request 4; the check by ear is open)
 - [x] [P.9 Score details](#p9-score-details)
 - [x] [P.10 Loop, deep links, downloads](#p10-loop-deep-links-downloads)
-- [ ] [P.11 Historical tunings](#p11-historical-tunings)
+- [x] [P.11 Historical tunings](#p11-historical-tunings) (the check by ear is open)
 - [ ] [P.12 Property-based UI exploration](#p12-property-based-ui-exploration)
 
 P.1 comes first, so that every later step lands with its browser tests. P.6 comes before P.7 (pan is a patch parameter) and P.8 (the reverb is stereo).
@@ -314,9 +314,23 @@ A stereo **feedback delay network** (Jot and Chaigne 1991) in `mt-synth/src/reve
 
 **Acceptance**
 
-- [ ] Properties: octaves are exactly 2:1 in every tuning; regular temperaments have one fifth size everywhere; well temperaments ignore spelling; 12-TET matches the old formula; quarter-comma meantone's major third is exactly 5:4.
-- [ ] Known values against published cent tables, with the source cited in the code.
-- [ ] Playwright: choosing a tuning changes the request.
+- [x] Properties: octaves are exactly 2:1 in every tuning; regular temperaments have one fifth size everywhere; well temperaments ignore spelling; 12-TET matches the old formula; quarter-comma meantone's major third is exactly 5:4.
+- [x] Known values against published cent tables, with the source cited in the code.
+- [x] Playwright: choosing a tuning changes the request.
+- [ ] Manual (by ear, owner): the temperaments sound as they should (a pure major third in meantone, the wolf fifth, the key colors of the well temperaments).
+
+**Done (2026-11-27), except the check by ear**
+
+- `mt-core/src/tuning/`: `Tuning` (a `Temperament` and the frequency of A4) with `frequency_spelled` and `frequency_midi`. Every pitch is placed in cents above MIDI 0 and A4 is the reference, so A4 sounds at exactly the chosen frequency in every tuning and 12-TET is the old formula (checked to 1e-12).
+- **Positions taken (cited in `tables.rs`):**
+  - Regular temperaments (quarter-comma meantone, fifth ⁴√5 = 696.578 cents; Pythagorean, 701.955) read the **spelled** pitch's line-of-fifths position: natural letter by its position, plus alteration times the apotome (7 fifths less 4 octaves). A bare MIDI number is spelled with the keyboard chain E♭ … G♯ (wolf between G♯ and E♭, as on a meantone keyboard).
+  - Well temperaments are 12-value tables by pitch class. **Werckmeister III** is the temperament of *Musicalische Temperatur* (1691) with C–G, G–D, D–A and B–F♯ a quarter Pythagorean comma narrow; authors number Werckmeister's temperaments differently (Wikipedia's page prints another one under "III (V)"), so the construction is named, and a test rebuilds the table from it. **Kirnberger III** is the table printed on Wikipedia, "Kirnberger temperament"; a test rebuilds its fifth chains. **Vallotti** is the six-narrow-fifths version commonly called Vallotti (the page says the attribution is disputed and prints a second, "original" version we did not take), checked against that page's deviations from 12-TET.
+  - **Just intonation** is five-limit, the first symmetric twelve-tone scale of Wikipedia, "Five-limit tuning" (major second 9:8, minor seventh 16:9, augmented fourth 45:32), above a tonic given as a pitch class; its tonic and every other note sit at the ratio above the tonic's 12-TET pitch.
+  - MIDI-imported rolls have no spelling, so they use the pitch-class tables only.
+- **Not verified against a printed copy:** the Werckmeister III table (derived from the construction, not read from a page in this session) and the just-intonation choice of 16:9 over 9:5. Both are named in the code; the owner can change them in one place.
+- `?tuning=`, `?tonic=` (just only) and `?a4=` (whole hertz, 380–480) join the strict query; `ScoreView` echoes `tuning`, `tonic` and `a4_hz`; the WAV download follows them. `mt-cli render` takes `--tuning`, `--tonic` and `--a4` (`midi` refuses them).
+- The page: a tuning menu, a tonic menu shown for just intonation, an A4 box; `data-tuning` and `data-a4` on `#roll`; the tuning is in the downloads and the deep link. The page's list of names is the one place that repeats the Rust list; the server answers 400 for a name it does not know, and a browser test selects every menu entry.
+- A property test found that a spelling a hundred thousand fifths out overflows a double; the property is limited to ±40 fifths (triple-digit sharps are not music), and the shrunk case is kept in `crates/mt-core/tests/regressions/`.
 
 ## P.12 Property-based UI exploration
 
