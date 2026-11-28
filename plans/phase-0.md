@@ -1,7 +1,7 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
 > **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step 0.12 implemented; its manual browser check is open) · **Last updated:** 2026-11-25
+> **Status:** Done (all 13 steps; the manual browser check of 0.12 was completed by the owner) · **Last updated:** 2026-11-27
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
@@ -28,8 +28,8 @@ The "Acceptance" list in each step's section must be fully ticked before that st
 - [x] [0.9 Synth port and `mt-cli render`](#09-synth-port)
 - [x] [0.10 WASM build](#010-wasm-build)
 - [x] [0.11 Server](#011-server)
-- [ ] [0.12 Web shell](#012-web-shell)
-- [ ] [0.13 Exit check over all chorales](#013-exit-check)
+- [x] [0.12 Web shell](#012-web-shell)
+- [x] [0.13 Exit check over all chorales](#013-exit-check)
 
 ```
 0.1 → 0.2 → 0.3 → 0.4 → 0.5 → 0.6 → 0.7 → 0.8 ─┐
@@ -732,7 +732,7 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 - [x] Vitest: `geometry` round trips (x → seconds → x) and hit testing, with property tests that use a small seeded generator of our own (`fast-check` is not approved).
 - [x] `vite build` bundles the worklet and the WASM correctly. Check the built output, not only dev mode.
 - [x] `cargo xtask check` includes the web checks, and they pass.
-- [ ] Manual check: load `chor001.krn` and confirm these:
+- [x] Manual check (done by the owner, 2026-11-27): load `chor001.krn` and confirm these:
   - the four voices are colored;
   - bar 1 starts after a one-beat pickup;
   - the repeat is played according to the expansion `[A,A,B]`, and bar 7's one-beat second half leads into bar 8;
@@ -774,7 +774,7 @@ Module: `mt-cli/src/check/`.
 - [x] `mt-cli check data/bach-370-chorales/kern` reports 370 of 370 OK, with zero errors.
 - [x] Every bug found has a regression fixture of our own.
 - [x] The README's status and getting-started sections are updated.
-- [ ] The exit criterion is met, Phase 0 is ticked in [plans/README.md](README.md), and "Current state" moves to Phase 1. (Open: "loads, displays and plays" needs the manual browser check of 0.12.)
+- [x] The exit criterion is met, Phase 0 is ticked in [plans/README.md](README.md), and "Current state" moves to Phase 1. (The manual browser check of 0.12 was completed by the owner on 2026-11-27.)
 
 **Findings of the exit check (2026-11-25)**
 
