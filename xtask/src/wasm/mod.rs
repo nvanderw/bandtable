@@ -19,7 +19,7 @@ const TARGET: &str = "wasm32-unknown-unknown";
 const BUILT_NAME: &str = "mt_synth_wasm.wasm";
 
 /// The file name the web shell loads.
-const PUBLISHED_NAME: &str = "mt_synth.wasm";
+pub(crate) const PUBLISHED_NAME: &str = "mt_synth.wasm";
 
 /// Builds the module, checks its size and copies it to `web/public/`.
 pub(crate) fn run() -> Result<(), String> {
