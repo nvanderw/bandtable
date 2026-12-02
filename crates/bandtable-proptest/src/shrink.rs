@@ -8,11 +8,7 @@
 ///
 /// `fails(candidate)` replays a candidate and returns `Some(trace)` if the property still fails,
 /// where `trace` is what the replay actually drew (it can be shorter than the candidate).
-pub(crate) fn shrink(
-    failing: Vec<u64>,
-    budget: u32,
-    mut fails: impl FnMut(&[u64]) -> Option<Vec<u64>>,
-) -> Vec<u64> {
+pub(crate) fn shrink(failing: Vec<u64>, budget: u32, mut fails: impl FnMut(&[u64]) -> Option<Vec<u64>>) -> Vec<u64> {
     let mut best = failing;
     let mut remaining = budget;
     let mut improved = true;
@@ -96,12 +92,7 @@ mod tests {
     #[test]
     fn shrinks_to_the_smallest_failing_sequence() {
         // "Fails" when some draw is at least 10: the minimum is the single draw [10].
-        let fails = |candidate: &[u64]| {
-            candidate
-                .iter()
-                .any(|draw| *draw >= 10)
-                .then(|| candidate.to_vec())
-        };
+        let fails = |candidate: &[u64]| candidate.iter().any(|draw| *draw >= 10).then(|| candidate.to_vec());
         let shrunk = shrink(vec![3, 77, 5, 1000, 2], 10_000, fails);
         assert_eq!(shrunk, vec![10]);
     }

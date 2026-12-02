@@ -134,10 +134,7 @@ impl Fade<'_> {
 impl<'a> From<&'a Wavetables> for TableSet<'a> {
     /// A single set, with no crossfade.
     fn from(current: &'a Wavetables) -> Self {
-        Self {
-            current,
-            leaving: None,
-        }
+        Self { current, leaving: None }
     }
 }
 
@@ -147,9 +144,7 @@ fn harmonic_ladder() -> [u16; TABLE_COUNT] {
     for (step, slot) in ladder.iter_mut().enumerate() {
         let exponent = index_to_f64(step) / 3.0;
         let value = libm::round(libm::pow(2.0, exponent));
-        *slot = u16::try_from(floor_index(value))
-            .unwrap_or(MAX_HARMONIC)
-            .min(MAX_HARMONIC);
+        *slot = u16::try_from(floor_index(value)).unwrap_or(MAX_HARMONIC).min(MAX_HARMONIC);
     }
     ladder
 }
@@ -281,19 +276,11 @@ mod tests {
                 let table = tables.table(shape, index);
                 assert_eq!(table.len(), TABLE_SIZE + 1);
                 assert_eq!(table[0].to_bits(), table[TABLE_SIZE].to_bits());
-                let peak = table
-                    .iter()
-                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-                assert!(
-                    peak <= 1.0 + 1e-6,
-                    "{shape:?} table {index} peaks at {peak}"
-                );
+                let peak = table.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+                assert!(peak <= 1.0 + 1e-6, "{shape:?} table {index} peaks at {peak}");
                 loudest = loudest.max(peak);
             }
-            assert!(
-                (loudest - 1.0).abs() < 1e-5,
-                "{shape:?} loudest peak {loudest}"
-            );
+            assert!((loudest - 1.0).abs() < 1e-5, "{shape:?} loudest peak {loudest}");
         }
         assert_eq!(tables.table(Shape::Saw, TABLE_COUNT).len(), 0);
     }
@@ -306,22 +293,15 @@ mod tests {
                 let table = tables.table(shape, index);
                 assert_eq!(table.len(), TABLE_SIZE + 1);
                 assert_eq!(table[0].to_bits(), table[TABLE_SIZE].to_bits());
-                table
-                    .iter()
-                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+                table.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
             })
             .collect();
         assert!(
             peaks.iter().all(|peak| *peak <= 1.0 + 1e-6),
             "{kernel:?} {shape:?}: {peaks:?}"
         );
-        let loudest = peaks
-            .iter()
-            .fold(0.0_f32, |loudest, peak| loudest.max(*peak));
-        assert!(
-            (loudest - 1.0).abs() < 1e-5,
-            "{kernel:?} {shape:?} loudest peak {loudest}"
-        );
+        let loudest = peaks.iter().fold(0.0_f32, |loudest, peak| loudest.max(*peak));
+        assert!((loudest - 1.0).abs() < 1e-5, "{kernel:?} {shape:?} loudest peak {loudest}");
     }
 
     #[test]
@@ -337,11 +317,7 @@ mod tests {
     fn assert_band_limited(tables: &Wavetables) {
         let cases = [Shape::Square, Shape::Saw, Shape::Triangle]
             .into_iter()
-            .flat_map(|shape| {
-                [0, 5, 12, 20, TABLE_COUNT - 1]
-                    .into_iter()
-                    .map(move |index| (shape, index))
-            });
+            .flat_map(|shape| [0, 5, 12, 20, TABLE_COUNT - 1].into_iter().map(move |index| (shape, index)));
         for (shape, index) in cases {
             assert!(
                 table_is_band_limited(tables, shape, index),
@@ -364,10 +340,7 @@ mod tests {
         let first = &all[0];
         for other in &all {
             for index in 0..TABLE_COUNT {
-                assert_eq!(
-                    first.table(Shape::Sine, index),
-                    other.table(Shape::Sine, index)
-                );
+                assert_eq!(first.table(Shape::Sine, index), other.table(Shape::Sine, index));
             }
             // Before the shape's peak rule the tables with one harmonic are equal; that rule
             // then scales them by a kernel-dependent factor, so they stay proportional.
@@ -377,10 +350,7 @@ mod tests {
                 let scale = table[1024] / sine[1024];
                 assert!(scale > 0.0 && scale <= 1.0 + 1e-6, "{scale}");
                 assert!(
-                    table
-                        .iter()
-                        .zip(sine)
-                        .all(|(a, b)| (a - scale * b).abs() < 1e-6),
+                    table.iter().zip(sine).all(|(a, b)| (a - scale * b).abs() < 1e-6),
                     "{:?} {shape:?}",
                     other.kernel()
                 );
@@ -397,9 +367,7 @@ mod tests {
             let angle = 2.0 * core::f64::consts::PI * index_to_f64(step) / index_to_f64(size);
             let sum: f64 = (1..=highest)
                 .map(|harmonic| {
-                    shape.amplitude(harmonic)
-                        * kernel.raw_weight(harmonic, highest)
-                        * libm::sin(f64::from(harmonic) * angle)
+                    shape.amplitude(harmonic) * kernel.raw_weight(harmonic, highest) * libm::sin(f64::from(harmonic) * angle)
                 })
                 .sum();
             peak = peak.max(sum.abs());
@@ -422,10 +390,7 @@ mod tests {
         );
         for kernel in [Kernel::Fejer, Kernel::Jackson] {
             let ratio = raw_peak_over_ideal(kernel, shape, highest);
-            assert!(
-                ratio <= 1.0 + 1e-9,
-                "{kernel:?} {shape:?} {highest}: {ratio}"
-            );
+            assert!(ratio <= 1.0 + 1e-9, "{kernel:?} {shape:?} {highest}: {ratio}");
         }
         for kernel in [Kernel::Lanczos, Kernel::RaisedCosine, Kernel::Gaussian] {
             let ratio = raw_peak_over_ideal(kernel, shape, highest);
@@ -449,16 +414,11 @@ mod tests {
     /// `cargo test -p mt-synth overshoot_table -- --ignored --nocapture`.
     #[test]
     #[ignore = "prints measurements for the plan; asserts nothing"]
-    #[expect(
-        clippy::print_stderr,
-        reason = "the point of this test is to print its measurements"
-    )]
+    #[expect(clippy::print_stderr, reason = "the point of this test is to print its measurements")]
     fn overshoot_table() {
-        let cases = [Shape::Square, Shape::Saw].into_iter().flat_map(|shape| {
-            [8_u16, 32, 128, 512]
-                .into_iter()
-                .map(move |top| (shape, top))
-        });
+        let cases = [Shape::Square, Shape::Saw]
+            .into_iter()
+            .flat_map(|shape| [8_u16, 32, 128, 512].into_iter().map(move |top| (shape, top)));
         for (shape, highest) in cases {
             let row: Vec<alloc::string::String> = Kernel::ALL
                 .into_iter()
@@ -518,10 +478,7 @@ mod tests {
         let tables = tables();
         for shape in [Shape::Square, Shape::Saw, Shape::Triangle] {
             for index in [0, 5, 12, 20, TABLE_COUNT - 1] {
-                assert!(
-                    table_is_band_limited(&tables, shape, index),
-                    "{shape:?} table {index}"
-                );
+                assert!(table_is_band_limited(&tables, shape, index), "{shape:?} table {index}");
             }
         }
     }
@@ -548,8 +505,7 @@ mod tests {
                 let rate = *source
                     .choose(&[22_050.0_f32, 44_100.0, 48_000.0, 96_000.0])
                     .unwrap_or(&48_000.0);
-                let fraction =
-                    f32::from(u16::try_from(source.i64_in(1, 9_999)).unwrap_or(1)) / 10_000.0;
+                let fraction = f32::from(u16::try_from(source.i64_in(1, 9_999)).unwrap_or(1)) / 10_000.0;
                 (rate, rate / 2.0 * fraction, source.usize_in(0, 3))
             },
             |(rate, frequency, shape)| {
@@ -574,11 +530,7 @@ mod tests {
     #[test]
     fn every_table_respects_the_table_nyquist_limit() {
         let tables = tables();
-        assert!((0..TABLE_COUNT).all(|index| {
-            tables
-                .highest_harmonic(index)
-                .is_some_and(|h| h <= MAX_HARMONIC)
-        }));
+        assert!((0..TABLE_COUNT).all(|index| { tables.highest_harmonic(index).is_some_and(|h| h <= MAX_HARMONIC) }));
         assert_eq!(tables.highest_harmonic(TABLE_COUNT), None);
     }
 
@@ -592,10 +544,7 @@ mod tests {
         assert_eq!(tables.table_index_for(f32::NAN, 48_000.0), None);
         assert!(tables.table_index_for(23_999.0, 48_000.0).is_some());
         // A very low note uses the fullest table.
-        assert_eq!(
-            tables.table_index_for(20.0, 48_000.0),
-            Some(TABLE_COUNT - 1)
-        );
+        assert_eq!(tables.table_index_for(20.0, 48_000.0), Some(TABLE_COUNT - 1));
         // Middle C at 48 kHz: 261.6 Hz allows 91 harmonics, so the table with 90 or fewer.
         let index = tables.table_index_for(261.63, 48_000.0).unwrap();
         assert_eq!(tables.highest_harmonic(index), Some(81));

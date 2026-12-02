@@ -259,10 +259,7 @@ mod tests {
         assert!((level_at_retrigger - 0.25).abs() < 1e-4);
         envelope.note_on();
         let after = run(&mut envelope, 8);
-        assert!(
-            after[0] > level_at_retrigger,
-            "rises at once, from where it was"
-        );
+        assert!(after[0] > level_at_retrigger, "rises at once, from where it was");
         assert!(after.windows(2).all(|pair| pair[1] >= pair[0]));
         let reaches_one = run(&mut envelope, 10);
         assert_eq!(reaches_one.iter().copied().fold(0.0_f32, f32::max), 1.0);
@@ -282,11 +279,7 @@ mod tests {
     fn levels_stay_within_zero_and_one_under_any_sequence_of_events() {
         mt_proptest::check!(
             "envelope_level_in_range_with_configure",
-            |source| {
-                source.vec_of(0, 60, |s| {
-                    (s.usize_in(0, 4), s.usize_in(1, 30), s.usize_in(0, 100))
-                })
-            },
+            |source| { source.vec_of(0, 60, |s| { (s.usize_in(0, 4), s.usize_in(1, 30), s.usize_in(0, 100)) }) },
             |steps| {
                 let mut envelope = Adsr::new(config(), RATE);
                 steps.iter().all(|(action, count, percent)| {

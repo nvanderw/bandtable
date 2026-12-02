@@ -99,12 +99,7 @@ pub unsafe extern "C" fn synth_kernel(handle: *mut Engine) -> u32 {
 ///
 /// As for [`synth_schedule`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn synth_set_param(
-    handle: *mut Engine,
-    patch: u32,
-    param: u32,
-    value: f32,
-) -> u32 {
+pub unsafe extern "C" fn synth_set_param(handle: *mut Engine, patch: u32, param: u32, value: f32) -> u32 {
     // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
     let Some(engine) = (unsafe { handle.as_mut() }) else {
         return Status::NullHandle.code();
@@ -134,11 +129,7 @@ pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
 ///
 /// As for [`synth_schedule`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn synth_wave_preview(
-    handle: *mut Engine,
-    morph: f32,
-    samples: u32,
-) -> *const f32 {
+pub unsafe extern "C" fn synth_wave_preview(handle: *mut Engine, morph: f32, samples: u32) -> *const f32 {
     // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
     let Some(engine) = (unsafe { handle.as_mut() }) else {
         return core::ptr::null();
@@ -183,8 +174,7 @@ mod tests {
     #[test]
     fn a_null_handle_is_reported_not_dereferenced() {
         // SAFETY: null is explicitly allowed by every function's contract.
-        let scheduled =
-            unsafe { synth_schedule(core::ptr::null_mut(), 1, 0.0, 1.0, 440.0, 1.0, 0) };
+        let scheduled = unsafe { synth_schedule(core::ptr::null_mut(), 1, 0.0, 1.0, 440.0, 1.0, 0) };
         assert_eq!(scheduled, Status::NullHandle.code());
         // SAFETY: as above.
         let set = unsafe { synth_set_param(core::ptr::null_mut(), 0, 0, 1.0) };

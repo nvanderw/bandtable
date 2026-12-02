@@ -14,9 +14,7 @@
 use alloc::vec::Vec;
 
 use super::kernel::Kernel;
-use super::{
-    MASK, MAX_HARMONIC, STRIDE, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder,
-};
+use super::{MASK, MAX_HARMONIC, STRIDE, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
 use crate::cast::narrow;
 
 /// Where a build is within one shape.
@@ -157,10 +155,7 @@ impl TableBuilder {
     /// highest harmonic (a table's sum is the same additions in the same order as a fresh sum,
     /// so this is bit-identical to the tapered path with weight 1).
     fn sum_running(&mut self, target: &Wavetables) -> bool {
-        let snapshot_due = self
-            .highest
-            .get(self.table)
-            .is_some_and(|highest| *highest < self.harmonic);
+        let snapshot_due = self.highest.get(self.table).is_some_and(|highest| *highest < self.harmonic);
         if snapshot_due {
             if let Some(slot) = table_of(&mut self.scratch, self.table) {
                 slot.copy_from_slice(&self.running);
@@ -209,8 +204,7 @@ impl TableBuilder {
         }
         let harmonic = self.harmonic;
         self.harmonic = self.harmonic.saturating_add(1);
-        let amplitude =
-            self.current_shape().amplitude(harmonic) * self.kernel.weight(harmonic, highest);
+        let amplitude = self.current_shape().amplitude(harmonic) * self.kernel.weight(harmonic, highest);
         if amplitude == 0.0 {
             return false;
         }
@@ -226,11 +220,7 @@ impl TableBuilder {
     /// master clamp, which creates the aliasing the tables avoid. Writes it, with its guard
     /// sample, into `target`.
     fn narrow_table(&self, target: &mut Wavetables) {
-        let scale = if self.peak > 0.0 {
-            1.0 / self.peak
-        } else {
-            1.0
-        };
+        let scale = if self.peak > 0.0 { 1.0 / self.peak } else { 1.0 };
         let Some(from) = self.table.checked_mul(TABLE_SIZE) else {
             return;
         };
@@ -282,11 +272,7 @@ mod tests {
 
     fn same_bits(left: &Wavetables, right: &Wavetables) -> bool {
         left.tables.len() == right.tables.len()
-            && left
-                .tables
-                .iter()
-                .zip(&right.tables)
-                .all(|(a, b)| a.to_bits() == b.to_bits())
+            && left.tables.iter().zip(&right.tables).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 
     /// One table summed on its own: harmonics `1..=top`, weighted by the kernel.
@@ -310,13 +296,9 @@ mod tests {
                 .iter()
                 .map(|top| naive_table(shape, kernel, *top, out.sine()))
                 .collect();
-            let peak = tables
-                .iter()
-                .fold(0.0_f64, |peak, table| peak_of(table, peak));
+            let peak = tables.iter().fold(0.0_f64, |peak, table| peak_of(table, peak));
             let scale = if peak > 0.0 { 1.0 / peak } else { 1.0 };
-            let first = shape_index
-                .saturating_mul(TABLE_COUNT)
-                .saturating_mul(STRIDE);
+            let first = shape_index.saturating_mul(TABLE_COUNT).saturating_mul(STRIDE);
             let narrowed = tables.iter().flat_map(|table| {
                 let samples: Vec<f32> = table.iter().map(|value| narrow(value * scale)).collect();
                 let guard = samples[0];
@@ -350,10 +332,7 @@ mod tests {
     #[test]
     fn every_kernel_builds_what_a_naive_table_by_table_sum_builds_bit_for_bit() {
         for kernel in Kernel::ALL {
-            assert!(
-                same_bits(&Wavetables::new(kernel), &reference(kernel)),
-                "{kernel:?}"
-            );
+            assert!(same_bits(&Wavetables::new(kernel), &reference(kernel)), "{kernel:?}");
         }
     }
 
@@ -363,9 +342,7 @@ mod tests {
         mt_proptest::check!(
             "table_builder_incremental_equals_eager",
             |source| {
-                let sizes: Vec<usize> = (0..source.usize_in(1, 6))
-                    .map(|_| source.usize_in(1, 4000))
-                    .collect();
+                let sizes: Vec<usize> = (0..source.usize_in(1, 6)).map(|_| source.usize_in(1, 4000)).collect();
                 (source.usize_in(0, Kernel::ALL.len() - 1), sizes)
             },
             |(kernel, sizes)| builds_in_steps(Kernel::ALL[*kernel], sizes, &eager[*kernel])
@@ -394,11 +371,7 @@ mod tests {
         builder.finish(&mut built);
         // Sine 28, triangle and square about 1,250 each, saw about 2,500, plus a zeroing, a
         // peak and a scaling row for each of 112 tables.
-        assert!(
-            (5_000..8_000).contains(&builder.rows()),
-            "{}",
-            builder.rows()
-        );
+        assert!((5_000..8_000).contains(&builder.rows()), "{}", builder.rows());
         let mut dirichlet = TableBuilder::new(Kernel::Dirichlet);
         dirichlet.finish(&mut built);
         assert!(dirichlet.rows() < 2_000, "{}", dirichlet.rows());

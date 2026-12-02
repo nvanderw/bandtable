@@ -73,27 +73,9 @@ const fn spec(
 
 /// Every patch setting, by number.
 pub const PATCH_PARAMS: [ParamSpec; 14] = [
-    spec(
-        (0, "gain", "Gain"),
-        "",
-        (0.0, 2.0),
-        Scale::Linear,
-        Group::Mix,
-    ),
-    spec(
-        (1, "pan", "Pan"),
-        "",
-        (-1.0, 1.0),
-        Scale::Linear,
-        Group::Mix,
-    ),
-    spec(
-        (2, "morph", "Wavetable"),
-        "",
-        (0.0, 3.0),
-        Scale::Linear,
-        Group::Wave,
-    ),
+    spec((0, "gain", "Gain"), "", (0.0, 2.0), Scale::Linear, Group::Mix),
+    spec((1, "pan", "Pan"), "", (-1.0, 1.0), Scale::Linear, Group::Mix),
+    spec((2, "morph", "Wavetable"), "", (0.0, 3.0), Scale::Linear, Group::Wave),
     spec(
         (3, "morph_depth", "Envelope depth"),
         "",
@@ -129,20 +111,8 @@ pub const PATCH_PARAMS: [ParamSpec; 14] = [
         Scale::Logarithmic,
         Group::MorphEnvelope,
     ),
-    spec(
-        (8, "lfo_rate", "Rate"),
-        "Hz",
-        (0.1, 20.0),
-        Scale::Logarithmic,
-        Group::Lfo,
-    ),
-    spec(
-        (9, "lfo_depth", "Depth"),
-        "",
-        (0.0, 1.5),
-        Scale::Linear,
-        Group::Lfo,
-    ),
+    spec((8, "lfo_rate", "Rate"), "Hz", (0.1, 20.0), Scale::Logarithmic, Group::Lfo),
+    spec((9, "lfo_depth", "Depth"), "", (0.0, 1.5), Scale::Linear, Group::Lfo),
     spec(
         (10, "amp_attack", "Attack"),
         "s",
@@ -247,11 +217,7 @@ mod tests {
             assert_eq!(usize::try_from(spec.id).unwrap(), position, "{}", spec.key);
             assert!(spec.min < spec.max, "{}", spec.key);
             if spec.scale == Scale::Logarithmic {
-                assert!(
-                    spec.min > 0.0,
-                    "{}: a logarithmic range must be positive",
-                    spec.key
-                );
+                assert!(spec.min > 0.0, "{}: a logarithmic range must be positive", spec.key);
             }
         }
         let mut keys: alloc::vec::Vec<&str> = PATCH_PARAMS.iter().map(|spec| spec.key).collect();
@@ -265,11 +231,7 @@ mod tests {
         let patch = Patch::default();
         for spec in &PATCH_PARAMS {
             let value = patch.get(spec.id).unwrap();
-            assert!(
-                (spec.min..=spec.max).contains(&value),
-                "{} = {value}",
-                spec.key
-            );
+            assert!((spec.min..=spec.max).contains(&value), "{} = {value}", spec.key);
         }
         assert_eq!(patch.validate(), Ok(()));
     }
@@ -291,9 +253,7 @@ mod tests {
                     1002 => f32::NEG_INFINITY,
                     _ => f32::from(u16::try_from(*pick).unwrap_or(0)) / 100.0 - 5.0,
                 };
-                let accepted = param(*id).is_some_and(|spec| {
-                    value.is_finite() && (spec.min..=spec.max).contains(&value)
-                });
+                let accepted = param(*id).is_some_and(|spec| value.is_finite() && (spec.min..=spec.max).contains(&value));
                 match Patch::default().with(*id, value) {
                     Ok(patch) => accepted && patch.get(*id) == Some(value),
                     Err(InvalidPatch) => !accepted,

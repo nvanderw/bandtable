@@ -46,16 +46,9 @@ macro_rules! check {
 /// # Panics
 ///
 /// Panics with the [`Failure`] report when the property does not hold, which is how a test fails.
-#[expect(
-    clippy::panic,
-    reason = "a failing property must fail the test that called it"
-)]
-pub fn check_with<T, R>(
-    config: &Config,
-    name: &str,
-    generator: impl Fn(&mut Source) -> T,
-    property: impl Fn(&T) -> R,
-) where
+#[expect(clippy::panic, reason = "a failing property must fail the test that called it")]
+pub fn check_with<T, R>(config: &Config, name: &str, generator: impl Fn(&mut Source) -> T, property: impl Fn(&T) -> R)
+where
     T: core::fmt::Debug,
     R: Property,
 {

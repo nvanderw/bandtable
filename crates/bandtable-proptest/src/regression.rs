@@ -24,10 +24,7 @@ fn parse_line(line: &str) -> Option<Vec<u64>> {
     if content == "-" {
         return Some(Vec::new());
     }
-    content
-        .split_whitespace()
-        .map(|word| word.parse::<u64>().ok())
-        .collect()
+    content.split_whitespace().map(|word| word.parse::<u64>().ok()).collect()
 }
 
 /// Formats one sequence as a file line, without the newline.
@@ -95,9 +92,6 @@ mod tests {
 
     #[test]
     fn a_missing_file_has_no_sequences() {
-        assert_eq!(
-            read(Path::new("definitely/not/here.txt")),
-            Vec::<Vec<u64>>::new()
-        );
+        assert_eq!(read(Path::new("definitely/not/here.txt")), Vec::<Vec<u64>>::new());
     }
 }

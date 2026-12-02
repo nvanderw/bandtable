@@ -48,6 +48,9 @@ impl Status {
     }
 }
 
+/// A rendered planar stereo audio slice pair `(left, right)`.
+pub type StereoBlock<'a> = (&'a [f32], &'a [f32]);
+
 /// A note to schedule, in seconds from the next sample to render.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NoteRequest {
@@ -154,13 +157,12 @@ impl Engine {
     /// Renders `frames` frames into the internal buffer and returns the left and right channels,
     /// or `None` if `frames` is more than [`RENDER_QUANTUM`]. The buffer is planar: the left
     /// channel at its start, the right [`RENDER_QUANTUM`] samples after it.
-    pub fn render(&mut self, frames: usize) -> Option<(&[f32], &[f32])> {
+    pub fn render(&mut self, frames: usize) -> Option<StereoBlock<'_>> {
         if frames > RENDER_QUANTUM {
             return None;
         }
         let (left_half, right_half) = self.buffer.split_at_mut(RENDER_QUANTUM);
-        self.synth
-            .render(left_half.get_mut(..frames)?, right_half.get_mut(..frames)?);
+        self.synth.render(left_half.get_mut(..frames)?, right_half.get_mut(..frames)?);
         let (left, right) = self.buffer.split_at(RENDER_QUANTUM);
         Some((left.get(..frames)?, right.get(..frames)?))
     }
@@ -235,11 +237,7 @@ mod tests {
         let mut peaks = (0.0_f32, 0.0_f32);
         for _ in 0..quanta {
             let (left, right) = engine.render(RENDER_QUANTUM).unwrap();
-            let peak = |samples: &[f32], from: f32| {
-                samples
-                    .iter()
-                    .fold(from, |peak, sample| peak.max(sample.abs()))
-            };
+            let peak = |samples: &[f32], from: f32| samples.iter().fold(from, |peak, sample| peak.max(sample.abs()));
             peaks = (peak(left, peaks.0), peak(right, peaks.1));
         }
         peaks
@@ -252,11 +250,7 @@ mod tests {
 
     /// Parameter numbers from the table, by key.
     fn param(key: &str) -> u32 {
-        mt_synth::PATCH_PARAMS
-            .iter()
-            .find(|spec| spec.key == key)
-            .unwrap()
-            .id
+        mt_synth::PATCH_PARAMS.iter().find(|spec| spec.key == key).unwrap().id
     }
 
     const PARAM_GAIN: &str = "gain";
@@ -303,25 +297,10 @@ mod tests {
     fn every_setting_of_the_table_can_be_set_at_its_ends_and_not_beyond() {
         let mut engine = Engine::new(8000.0);
         for spec in &mt_synth::PATCH_PARAMS {
-            assert_eq!(
-                engine.set_param(2, spec.id, spec.min),
-                Status::Ok,
-                "{}",
-                spec.key
-            );
-            assert_eq!(
-                engine.set_param(2, spec.id, spec.max),
-                Status::Ok,
-                "{}",
-                spec.key
-            );
+            assert_eq!(engine.set_param(2, spec.id, spec.min), Status::Ok, "{}", spec.key);
+            assert_eq!(engine.set_param(2, spec.id, spec.max), Status::Ok, "{}", spec.key);
             let beyond = spec.max + 1.0;
-            assert_eq!(
-                engine.set_param(2, spec.id, beyond),
-                Status::InvalidArgument,
-                "{}",
-                spec.key
-            );
+            assert_eq!(engine.set_param(2, spec.id, beyond), Status::InvalidArgument, "{}", spec.key);
         }
     }
 
@@ -354,19 +333,10 @@ mod tests {
     #[test]
     fn bad_patches_and_parameters_are_refused() {
         let mut engine = Engine::new(8000.0);
-        assert_eq!(
-            engine.set_param(16, param(PARAM_PAN), 0.0),
-            Status::InvalidArgument
-        );
+        assert_eq!(engine.set_param(16, param(PARAM_PAN), 0.0), Status::InvalidArgument);
         assert_eq!(engine.set_param(0, 99, 0.0), Status::InvalidArgument);
-        assert_eq!(
-            engine.set_param(0, param(PARAM_PAN), 2.0),
-            Status::InvalidArgument
-        );
-        assert_eq!(
-            engine.set_param(0, param(PARAM_GAIN), f32::NAN),
-            Status::InvalidArgument
-        );
+        assert_eq!(engine.set_param(0, param(PARAM_PAN), 2.0), Status::InvalidArgument);
+        assert_eq!(engine.set_param(0, param(PARAM_GAIN), f32::NAN), Status::InvalidArgument);
         let note = NoteRequest {
             patch: 16,
             ..request(0.0, 1.0)
@@ -394,10 +364,7 @@ mod tests {
     #[test]
     fn invalid_arguments_are_rejected_and_schedule_nothing() {
         let mut engine = Engine::new(8000.0);
-        assert_eq!(
-            engine.schedule(request(f64::NAN, 1.0)),
-            Status::InvalidArgument
-        );
+        assert_eq!(engine.schedule(request(f64::NAN, 1.0)), Status::InvalidArgument);
         assert_eq!(engine.schedule(request(-1.0, 1.0)), Status::InvalidArgument);
         assert_eq!(engine.schedule(request(2.0, 1.0)), Status::InvalidArgument);
         let mut infinite = request(0.0, 1.0);
@@ -421,12 +388,8 @@ mod tests {
     fn render_refuses_more_than_one_quantum() {
         let mut engine = Engine::new(8000.0);
         assert!(engine.render(RENDER_QUANTUM + 1).is_none());
-        let lengths =
-            |rendered: Option<(&[f32], &[f32])>| rendered.map(|(l, r)| (l.len(), r.len()));
-        assert_eq!(
-            lengths(engine.render(RENDER_QUANTUM)),
-            Some((RENDER_QUANTUM, RENDER_QUANTUM))
-        );
+        let lengths = |rendered: Option<StereoBlock<'_>>| rendered.map(|(l, r)| (l.len(), r.len()));
+        assert_eq!(lengths(engine.render(RENDER_QUANTUM)), Some((RENDER_QUANTUM, RENDER_QUANTUM)));
         assert_eq!(lengths(engine.render(0)), Some((0, 0)));
     }
 

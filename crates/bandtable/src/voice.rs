@@ -161,8 +161,7 @@ impl Voice {
     /// Takes the envelopes' times and the LFO rate from `config`, as of `version`.
     fn adopt(&mut self, config: &VoiceConfig, version: u32) {
         self.amplitude.configure(config.amplitude, self.sample_rate);
-        self.morph_envelope
-            .configure(config.morph_envelope, self.sample_rate);
+        self.morph_envelope.configure(config.morph_envelope, self.sample_rate);
         self.lfo_increment = f64::from(config.lfo_rate_hz) / f64::from(self.sample_rate);
         self.version = version;
     }
@@ -186,8 +185,7 @@ impl Voice {
             lfo_depth: config.lfo_depth,
         };
         self.oscillator.reset();
-        self.oscillator
-            .set_frequency(params.frequency_hz, self.sample_rate);
+        self.oscillator.set_frequency(params.frequency_hz, self.sample_rate);
         self.lfo_phase = 0.0;
         self.amplitude.note_on();
         self.morph_envelope.reset();
@@ -230,12 +228,7 @@ impl Voice {
     }
 
     /// Adds this voice's next `out.len()` samples to `out`, with its patch's current settings.
-    pub(crate) fn render_add<'a>(
-        &mut self,
-        out: &mut [f32],
-        tables: impl Into<TableSet<'a>>,
-        patches: &PatchTable,
-    ) {
+    pub(crate) fn render_add<'a>(&mut self, out: &mut [f32], tables: impl Into<TableSet<'a>>, patches: &PatchTable) {
         let tables = tables.into();
         let mut fade = tables.leaving;
         let mut config = patches.get(self.patch).voice;
@@ -275,12 +268,7 @@ impl Voice {
     }
 
     /// One sample of the note, its live settings moved one step toward `config`'s.
-    fn next_sample(
-        &mut self,
-        tables: &Wavetables,
-        fade: Option<&mut Fade<'_>>,
-        config: &VoiceConfig,
-    ) -> f32 {
+    fn next_sample(&mut self, tables: &Wavetables, fade: Option<&mut Fade<'_>>, config: &VoiceConfig) -> f32 {
         let live = &mut self.live;
         live.morph += (config.morph - live.morph) * self.smoothing;
         live.morph_depth += (config.morph_depth - live.morph_depth) * self.smoothing;
@@ -294,10 +282,7 @@ impl Voice {
         }
         let morph = (live.morph + live.morph_depth * morph_level + lfo).clamp(0.0, MAX_MORPH);
         let sample = match fade {
-            Some(fade) => {
-                self.oscillator
-                    .next_sample_fading(tables, fade, (self.table_index, morph))
-            }
+            Some(fade) => self.oscillator.next_sample_fading(tables, fade, (self.table_index, morph)),
             None => self.oscillator.next_sample(tables, self.table_index, morph),
         };
         sample * level * self.velocity
@@ -354,12 +339,7 @@ mod tests {
         }
     }
 
-    fn render(
-        voice: &mut Voice,
-        tables: &Wavetables,
-        table: &PatchTable,
-        count: usize,
-    ) -> Vec<f32> {
+    fn render(voice: &mut Voice, tables: &Wavetables, table: &PatchTable, count: usize) -> Vec<f32> {
         let mut out = vec![0.0; count];
         voice.render_add(&mut out, tables, table);
         out
@@ -369,31 +349,19 @@ mod tests {
     fn a_free_voice_adds_nothing() {
         let (mut voice, tables, table) = voice();
         assert!(voice.is_free());
-        assert!(
-            render(&mut voice, &tables, &table, 100)
-                .iter()
-                .all(|s| *s == 0.0)
-        );
+        assert!(render(&mut voice, &tables, &table, 100).iter().all(|s| *s == 0.0));
     }
 
     #[test]
     fn a_started_voice_sounds_and_a_released_one_falls_silent_and_frees_itself() {
         let (mut voice, tables, table) = voice();
         voice.start(params(1, 440.0, &tables), 0, &table);
-        assert!(
-            render(&mut voice, &tables, &table, 2000)
-                .iter()
-                .any(|s| s.abs() > 0.05)
-        );
+        assert!(render(&mut voice, &tables, &table, 2000).iter().any(|s| s.abs() > 0.05));
         voice.release();
         assert!(voice.is_released());
         render(&mut voice, &tables, &table, 4000);
         assert!(voice.is_free());
-        assert!(
-            render(&mut voice, &tables, &table, 100)
-                .iter()
-                .all(|s| *s == 0.0)
-        );
+        assert!(render(&mut voice, &tables, &table, 100).iter().all(|s| *s == 0.0));
     }
 
     #[test]
@@ -469,10 +437,7 @@ mod tests {
             positions.push(voice.live.morph);
             render(&mut voice, &tables, &table, 1);
         }
-        assert!(
-            (positions[0] - steady.voice.morph).abs() < 1e-6,
-            "no jump at the change"
-        );
+        assert!((positions[0] - steady.voice.morph).abs() < 1e-6, "no jump at the change");
         assert!(positions.windows(2).all(|pair| {
             let step = pair[1] - pair[0];
             (0.0..=largest_step + 1e-6).contains(&step)
@@ -480,12 +445,7 @@ mod tests {
         assert!((positions.last().unwrap() - 3.0).abs() < 1e-3, "it arrives");
         // And the new shape is heard: a saw differs from the sine-ish start.
         let after = render(&mut voice, &tables, &table, 400);
-        assert!(
-            before[..400]
-                .iter()
-                .zip(&after)
-                .any(|(a, b)| (a - b).abs() > 0.1)
-        );
+        assert!(before[..400].iter().zip(&after).any(|(a, b)| (a - b).abs() > 0.1));
     }
 
     #[test]

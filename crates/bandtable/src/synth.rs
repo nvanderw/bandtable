@@ -15,9 +15,7 @@ use crate::cast::{frames_to_f64, index_to_f64, narrow, seconds_to_frames};
 use crate::event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 use crate::limiter::Limiter;
 use crate::oscillator::morphed_sample;
-use crate::patch::{
-    InvalidPatch, PATCH_COUNT, Patch, PatchId, PatchTable, SMOOTHING_SECONDS, Smoothed,
-};
+use crate::patch::{InvalidPatch, PATCH_COUNT, Patch, PatchId, PatchTable, SMOOTHING_SECONDS, Smoothed};
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
 use crate::voice::{NoteParams, VoiceConfig};
 use crate::voice_pool::VoicePool;
@@ -123,12 +121,9 @@ impl Synth {
             builder: TableBuilder::new(config.kernel),
             requested: config.kernel,
             switch: Switch::Idle,
-            fade_frames: usize::try_from(seconds_to_frames(
-                f64::from(FADE_SECONDS),
-                f64::from(sample_rate),
-            ))
-            .unwrap_or(1)
-            .max(1),
+            fade_frames: usize::try_from(seconds_to_frames(f64::from(FADE_SECONDS), f64::from(sample_rate)))
+                .unwrap_or(1)
+                .max(1),
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
@@ -292,18 +287,10 @@ impl Synth {
             if position >= frames {
                 break;
             }
-            let segment_end_frame = self
-                .queue
-                .peek()
-                .map_or(block_end, |event| event.frame.min(block_end));
-            let segment_length =
-                usize::try_from(segment_end_frame.saturating_sub(now)).unwrap_or(frames);
-            let end = position
-                .saturating_add(segment_length.clamp(1, MAX_SEGMENT))
-                .min(frames);
-            if let (Some(left), Some(right)) =
-                (left.get_mut(position..end), right.get_mut(position..end))
-            {
+            let segment_end_frame = self.queue.peek().map_or(block_end, |event| event.frame.min(block_end));
+            let segment_length = usize::try_from(segment_end_frame.saturating_sub(now)).unwrap_or(frames);
+            let end = position.saturating_add(segment_length.clamp(1, MAX_SEGMENT)).min(frames);
+            if let (Some(left), Some(right)) = (left.get_mut(position..end), right.get_mut(position..end)) {
                 self.render_segment(left, right);
             }
             position = end;
@@ -336,12 +323,7 @@ impl Synth {
 
     /// Applies every queued event due at or before `now`.
     fn apply_due(&mut self, now: u64) {
-        while let Some(event) = self
-            .queue
-            .peek()
-            .copied()
-            .filter(|event| event.frame <= now)
-        {
+        while let Some(event) = self.queue.peek().copied().filter(|event| event.frame <= now) {
             self.queue.pop();
             self.apply(event.kind);
         }
@@ -355,8 +337,7 @@ impl Synth {
         let length = left.len();
         // Each patch's gains move toward their settings by this segment's share of the
         // smoothing time, and are ramped linearly across it.
-        let fraction =
-            narrow(index_to_f64(length) / f64::from(SMOOTHING_SECONDS * self.sample_rate));
+        let fraction = narrow(index_to_f64(length) / f64::from(SMOOTHING_SECONDS * self.sample_rate));
         let mut ramps = [([0.0_f32; 2], [0.0_f32; 2]); PATCH_COUNT];
         for (ramp, gains) in ramps.iter_mut().zip(self.gains.iter_mut()) {
             *ramp = gains.advance(fraction);
@@ -381,11 +362,10 @@ impl Synth {
             }
             Switch::Idle | Switch::Building => TableSet::from(&self.tables),
         };
-        self.pool
-            .render_each(scratch, (tables, &self.patches), |patch, samples| {
-                let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
-                mix_into(left, right, samples, (start, end, step));
-            });
+        self.pool.render_each(scratch, (tables, &self.patches), |patch, samples| {
+            let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
+            mix_into(left, right, samples, (start, end, step));
+        });
         if let Switch::Fading { frames } = self.switch {
             let done = frames.saturating_add(length);
             if done >= self.fade_frames {
@@ -397,10 +377,9 @@ impl Synth {
         }
         // Master gain, then the reverb, then the limiter, last (docs/synth.md).
         for (sample_left, sample_right) in left.iter_mut().zip(right.iter_mut()) {
-            let wet = self.reverb.process([
-                *sample_left * self.master_gain,
-                *sample_right * self.master_gain,
-            ]);
+            let wet = self
+                .reverb
+                .process([*sample_left * self.master_gain, *sample_right * self.master_gain]);
             [*sample_left, *sample_right] = self.limiter.process(wet);
         }
     }
@@ -413,9 +392,7 @@ impl Synth {
                 velocity,
                 patch,
             } => {
-                if let Some(table_index) =
-                    self.tables.table_index_for(frequency_hz, self.sample_rate)
-                {
+                if let Some(table_index) = self.tables.table_index_for(frequency_hz, self.sample_rate) {
                     let params = NoteParams {
                         key,
                         table_index,
@@ -436,12 +413,7 @@ impl Synth {
 
 /// Adds one voice's samples to both channels, with its patch's gains ramped linearly from
 /// `start` to `end` across the segment (`step` is one over the segment's length).
-fn mix_into(
-    left: &mut [f32],
-    right: &mut [f32],
-    samples: &[f32],
-    (start, end, step): ([f32; 2], [f32; 2], f32),
-) {
+fn mix_into(left: &mut [f32], right: &mut [f32], samples: &[f32], (start, end, step): ([f32; 2], [f32; 2], f32)) {
     let mut ramp = 0.0_f32;
     let [start_left, start_right] = start;
     let [end_left, end_right] = end;
@@ -552,11 +524,7 @@ mod tests {
         let mut synth = small();
         synth.schedule(on(0, 1, 440.0)).unwrap();
         let (left, right) = render_stereo(&mut synth, 400);
-        assert!(
-            left.iter()
-                .zip(&right)
-                .all(|(l, r)| l.to_bits() == r.to_bits())
-        );
+        assert!(left.iter().zip(&right).all(|(l, r)| l.to_bits() == r.to_bits()));
         assert!(left.iter().any(|s| s.abs() > 0.01));
     }
 
@@ -627,10 +595,7 @@ mod tests {
         // The left channel fades out over the smoothing time rather than dropping to zero.
         let level = |samples: &[f32]| samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
         let early = level(&after[..8]);
-        assert!(
-            early > 0.5 * level(&before[1900..]),
-            "faded too fast: {early}"
-        );
+        assert!(early > 0.5 * level(&before[1900..]), "faded too fast: {early}");
         assert!(level(&after[1500..]) < 1e-4, "did not reach the right");
     }
 
@@ -658,12 +623,7 @@ mod tests {
 
     #[test]
     fn the_result_does_not_depend_on_how_the_blocks_are_cut() {
-        let events = [
-            on(10, 1, 440.0),
-            on(333, 2, 660.0),
-            off(700, 1),
-            off(1200, 2),
-        ];
+        let events = [on(10, 1, 440.0), on(333, 2, 660.0), off(700, 1), off(1200, 2)];
         let mut whole = small();
         let mut cut = small();
         for event in events {
@@ -737,11 +697,7 @@ mod tests {
         let mut synth = Synth::new(config, RATE);
         for key in 0..16 {
             synth
-                .schedule(on(
-                    0,
-                    key,
-                    200.0 + f32::from(u8::try_from(key).unwrap_or(0)),
-                ))
+                .schedule(on(0, key, 200.0 + f32::from(u8::try_from(key).unwrap_or(0))))
                 .unwrap();
         }
         let out = render(&mut synth, 4000);
@@ -871,10 +827,7 @@ mod tests {
         synth.set_kernel(Kernel::Jackson);
         render(&mut synth, 128);
         assert_eq!(synth.builder.kernel(), Kernel::Jackson);
-        assert_eq!(
-            synth.builder.rows(),
-            u64::try_from(BUILD_ROWS_PER_RENDER).unwrap()
-        );
+        assert_eq!(synth.builder.rows(), u64::try_from(BUILD_ROWS_PER_RENDER).unwrap());
         // Asking for the kernel already in use drops the half-built set.
         synth.set_kernel(Kernel::Dirichlet);
         render(&mut synth, 128);
@@ -900,11 +853,7 @@ mod tests {
         assert!(matches!(synth.switch, Switch::Fading { .. }));
         synth.set_kernel(Kernel::Gaussian);
         render_until(&mut synth, |synth| synth.kernel() == Kernel::Gaussian);
-        assert!(
-            synth
-                .tables
-                .same_samples(&Wavetables::new(Kernel::Gaussian))
-        );
+        assert!(synth.tables.same_samples(&Wavetables::new(Kernel::Gaussian)));
     }
 
     #[test]
@@ -938,12 +887,7 @@ mod tests {
             render_until(&mut synth, |synth| synth.kernel() == Kernel::RaisedCosine).0
         };
         let (first, second) = (run(), run());
-        assert!(
-            first
-                .iter()
-                .zip(&second)
-                .all(|(a, b)| a.to_bits() == b.to_bits())
-        );
+        assert!(first.iter().zip(&second).all(|(a, b)| a.to_bits() == b.to_bits()));
     }
 
     #[test]

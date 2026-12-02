@@ -16,12 +16,7 @@ pub struct Preset {
     pub voice: VoiceConfig,
 }
 
-const fn adsr(
-    attack_seconds: f32,
-    decay_seconds: f32,
-    sustain: f32,
-    release_seconds: f32,
-) -> AdsrConfig {
+const fn adsr(attack_seconds: f32, decay_seconds: f32, sustain: f32, release_seconds: f32) -> AdsrConfig {
     AdsrConfig {
         attack_seconds,
         decay_seconds,

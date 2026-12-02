@@ -160,10 +160,7 @@ mod tests {
         for (frame, key) in [(30, 1), (10, 2), (20, 3), (10, 4), (30, 5)] {
             queue.push(off(frame, key)).unwrap();
         }
-        assert_eq!(
-            drained(&mut queue),
-            vec![(10, 2), (10, 4), (20, 3), (30, 1), (30, 5)]
-        );
+        assert_eq!(drained(&mut queue), vec![(10, 2), (10, 4), (20, 3), (30, 1), (30, 5)]);
         assert!(queue.is_empty());
     }
 
@@ -203,10 +200,7 @@ mod tests {
             |frames| {
                 let mut queue = EventQueue::with_capacity(64);
                 for (key, frame) in frames.iter().enumerate() {
-                    let _ = queue.push(off(
-                        u64::try_from(*frame).unwrap_or(0),
-                        u32::try_from(key).unwrap_or(0),
-                    ));
+                    let _ = queue.push(off(u64::try_from(*frame).unwrap_or(0), u32::try_from(key).unwrap_or(0)));
                 }
                 let popped = drained(&mut queue);
                 popped.windows(2).all(|pair| pair[0].0 <= pair[1].0) && popped.len() == frames.len()

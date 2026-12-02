@@ -87,21 +87,11 @@ pub(crate) fn lookup(table: &[f32], phase: f64) -> f32 {
 }
 
 /// The blend of two neighbouring shapes at `morph`: position 1.5 is half triangle, half square.
-pub(crate) fn morphed_sample(
-    tables: &Wavetables,
-    table_index: usize,
-    morph: f32,
-    phase: f64,
-) -> f32 {
+pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, morph: f32, phase: f64) -> f32 {
     let position = morph.clamp(0.0, MAX_MORPH);
     let lower = floor_index(f64::from(position)).min(2);
     let weight = position - narrow(index_to_f64(lower));
-    let shape_at = |offset: usize| {
-        Shape::ALL
-            .get(lower.saturating_add(offset))
-            .copied()
-            .unwrap_or(Shape::Saw)
-    };
+    let shape_at = |offset: usize| Shape::ALL.get(lower.saturating_add(offset)).copied().unwrap_or(Shape::Saw);
     let first = lookup(tables.table(shape_at(0), table_index), phase);
     let second = lookup(tables.table(shape_at(1), table_index), phase);
     first + (second - first) * weight
@@ -118,13 +108,9 @@ mod tests {
         oscillator.set_frequency(1000.0, 48_000.0);
         let index = tables.table_index_for(1000.0, 48_000.0).unwrap();
         for step in 0..200_u32 {
-            let expected =
-                libm::sin(2.0 * core::f64::consts::PI * 1000.0 * f64::from(step) / 48_000.0);
+            let expected = libm::sin(2.0 * core::f64::consts::PI * 1000.0 * f64::from(step) / 48_000.0);
             let got = oscillator.next_sample(&tables, index, 0.0);
-            assert!(
-                (f64::from(got) - expected).abs() < 1e-4,
-                "step {step}: {got} vs {expected}"
-            );
+            assert!((f64::from(got) - expected).abs() < 1e-4, "step {step}: {got} vs {expected}");
         }
     }
 

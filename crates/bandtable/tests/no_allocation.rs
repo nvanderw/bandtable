@@ -123,10 +123,7 @@ mod tests {
         // The counter must see an allocation at all, or "zero" below would prove nothing.
         let probe = allocations();
         drop(std::hint::black_box(Vec::<u8>::with_capacity(16)));
-        assert!(
-            allocations() > probe,
-            "the counting allocator is not counting"
-        );
+        assert!(allocations() > probe, "the counting allocator is not counting");
 
         let before = allocations();
         // More notes than voices, so stealing and its fade-out are exercised too.

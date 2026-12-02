@@ -36,22 +36,14 @@ impl Config {
     /// and the seed offset overridable through `MT_PROP_CASES` and `MT_PROP_SEED`.
     #[must_use]
     pub fn for_crate(manifest_dir: &str) -> Self {
-        let from_env = |key: &str| {
-            std::env::var(key)
-                .ok()
-                .and_then(|text| text.parse::<u64>().ok())
-        };
+        let from_env = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
         Self {
             cases: from_env("MT_PROP_CASES")
                 .and_then(|cases| u32::try_from(cases).ok())
                 .unwrap_or(DEFAULT_CASES),
             seed_offset: from_env("MT_PROP_SEED").unwrap_or(0),
             shrink_budget: DEFAULT_SHRINK_BUDGET,
-            regression_dir: Some(
-                PathBuf::from(manifest_dir)
-                    .join("tests")
-                    .join("regressions"),
-            ),
+            regression_dir: Some(PathBuf::from(manifest_dir).join("tests").join("regressions")),
         }
     }
 
@@ -164,10 +156,7 @@ fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
         .downcast_ref::<&str>()
         .map(|text| (*text).to_owned())
         .or_else(|| payload.downcast_ref::<String>().cloned())
-        .map_or_else(
-            || "the property panicked".to_owned(),
-            |text| format!("panicked: {text}"),
-        )
+        .map_or_else(|| "the property panicked".to_owned(), |text| format!("panicked: {text}"))
 }
 
 /// Runs a property. Regression cases come first, then `config.cases` random ones.
@@ -272,12 +261,9 @@ mod tests {
 
     #[test]
     fn result_properties_report_their_error() {
-        let failure = run(
-            &Config::in_memory(50),
-            "result_property",
-            Source::bool,
-            |_| Err::<(), _>("always wrong"),
-        )
+        let failure = run(&Config::in_memory(50), "result_property", Source::bool, |_| {
+            Err::<(), _>("always wrong")
+        })
         .unwrap_err();
         assert_eq!(failure.message, "always wrong");
     }
@@ -297,8 +283,7 @@ mod tests {
 
     #[test]
     fn regression_cases_are_replayed_first_and_failures_are_recorded() {
-        let directory =
-            std::env::temp_dir().join(format!("mt-proptest-run-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("mt-proptest-run-{}", std::process::id()));
         let config = Config {
             regression_dir: Some(directory.clone()),
             ..Config::in_memory(300)

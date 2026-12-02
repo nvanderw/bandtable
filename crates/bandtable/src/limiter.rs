@@ -66,9 +66,7 @@ impl Limiter {
     pub(crate) fn new(sample_rate: f32) -> Self {
         let frames = seconds_to_frames(LOOKAHEAD_SECONDS, f64::from(sample_rate));
         // At least two, so that the delay line has a sample in it.
-        let length = usize::try_from(frames)
-            .unwrap_or(usize::MAX)
-            .clamp(2, 65_536);
+        let length = usize::try_from(frames).unwrap_or(usize::MAX).clamp(2, 65_536);
         Self {
             release_step: (1.0 / (RELEASE_SECONDS * sample_rate)).clamp(0.0, 1.0),
             gain: 1.0,
@@ -102,11 +100,7 @@ impl Limiter {
     pub(crate) fn process(&mut self, input: [f32; 2]) -> [f32; 2] {
         let [left, right] = input;
         let magnitude = left.abs().max(right.abs());
-        let needed = if magnitude > THRESHOLD {
-            THRESHOLD / magnitude
-        } else {
-            1.0
-        };
+        let needed = if magnitude > THRESHOLD { THRESHOLD / magnitude } else { 1.0 };
         self.gain = if needed < self.gain {
             needed
         } else {
@@ -127,10 +121,7 @@ impl Limiter {
             .get_mut(self.delay_position)
             .map_or(input, |slot| core::mem::replace(slot, input));
         self.delay_position = next_position(self.delay_position, self.delayed.len());
-        [
-            (out_left * mean).clamp(-1.0, 1.0),
-            (out_right * mean).clamp(-1.0, 1.0),
-        ]
+        [(out_left * mean).clamp(-1.0, 1.0), (out_right * mean).clamp(-1.0, 1.0)]
     }
 }
 
@@ -150,10 +141,7 @@ mod tests {
 
     /// The same signal in both channels; returns the left output.
     fn run(limiter: &mut Limiter, input: &[f32]) -> Vec<f32> {
-        input
-            .iter()
-            .map(|&sample| limiter.process([sample, sample])[0])
-            .collect()
+        input.iter().map(|&sample| limiter.process([sample, sample])[0]).collect()
     }
 
     fn run_stereo(limiter: &mut Limiter, input: &[[f32; 2]]) -> Vec<[f32; 2]> {
@@ -172,35 +160,29 @@ mod tests {
 
     #[test]
     fn neither_channel_ever_exceeds_the_threshold() {
-        mt_proptest::check!(
-            "synth_limiter_bounded_stereo",
-            |source| stereo(source, 30_000),
-            |input| {
-                let mut limiter = Limiter::new(RATE);
-                run_stereo(&mut limiter, input)
-                    .iter()
-                    .flatten()
-                    .all(|sample| sample.abs() <= THRESHOLD + 1e-5)
-            }
-        );
+        mt_proptest::check!("synth_limiter_bounded_stereo", |source| stereo(source, 30_000), |input| {
+            let mut limiter = Limiter::new(RATE);
+            run_stereo(&mut limiter, input)
+                .iter()
+                .flatten()
+                .all(|sample| sample.abs() <= THRESHOLD + 1e-5)
+        });
     }
 
     #[test]
     fn a_signal_below_the_threshold_comes_out_unchanged_only_later() {
-        mt_proptest::check!(
-            "synth_limiter_transparent_stereo",
-            |source| stereo(source, 90),
-            |input| {
-                let mut limiter = Limiter::new(RATE);
-                let latency = limiter.latency();
-                let output = run_stereo(&mut limiter, input);
-                let silent_start = output.iter().take(latency).flatten().all(|s| *s == 0.0);
-                let delayed = output.iter().skip(latency).zip(input).all(|(out, inp)| {
-                    out[0].to_bits() == inp[0].to_bits() && out[1].to_bits() == inp[1].to_bits()
-                });
-                silent_start && delayed
-            }
-        );
+        mt_proptest::check!("synth_limiter_transparent_stereo", |source| stereo(source, 90), |input| {
+            let mut limiter = Limiter::new(RATE);
+            let latency = limiter.latency();
+            let output = run_stereo(&mut limiter, input);
+            let silent_start = output.iter().take(latency).flatten().all(|s| *s == 0.0);
+            let delayed = output
+                .iter()
+                .skip(latency)
+                .zip(input)
+                .all(|(out, inp)| out[0].to_bits() == inp[0].to_bits() && out[1].to_bits() == inp[1].to_bits());
+            silent_start && delayed
+        });
     }
 
     #[test]

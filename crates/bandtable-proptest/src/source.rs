@@ -91,9 +91,7 @@ impl Source {
 
     /// An `i64` in `low..=high`, shrinking toward `low`. Panics-free: if `high < low`, returns `low`.
     pub fn i64_in(&mut self, low: i64, high: i64) -> i64 {
-        let span = i128::from(high)
-            .saturating_sub(i128::from(low))
-            .saturating_add(1);
+        let span = i128::from(high).saturating_sub(i128::from(low)).saturating_add(1);
         let Ok(count) = u64::try_from(span) else {
             // The span is empty (`high < low`) or covers all of `i64` plus one.
             return if span <= 0 {
@@ -117,11 +115,7 @@ impl Source {
         let low64 = u64::try_from(low).unwrap_or(u64::MAX);
         let high64 = u64::try_from(high).unwrap_or(u64::MAX);
         let span = high64.saturating_sub(low64).saturating_add(1);
-        let offset = if span == 0 {
-            self.any_u64()
-        } else {
-            self.below(span)
-        };
+        let offset = if span == 0 { self.any_u64() } else { self.below(span) };
         usize::try_from(low64.saturating_add(offset)).unwrap_or(low)
     }
 
@@ -143,12 +137,7 @@ impl Source {
     }
 
     /// A vector of between `min_len` and `max_len` elements, shrinking toward shorter.
-    pub fn vec_of<T>(
-        &mut self,
-        min_len: usize,
-        max_len: usize,
-        mut element: impl FnMut(&mut Self) -> T,
-    ) -> Vec<T> {
+    pub fn vec_of<T>(&mut self, min_len: usize, max_len: usize, mut element: impl FnMut(&mut Self) -> T) -> Vec<T> {
         let length = self.usize_in(min_len, max_len.max(min_len));
         let mut items = Vec::with_capacity(length.min(1024));
         for _ in 0..length {

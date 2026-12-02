@@ -9,11 +9,7 @@
 #![no_std]
 // `clippy::std_instead_of_core` and friends would flag every `std` crate, so they are denied
 // here only, where `no_std` makes them meaningful (see the workspace lint table).
-#![deny(
-    clippy::std_instead_of_core,
-    clippy::std_instead_of_alloc,
-    clippy::alloc_instead_of_core
-)]
+#![deny(clippy::std_instead_of_core, clippy::std_instead_of_alloc, clippy::alloc_instead_of_core)]
 
 extern crate alloc;
 #[cfg(test)]
@@ -36,12 +32,10 @@ pub use envelope::{Adsr, AdsrConfig};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use oscillator::Oscillator;
 pub use patch::{
-    Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch,
-    PatchId, Preset, SMOOTHING_SECONDS, Scale, pan_gains, param,
+    Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset,
+    SMOOTHING_SECONDS, Scale, pan_gains, param,
 };
-pub use reverb::{
-    InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, Reverb, ReverbPreset, ReverbSettings,
-};
+pub use reverb::{InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, Reverb, ReverbPreset, ReverbSettings};
 pub use synth::{BUILD_ROWS_PER_RENDER, NoteSpec, Synth, SynthConfig, note_events};
 pub use voice::{DEFAULT_VOICE, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};

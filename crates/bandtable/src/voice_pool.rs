@@ -44,13 +44,8 @@ impl VoicePool {
     /// `count` free voices with this sound. This allocates.
     #[must_use]
     pub fn new(count: usize, config: VoiceConfig, sample_rate: f32) -> Self {
-        let voices = (0..count)
-            .map(|_| Voice::new(config, sample_rate))
-            .collect();
-        Self {
-            voices,
-            next_age: 0,
-        }
+        let voices = (0..count).map(|_| Voice::new(config, sample_rate)).collect();
+        Self { voices, next_age: 0 }
     }
 
     /// The number of voices.
@@ -83,11 +78,7 @@ impl VoicePool {
     }
 
     /// Starts a note. `None` only if the pool has no voices.
-    pub(crate) fn note_on(
-        &mut self,
-        params: NoteParams,
-        patches: &PatchTable,
-    ) -> Option<Allocation> {
+    pub(crate) fn note_on(&mut self, params: NoteParams, patches: &PatchTable) -> Option<Allocation> {
         let age = self.next_age;
         self.next_age = self.next_age.wrapping_add(1);
         if let Some(slot) = self.voices.iter().position(Voice::is_free) {
@@ -175,10 +166,7 @@ mod tests {
     const RATE: f32 = 8000.0;
 
     fn pool(count: usize) -> (VoicePool, Wavetables) {
-        (
-            VoicePool::new(count, VoiceConfig::default(), RATE),
-            Wavetables::default(),
-        )
+        (VoicePool::new(count, VoiceConfig::default(), RATE), Wavetables::default())
     }
 
     fn params(key: u32, tables: &Wavetables) -> NoteParams {
@@ -239,13 +227,7 @@ mod tests {
         }
         assert!(pool.note_off(NoteKey(2)));
         let allocation = pool.on(params(4, &tables)).unwrap();
-        assert_eq!(
-            allocation,
-            Allocation {
-                slot: 1,
-                stolen: None
-            }
-        );
+        assert_eq!(allocation, Allocation { slot: 1, stolen: None });
     }
 
     #[test]
@@ -269,9 +251,11 @@ mod tests {
         assert!(!pool.note_off(NoteKey(1)));
     }
 
+    type ModelSlot = Option<(u32, bool, u64)>;
+
     /// The reference model: a slot is free, or holds `(key, released, age)`.
     struct Model {
-        slots: Vec<Option<(u32, bool, u64)>>,
+        slots: Vec<ModelSlot>,
         next_age: u64,
     }
 
@@ -329,12 +313,7 @@ mod tests {
             |source| {
                 let voices = source.usize_in(1, 5);
                 // Few distinct keys, so unisons and repeated keys are common.
-                let ops = source.vec_of(0, 80, |s| {
-                    (
-                        s.usize_in(0, 6),
-                        u32::try_from(s.usize_in(0, 3)).unwrap_or(0),
-                    )
-                });
+                let ops = source.vec_of(0, 80, |s| (s.usize_in(0, 6), u32::try_from(s.usize_in(0, 3)).unwrap_or(0)));
                 (voices, ops)
             },
             |(voices, ops)| agrees_with_model(*voices, ops)
@@ -342,13 +321,7 @@ mod tests {
     }
 
     /// Applies one operation to the pool and the model; `true` if their answers agree.
-    fn step(
-        pool: &mut VoicePool,
-        model: &mut Model,
-        tables: &Wavetables,
-        op: usize,
-        key: u32,
-    ) -> bool {
+    fn step(pool: &mut VoicePool, model: &mut Model, tables: &Wavetables, op: usize, key: u32) -> bool {
         match op {
             0..=3 => {
                 // Only a note that is cut off while still sounding is reported lost.
@@ -372,7 +345,7 @@ mod tests {
         };
         ops.iter().all(|&(op, key)| {
             let answers_agree = step(&mut pool, &mut model, &tables, op, key);
-            let observed: Vec<Option<(u32, bool, u64)>> = (0..voices)
+            let observed: Vec<ModelSlot> = (0..voices)
                 .map(|i| pool.slot(i).map(|s| (s.key.0, s.released, s.age)))
                 .collect();
             answers_agree && observed == model.slots

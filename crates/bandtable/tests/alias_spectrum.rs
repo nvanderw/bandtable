@@ -12,10 +12,7 @@
 mod tests {
     use core::f64::consts::PI;
 
-    use mt_synth::{
-        AdsrConfig, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent,
-        VoiceConfig,
-    };
+    use mt_synth::{AdsrConfig, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig};
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
 
@@ -86,26 +83,15 @@ mod tests {
             .enumerate()
             .map(|(index, sample)| {
                 let x = 2.0 * PI * real(index) / size;
-                let window = [
-                    (0.358_75, 0.0),
-                    (-0.488_29, 1.0),
-                    (0.141_28, 2.0),
-                    (-0.011_68, 3.0),
-                ]
-                .iter()
-                .map(|(coefficient, order)| coefficient * (order * x).cos())
-                .sum::<f64>();
+                let window = [(0.358_75, 0.0), (-0.488_29, 1.0), (0.141_28, 2.0), (-0.011_68, 3.0)]
+                    .iter()
+                    .map(|(coefficient, order)| coefficient * (order * x).cos())
+                    .sum::<f64>();
                 Complex::new(f64::from(*sample) * window, 0.0)
             })
             .collect();
-        FftPlanner::<f64>::new()
-            .plan_fft_forward(buffer.len())
-            .process(&mut buffer);
-        buffer
-            .iter()
-            .take(samples.len().div_euclid(2))
-            .map(|c| c.norm())
-            .collect()
+        FftPlanner::<f64>::new().plan_fft_forward(buffer.len()).process(&mut buffer);
+        buffer.iter().take(samples.len().div_euclid(2)).map(|c| c.norm()).collect()
     }
 
     /// The loudest peak that is not within the guard of a harmonic of `frequency_hz`: its level
@@ -130,14 +116,8 @@ mod tests {
                 harmonic < 1.0 || !near(bin, harmonic * fundamental_bin)
             })
             .map(|(index, magnitude)| (index, *magnitude))
-            .fold(
-                (0, 0.0_f64),
-                |best, next| if next.1 > best.1 { next } else { best },
-            );
-        (
-            20.0 * (worst / fundamental).log10(),
-            real(worst_bin) / bins_per_hz,
-        )
+            .fold((0, 0.0_f64), |best, next| if next.1 > best.1 { next } else { best });
+        (20.0 * (worst / fundamental).log10(), real(worst_bin) / bins_per_hz)
     }
 
     /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist

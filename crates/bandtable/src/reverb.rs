@@ -35,9 +35,7 @@ const LINES: usize = 8;
 
 /// The line lengths at size 1, in seconds: spread between about 30 and 75 ms, and made mutually
 /// prime in samples by [`Reverb::new`].
-const BASE_LENGTHS: [f64; LINES] = [
-    0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0599, 0.0677, 0.0731,
-];
+const BASE_LENGTHS: [f64; LINES] = [0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0599, 0.0677, 0.0731];
 
 /// The early reflections after the pre-delay: (seconds, gain); odd taps go left, even right.
 const EARLY: [(f64, f32); 8] = [
@@ -174,13 +172,8 @@ impl Reverb {
     pub fn new(sample_rate: f32) -> Self {
         let largest = settings::largest_size();
         // Room above the longest length for rounding it up to a prime.
-        let lines = BASE_LENGTHS
-            .map(|seconds| Line::new(samples(seconds * largest, sample_rate).saturating_add(64)));
-        let input_length = samples(
-            settings::largest_pre_delay() + EARLY_MAX_SECONDS,
-            sample_rate,
-        )
-        .saturating_add(2);
+        let lines = BASE_LENGTHS.map(|seconds| Line::new(samples(seconds * largest, sample_rate).saturating_add(64)));
+        let input_length = samples(settings::largest_pre_delay() + EARLY_MAX_SECONDS, sample_rate).saturating_add(2);
         let mut reverb = Self {
             sample_rate,
             settings: ReverbSettings::default(),
@@ -232,8 +225,7 @@ impl Reverb {
             line.position = line.position.min(length.saturating_sub(1));
             let decay = |seconds: f32| -> f32 {
                 // 60 dB of decay over `seconds`: the gain per pass of `length` samples.
-                let passes =
-                    f64::from(seconds) * f64::from(self.sample_rate) / index_to_f64(length);
+                let passes = f64::from(seconds) * f64::from(self.sample_rate) / index_to_f64(length);
                 narrow(libm::pow(10.0, -3.0 / passes))
             };
             let low = decay(self.settings.decay_low);
@@ -259,11 +251,7 @@ impl Reverb {
 
     /// The wet level the ramp heads for: the setting while on, 0 while off.
     const fn target(&self) -> f32 {
-        if self.settings.enabled {
-            self.settings.wet
-        } else {
-            0.0
-        }
+        if self.settings.enabled { self.settings.wet } else { 0.0 }
     }
 
     /// Takes the next dry frame and returns the dry frame plus the reverb. With the reverb off
@@ -292,11 +280,7 @@ impl Reverb {
     fn input_before(&self, offset: usize) -> f32 {
         let length = self.input.len().max(1);
         let back = offset.min(length.saturating_sub(1));
-        let index = self
-            .input_position
-            .wrapping_add(length)
-            .wrapping_sub(back)
-            .rem_euclid(length);
+        let index = self.input_position.wrapping_add(length).wrapping_sub(back).rem_euclid(length);
         self.input.get(index).copied().unwrap_or(0.0)
     }
 
@@ -306,8 +290,7 @@ impl Reverb {
             *slot = input;
         }
         // A pre-delay of zero still reads the sample just written.
-        let pre_delay =
-            floor_index(f64::from(self.settings.pre_delay) * f64::from(self.sample_rate));
+        let pre_delay = floor_index(f64::from(self.settings.pre_delay) * f64::from(self.sample_rate));
         let delayed = self.input_before(pre_delay);
         let mut early = [0.0_f32; 2];
         for (tap, (seconds, gain)) in EARLY.iter().enumerate() {
@@ -317,10 +300,7 @@ impl Reverb {
                 *side += sample * gain;
             }
         }
-        self.input_position = self
-            .input_position
-            .wrapping_add(1)
-            .rem_euclid(self.input.len().max(1));
+        self.input_position = self.input_position.wrapping_add(1).rem_euclid(self.input.len().max(1));
         let late = self.network(delayed);
         [early[0] + late[0], early[1] + late[1]]
     }
@@ -333,9 +313,7 @@ impl Reverb {
         }
         let fed_back = householder(outputs);
         let mut taps = [0.0_f32; 2];
-        for (index, ((line, output), back)) in
-            self.lines.iter_mut().zip(outputs).zip(fed_back).enumerate()
-        {
+        for (index, ((line, output), back)) in self.lines.iter_mut().zip(outputs).zip(fed_back).enumerate() {
             let sign = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
             line.write(back + sign * input);
             taps[0] += LEFT_TAPS.get(index).copied().unwrap_or(0.0) * output;
@@ -392,11 +370,7 @@ mod tests {
         remaining.reverse();
         let total = remaining[0];
         let level = |index: usize| 10.0 * (remaining[index] / total).log10();
-        let at = |decibels: f64| {
-            (0..energy.len())
-                .find(|index| level(*index) <= decibels)
-                .unwrap()
-        };
+        let at = |decibels: f64| (0..energy.len()).find(|index| level(*index) <= decibels).unwrap();
         let (start, end) = (at(-5.0), at(-35.0));
         let seconds = |frames: usize| f64::from(u32::try_from(frames).unwrap()) / f64::from(rate);
         2.0 * (seconds(end) - seconds(start))
@@ -423,15 +397,11 @@ mod tests {
                 householder(unit)
             })
             .collect();
-        let dot = |a: &[f32; LINES], b: &[f32; LINES]| -> f32 {
-            a.iter().zip(b).map(|(x, y)| x * y).sum()
-        };
-        let pairs = columns.iter().enumerate().flat_map(|(i, first)| {
-            columns
-                .iter()
-                .enumerate()
-                .map(move |(j, second)| (i, j, first, second))
-        });
+        let dot = |a: &[f32; LINES], b: &[f32; LINES]| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
+        let pairs = columns
+            .iter()
+            .enumerate()
+            .flat_map(|(i, first)| columns.iter().enumerate().map(move |(j, second)| (i, j, first, second)));
         for (i, j, first, second) in pairs {
             let expected = if i == j { 1.0 } else { 0.0 };
             let product = dot(first, second);
@@ -487,10 +457,7 @@ mod tests {
     fn switched_off_the_output_is_the_input_exactly() {
         mt_proptest::check!(
             "reverb_off_is_transparent",
-            |source| source.vec_of(0, 300, |s| [
-                f32::from(s.u8()) / 255.0,
-                -f32::from(s.u8()) / 255.0
-            ]),
+            |source| source.vec_of(0, 300, |s| [f32::from(s.u8()) / 255.0, -f32::from(s.u8()) / 255.0]),
             |input| {
                 let mut reverb = Reverb::new(8000.0);
                 input.iter().all(|frame| {
@@ -575,12 +542,7 @@ mod tests {
             })
             .collect();
         let peak = levels.iter().copied().fold(0.0_f32, f32::max);
-        let last = levels
-            .iter()
-            .rev()
-            .take(200)
-            .copied()
-            .fold(0.0_f32, f32::max);
+        let last = levels.iter().rev().take(200).copied().fold(0.0_f32, f32::max);
         peak.is_finite() && last <= peak * 1e-3
     }
 
@@ -594,10 +556,7 @@ mod tests {
         assert_eq!(reverb.set(bad), Err(InvalidReverb));
         assert_eq!(reverb.settings(), ReverbSettings::default());
         assert_eq!(ReverbSettings::default().with(9, 0.0), Err(InvalidReverb));
-        assert_eq!(
-            ReverbSettings::default().with(1, f32::NAN),
-            Err(InvalidReverb)
-        );
+        assert_eq!(ReverbSettings::default().with(1, f32::NAN), Err(InvalidReverb));
         for preset in &REVERB_PRESETS {
             assert_eq!(preset.settings.validate(), Ok(()), "{}", preset.name);
         }

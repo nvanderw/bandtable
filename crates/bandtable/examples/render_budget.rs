@@ -3,16 +3,11 @@
 //!
 //! A measurement, not a test (tests never read the clock, docs/testing.md). Run it with
 //! `cargo run --release -p mt-synth --example render_budget`.
-#![expect(
-    clippy::print_stdout,
-    reason = "an example reports its measurement on the terminal"
-)]
+#![expect(clippy::print_stdout, reason = "an example reports its measurement on the terminal")]
 
 use std::time::Instant;
 
-use mt_synth::{
-    EventKind, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent,
-};
+use mt_synth::{EventKind, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
 
 const RATE: f32 = 48_000.0;
 const BLOCKS: u32 = 20_000;

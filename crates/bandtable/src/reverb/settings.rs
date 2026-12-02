@@ -102,24 +102,9 @@ const fn spec(
 pub const REVERB_PARAMS: [ParamSpec; 6] = [
     spec((0, "enabled", "On"), "", (0.0, 1.0), Scale::Linear),
     spec((1, "wet", "Level"), "", (0.0, 1.0), Scale::Linear),
-    spec(
-        (2, "decay_low", "Decay (low)"),
-        "s",
-        (0.2, 10.0),
-        Scale::Logarithmic,
-    ),
-    spec(
-        (3, "decay_high", "Decay (high)"),
-        "s",
-        (0.1, 10.0),
-        Scale::Logarithmic,
-    ),
-    spec(
-        (4, "pre_delay", "Pre-delay"),
-        "s",
-        (0.0, 0.1),
-        Scale::Linear,
-    ),
+    spec((2, "decay_low", "Decay (low)"), "s", (0.2, 10.0), Scale::Logarithmic),
+    spec((3, "decay_high", "Decay (high)"), "s", (0.1, 10.0), Scale::Logarithmic),
+    spec((4, "pre_delay", "Pre-delay"), "s", (0.0, 0.1), Scale::Linear),
     spec((5, "size", "Size"), "", (0.5, 1.5), Scale::Linear),
 ];
 
@@ -160,10 +145,7 @@ impl ReverbSettings {
     ///
     /// [`InvalidReverb`] for an unknown number, or a value not finite or out of range.
     pub fn with(mut self, id: u32, value: f32) -> Result<Self, InvalidReverb> {
-        let spec = REVERB_PARAMS
-            .iter()
-            .find(|spec| spec.id == id)
-            .ok_or(InvalidReverb)?;
+        let spec = REVERB_PARAMS.iter().find(|spec| spec.id == id).ok_or(InvalidReverb)?;
         if !value.is_finite() || value < spec.min || value > spec.max {
             return Err(InvalidReverb);
         }

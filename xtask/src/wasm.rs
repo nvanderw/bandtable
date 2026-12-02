@@ -26,25 +26,14 @@ pub(crate) fn run() -> Result<(), String> {
     let root = workspace::root()?;
     println!("xtask: wasm: cargo build -p mt-synth-wasm --release --target {TARGET}");
     let status = workspace::cargo(&root)
-        .args([
-            "build",
-            "-p",
-            "mt-synth-wasm",
-            "--release",
-            "--target",
-            TARGET,
-        ])
+        .args(["build", "-p", "mt-synth-wasm", "--release", "--target", TARGET])
         .status()
         .map_err(|error| format!("failed to start cargo: {error}"))?;
     if !status.success() {
         return Err("`wasm` failed: the WASM build did not succeed".to_owned());
     }
-    let built = target_directory(&root)
-        .join(TARGET)
-        .join("release")
-        .join(BUILT_NAME);
-    let bytes = std::fs::read(&built)
-        .map_err(|error| format!("cannot read {}: {error}", built.display()))?;
+    let built = target_directory(&root).join(TARGET).join("release").join(BUILT_NAME);
+    let bytes = std::fs::read(&built).map_err(|error| format!("cannot read {}: {error}", built.display()))?;
     check_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX))?;
     let published = root.join("web").join("public").join(PUBLISHED_NAME);
     publish(&published, &bytes)?;
@@ -74,11 +63,9 @@ fn check_size(size_bytes: u64) -> Result<(), String> {
 /// Writes the module, creating `web/public/` if it does not exist yet.
 fn publish(destination: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(directory) = destination.parent() {
-        std::fs::create_dir_all(directory)
-            .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
+        std::fs::create_dir_all(directory).map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
     }
-    std::fs::write(destination, bytes)
-        .map_err(|error| format!("cannot write {}: {error}", destination.display()))
+    std::fs::write(destination, bytes).map_err(|error| format!("cannot write {}: {error}", destination.display()))
 }
 
 #[cfg(test)]
@@ -93,8 +80,7 @@ mod tests {
 
     #[test]
     fn publish_creates_missing_directories() {
-        let directory =
-            std::env::temp_dir().join(format!("xtask-wasm-test-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("xtask-wasm-test-{}", std::process::id()));
         let destination = directory.join("public").join(PUBLISHED_NAME);
         publish(&destination, b"\0asm").unwrap();
         assert_eq!(std::fs::read(&destination).unwrap(), b"\0asm");

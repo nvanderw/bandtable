@@ -94,10 +94,7 @@ mod tests {
     fn the_same_events_render_bit_identically_twice() {
         let first = render();
         let second = render();
-        let identical = first
-            .iter()
-            .zip(&second)
-            .all(|(a, b)| a.to_bits() == b.to_bits());
+        let identical = first.iter().zip(&second).all(|(a, b)| a.to_bits() == b.to_bits());
         assert!(identical, "rendering is not deterministic");
         assert!(first.iter().any(|sample| sample.abs() > 0.05), "silent");
     }
@@ -107,10 +104,7 @@ mod tests {
         let rendered = render();
         let path = golden_path();
         if std::env::var_os("UPDATE_GOLDEN").is_some() {
-            let bytes: Vec<u8> = rendered
-                .iter()
-                .flat_map(|sample| sample.to_le_bytes())
-                .collect();
+            let bytes: Vec<u8> = rendered.iter().flat_map(|sample| sample.to_le_bytes()).collect();
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, bytes).unwrap();
         }

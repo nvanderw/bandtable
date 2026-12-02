@@ -146,10 +146,7 @@ impl PatchTable {
 
     /// Replaces a patch and moves its version on.
     pub(crate) fn set(&mut self, id: PatchId, patch: Patch) {
-        if let (Some(slot), Some(version)) = (
-            self.patches.get_mut(id.index()),
-            self.versions.get_mut(id.index()),
-        ) {
+        if let (Some(slot), Some(version)) = (self.patches.get_mut(id.index()), self.versions.get_mut(id.index())) {
             *slot = patch;
             *version = version.wrapping_add(1);
         }
@@ -189,10 +186,7 @@ impl Smoothed {
         let start = self.current;
         let [left, right] = self.current;
         let [aim_left, aim_right] = self.target;
-        self.current = [
-            left + (aim_left - left) * step,
-            right + (aim_right - right) * step,
-        ];
+        self.current = [left + (aim_left - left) * step, right + (aim_right - right) * step];
         (start, self.current)
     }
 }
@@ -208,9 +202,7 @@ mod tests {
             |source| f32::from(i16::try_from(source.i32_in(-1000, 1000)).unwrap_or(0)) / 1000.0,
             |pan| {
                 let [left, right] = pan_gains(*pan);
-                (left.mul_add(left, right * right) - 1.0).abs() < 1e-6
-                    && left >= -1e-7
-                    && right >= -1e-7
+                (left.mul_add(left, right * right) - 1.0).abs() < 1e-6 && left >= -1e-7 && right >= -1e-7
             }
         );
         let [left, right] = pan_gains(0.0);
