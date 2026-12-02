@@ -1,9 +1,9 @@
 [package]
 name = "mt-synth-wasm"
-description = "C ABI around mt-synth for the browser's AudioWorklet (no wasm-bindgen)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+description = "C ABI around mt-synth for the browser's AudioWorklet (no wasm-bindgen)."
 publish.workspace = true
 
 [lib]
