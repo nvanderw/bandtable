@@ -2,89 +2,96 @@
 // `cargo xtask wasm` into public/, which is git-ignored, so the test is skipped (with a message)
 // until it exists. `cargo xtask check` builds it before the web checks, so there it always runs.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import type { PlaybackView } from '../generated/wire';
-import { Player } from './player';
-import { KERNELS, PATCH_PARAMS } from '../generated/synth_params';
-import { RENDER_QUANTUM, SynthEngine } from './synth-engine';
+import { existsSync, readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { KERNELS, PATCH_PARAMS } from "../generated/synth_params.ts";
+import { type PlaybackView } from "../generated/wire.ts";
+import { playbackNote } from "../testing/wire.api.ts";
+import { Player } from "./player.ts";
+import { RENDER_QUANTUM, SynthEngine } from "./synth-engine.ts";
 
 /** A setting's number in the generated table. */
 function param(key: string): number {
-  const found = PATCH_PARAMS.find((spec) => spec.key === key);
+  const found = PATCH_PARAMS.find(spec => spec.key === key);
   if (found === undefined) {
     throw new Error(`no setting ${key}`);
   }
   return found.id;
 }
 
-const PARAM_GAIN = param('gain');
-const PARAM_PAN = param('pan');
+const PARAM_GAIN = param("gain");
+const PARAM_PAN = param("pan");
 
-const WASM = new URL('../../public/mt_synth.wasm', import.meta.url);
+const WASM = new URL("../../public/mt_synth.wasm", import.meta.url);
 const built = existsSync(WASM);
 
 function note(key: number, start: number, end: number, frequency: number, patch = 0): PlaybackView {
-  return {
+  return playbackNote({
     key,
-    start_seconds: start,
-    end_seconds: end,
-    frequency_hz: frequency,
+    startSeconds: start,
+    endSeconds: end,
+    frequencyHz: frequency,
     velocity: 0.8,
     patch,
-  };
+  });
 }
 
 function peak(samples: Float32Array): number {
-  return samples.reduce((largest, sample) => Math.max(largest, Math.abs(sample)), 0);
+  let largest = 0;
+  for (const sample of samples) {
+    largest = Math.max(largest, Math.abs(sample));
+  }
+  return largest;
 }
 
-describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
-  const sampleRate = 8000;
+function compiled(): WebAssembly.Module {
+  return new WebAssembly.Module(readFileSync(WASM));
+}
 
-  function compiled(): WebAssembly.Module {
-    return new WebAssembly.Module(readFileSync(WASM));
+/** Both channels of `count` quanta. */
+function renderStereo(
+  synth: { render(left: Float32Array, right: Float32Array): void },
+  count: number,
+): { left: Float32Array; right: Float32Array } {
+  const left = new Float32Array(count * RENDER_QUANTUM);
+  const right = new Float32Array(count * RENDER_QUANTUM);
+  for (let index = 0; index < count; index += 1) {
+    const blockLeft = new Float32Array(RENDER_QUANTUM);
+    const blockRight = new Float32Array(RENDER_QUANTUM);
+    synth.render(blockLeft, blockRight);
+    left.set(blockLeft, index * RENDER_QUANTUM);
+    right.set(blockRight, index * RENDER_QUANTUM);
   }
+  return { left, right };
+}
+
+/** The left channel (every patch is centred unless a test pans one, so the right is equal). */
+function renderQuanta(synth: Player, count: number): Float32Array {
+  return renderStereo(synth, count).left;
+}
+
+describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
+  const sampleRate = 8000;
 
   function engine(): Player {
     return new Player(new SynthEngine(compiled(), sampleRate), sampleRate);
   }
 
-  /** Both channels of `count` quanta. */
-  function renderStereo(
-    synth: { render(left: Float32Array, right: Float32Array): void },
-    count: number,
-  ): { left: Float32Array; right: Float32Array } {
-    const left = new Float32Array(count * RENDER_QUANTUM);
-    const right = new Float32Array(count * RENDER_QUANTUM);
-    for (let index = 0; index < count; index += 1) {
-      const blockLeft = new Float32Array(RENDER_QUANTUM);
-      const blockRight = new Float32Array(RENDER_QUANTUM);
-      synth.render(blockLeft, blockRight);
-      left.set(blockLeft, index * RENDER_QUANTUM);
-      right.set(blockRight, index * RENDER_QUANTUM);
-    }
-    return { left, right };
-  }
-
-  /** The left channel (every patch is centred unless a test pans one, so the right is equal). */
-  function renderQuanta(synth: Player, count: number): Float32Array {
-    return renderStereo(synth, count).left;
-  }
-
-  it('needs no imports, because an AudioWorklet cannot provide any', () => {
+  it("needs no imports, because an AudioWorklet cannot provide any", () => {
     expect(WebAssembly.Module.imports(compiled())).toEqual([]);
   });
 
-  it('speaks the ABI version the page expects, and renders a centred note equally in both channels', () => {
+  it("speaks the ABI version the page expects, and renders a centred note equally in both channels", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.schedule(note(1, 0, 1, 440), 0, 1)).toBe(true);
     const { left, right } = renderStereo(synth, 10);
     expect(peak(left)).toBeGreaterThan(0.01);
-    expect(Array.from(left)).toEqual(Array.from(right));
+    expect([...left]).toEqual([...right]);
   });
 
-  it('places a patch panned hard right only in the right channel', () => {
+  it("places a patch panned hard right only in the right channel", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.setParam(4, PARAM_PAN, 1)).toBe(true);
     synth.stop();
@@ -96,7 +103,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(synth.setParam(16, PARAM_GAIN, 1)).toBe(false);
   });
 
-  it('accepts every setting of the generated table at both ends of its range', () => {
+  it("accepts every setting of the generated table at both ends of its range", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     for (const spec of PATCH_PARAMS) {
       expect(synth.setParam(1, spec.id, spec.min), spec.key).toBe(true);
@@ -105,16 +112,16 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     }
   });
 
-  it('draws a cycle of the wavetable: a sine at 0, something else at 3', () => {
+  it("draws a cycle of the wavetable: a sine at 0, something else at 3", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     const sine = synth.wavePreview(0, 128);
     expect(sine).toHaveLength(128);
     expect(sine[32]).toBeGreaterThan(0.9);
     const saw = synth.wavePreview(3, 128);
-    expect(Array.from(saw)).not.toEqual(Array.from(sine));
+    expect([...saw]).not.toEqual([...sine]);
   });
 
-  it('switches the summation kernel over render calls, and a preview then shows it', () => {
+  it("switches the summation kernel over render calls, and a preview then shows it", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.kernel()).toBe(0);
     const square = synth.wavePreview(2, 240);
@@ -125,23 +132,23 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(synth.settleKernel(1)).toBe(true);
     expect(synth.kernel()).toBe(1);
     const tapered = synth.wavePreview(2, 240);
-    expect(Array.from(tapered)).not.toEqual(Array.from(square));
+    expect([...tapered]).not.toEqual([...square]);
     // The plain sum rings above the ideal square's height; Fejér's positive kernel does not.
     expect(peak(square)).toBeGreaterThan(peak(tapered));
   });
 
-  it('a changed wavetable position changes the sound of a held note', () => {
+  it("a changed wavetable position changes the sound of a held note", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.schedule(note(1, 0, 2, 220), 0, 2)).toBe(true);
     renderStereo(synth, 10);
     const before = renderStereo(synth, 4).left;
-    expect(synth.setParam(0, param('morph'), 3)).toBe(true);
+    expect(synth.setParam(0, param("morph"), 3)).toBe(true);
     renderStereo(synth, 10);
     const after = renderStereo(synth, 4).left;
-    expect(Array.from(after)).not.toEqual(Array.from(before));
+    expect([...after]).not.toEqual([...before]);
   });
 
-  it('is silent before a note starts and sounds after it, at the scheduled time', () => {
+  it("is silent before a note starts and sounds after it, at the scheduled time", () => {
     const synth = engine();
     synth.play([note(1, 0.25, 1, 440)], 0);
     expect(synth.refused).toBe(0);
@@ -150,7 +157,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(renderQuanta(synth, 10))).toBeGreaterThan(0.01);
   });
 
-  it('starts at the offset: earlier notes are dropped and a sounding one starts at once', () => {
+  it("starts at the offset: earlier notes are dropped and a sounding one starts at once", () => {
     const synth = engine();
     synth.play([note(1, 0, 1, 440), note(2, 0.5, 3, 660), note(3, 4, 5, 880)], 2);
     expect(synth.refused).toBe(0);
@@ -158,7 +165,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(renderQuanta(synth, 2))).toBeGreaterThan(0.01);
   });
 
-  it('plays a piece far longer than the synth’s queue, because it schedules a window at a time', () => {
+  it("plays a piece far longer than the synth’s queue, because it schedules a window at a time", () => {
     const synth = engine();
     // 20,000 notes, five times the queue's 4,096 notes: all of them would not fit at once.
     const notes: PlaybackView[] = [];
@@ -172,7 +179,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(rendered.subarray(-RENDER_QUANTUM * 50))).toBeGreaterThan(0.01);
   });
 
-  it('stops at once', () => {
+  it("stops at once", () => {
     const synth = engine();
     synth.play([note(1, 0, 10, 440)], 0);
     renderQuanta(synth, 4);
@@ -180,7 +187,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(renderQuanta(synth, 1))).toBe(0);
   });
 
-  it('keeps unisons as two notes and stays in range', () => {
+  it("keeps unisons as two notes and stays in range", () => {
     const synth = engine();
     synth.play([note(1, 0, 1, 440), note(2, 0, 1, 440)], 0);
     const samples = renderQuanta(synth, 20);
@@ -188,7 +195,7 @@ describe.skipIf(!built)('SynthEngine over the real WASM module', () => {
     expect(peak(samples)).toBeLessThanOrEqual(1);
   });
 
-  it('refuses a note it cannot schedule instead of throwing', () => {
+  it("refuses a note it cannot schedule instead of throwing", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.schedule(note(1, 0, 1, 440), Number.NaN, 1)).toBe(false);
     expect(synth.schedule(note(1, 0, 1, 440), 0, 1)).toBe(true);

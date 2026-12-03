@@ -1,7 +1,7 @@
 // The synth's WASM module, fetched and compiled once and shared: the worklet instantiates it to
 // play, and the page instantiates it to draw waveform previews (plans/player.md, P.7).
 
-const WASM_URL = '/mt_synth.wasm';
+const WASM_URL = "/mt_synth.wasm";
 
 let compiled: Promise<WebAssembly.Module> | undefined;
 

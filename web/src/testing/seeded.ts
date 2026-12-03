@@ -10,7 +10,7 @@ export class Seeded {
   }
 
   /** The next float in [0, 1). */
-  next(): number {
+  public next(): number {
     this.state = (this.state + 0x6d2b79f5) >>> 0;
     let t = this.state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -19,22 +19,18 @@ export class Seeded {
   }
 
   /** A float in [low, high). */
-  between(low: number, high: number): number {
+  public between(low: number, high: number): number {
     return low + this.next() * (high - low);
   }
 
   /** An integer in [low, high], both included. */
-  integer(low: number, high: number): number {
+  public integer(low: number, high: number): number {
     return low + Math.floor(this.next() * (high - low + 1));
   }
 }
 
 /** Runs `property` on `cases` values from `generate`, each with its own seed, so a failure names it. */
-export function check<T>(
-  cases: number,
-  generate: (random: Seeded) => T,
-  property: (value: T) => void,
-): void {
+export function check<T>(cases: number, generate: (random: Seeded) => T, property: (value: T) => void): void {
   for (let seed = 1; seed <= cases; seed += 1) {
     const value = generate(new Seeded(seed));
     try {

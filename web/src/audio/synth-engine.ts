@@ -1,31 +1,9 @@
 // The WASM synth behind its C ABI (crates/mt-synth-wasm). Plain TypeScript with no browser API, so
 // the worklet uses it and Node tests can run the real module.
 
-import { PREVIEW_MAX, SYNTH_ABI_VERSION } from '../generated/synth_params';
-import type { PlaybackView } from '../generated/wire';
-
-/** What `mt-synth-wasm` exports. The names and the status codes are part of its ABI. */
-interface SynthExports {
-  readonly memory: WebAssembly.Memory;
-  synth_abi_version(): number;
-  synth_new(sampleRate: number): number;
-  synth_schedule(
-    handle: number,
-    key: number,
-    startSeconds: number,
-    endSeconds: number,
-    frequencyHz: number,
-    velocity: number,
-    patch: number,
-  ): number;
-  synth_set_param(handle: number, patch: number, param: number, value: number): number;
-  synth_set_reverb(handle: number, param: number, value: number): number;
-  synth_set_kernel(handle: number, kernel: number): number;
-  synth_kernel(handle: number): number;
-  synth_wave_preview(handle: number, morph: number, samples: number): number;
-  synth_clear(handle: number): void;
-  synth_render(handle: number, frames: number): number;
-}
+import { PREVIEW_MAX, SYNTH_ABI_VERSION } from "../generated/synth_params.ts";
+import { type PlaybackView } from "../generated/wire.ts";
+import { type SynthExports } from "./synth-wasm.abi.ts";
 
 /** `Status::Ok` of the C ABI. */
 const STATUS_OK = 0;
@@ -34,21 +12,21 @@ const STATUS_OK = 0;
 export const RENDER_QUANTUM = 128;
 
 const EXPORTS = [
-  'memory',
-  'synth_abi_version',
-  'synth_new',
-  'synth_schedule',
-  'synth_set_param',
-  'synth_set_reverb',
-  'synth_set_kernel',
-  'synth_kernel',
-  'synth_wave_preview',
-  'synth_clear',
-  'synth_render',
+  "memory",
+  "synth_abi_version",
+  "synth_new",
+  "synth_schedule",
+  "synth_set_param",
+  "synth_set_reverb",
+  "synth_set_kernel",
+  "synth_kernel",
+  "synth_wave_preview",
+  "synth_clear",
+  "synth_render",
 ];
 
 function isSynthExports(candidate: object): candidate is SynthExports {
-  return EXPORTS.every((name) => name in candidate);
+  return EXPORTS.every(name => name in candidate);
 }
 
 export class SynthEngine {
@@ -63,15 +41,11 @@ export class SynthEngine {
   constructor(module: WebAssembly.Module, sampleRate: number) {
     const instance = new WebAssembly.Instance(module, {});
     if (!isSynthExports(instance.exports)) {
-      throw new Error(
-        'the WASM module does not export the synth ABI (rebuild it: cargo xtask wasm)',
-      );
+      throw new Error("the WASM module does not export the synth ABI (rebuild it: cargo xtask wasm)");
     }
     const version = instance.exports.synth_abi_version();
     if (version !== SYNTH_ABI_VERSION) {
-      throw new Error(
-        `the WASM synth speaks ABI ${String(version)}, the page ${String(SYNTH_ABI_VERSION)}: rebuild both`,
-      );
+      throw new Error(`the WASM synth speaks ABI ${String(version)}, the page ${String(SYNTH_ABI_VERSION)}: rebuild both`);
     }
     this.exports = instance.exports;
     this.handle = this.exports.synth_new(sampleRate);
@@ -83,7 +57,7 @@ export class SynthEngine {
    * next sample to be rendered. Returns false if the synth refused it (a full queue or a bad
    * argument).
    */
-  schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean {
+  public schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean {
     const status = this.exports.synth_schedule(
       this.handle,
       note.key,
@@ -97,12 +71,12 @@ export class SynthEngine {
   }
 
   /** Sets one parameter of one patch. Returns false if refused (unknown, or out of range). */
-  setParam(patch: number, param: number, value: number): boolean {
+  public setParam(patch: number, param: number, value: number): boolean {
     return this.exports.synth_set_param(this.handle, patch, param, value) === STATUS_OK;
   }
 
   /** Sets one reverb setting (`REVERB_PARAMS`). Returns false if refused. */
-  setReverb(param: number, value: number): boolean {
+  public setReverb(param: number, value: number): boolean {
     return this.exports.synth_set_reverb(this.handle, param, value) === STATUS_OK;
   }
 
@@ -111,12 +85,12 @@ export class SynthEngine {
    * calls and crossfades to them, so the sound changes after about a second; `kernel()` reports
    * the switch when it is done. Returns false if refused (an unknown number).
    */
-  setKernel(kernel: number): boolean {
+  public setKernel(kernel: number): boolean {
     return this.exports.synth_set_kernel(this.handle, kernel) === STATUS_OK;
   }
 
   /** The number of the kernel that is sounding now. */
-  kernel(): number {
+  public kernel(): number {
     return this.exports.synth_kernel(this.handle);
   }
 
@@ -125,7 +99,7 @@ export class SynthEngine {
    * next shows it. Nothing sounds on an engine nobody plays, so this is only a way to run the
    * build. Gives up after `limit` quanta; returns whether the kernel is in use.
    */
-  settleKernel(kernel: number, limit = 2000): boolean {
+  public settleKernel(kernel: number, limit = 2000): boolean {
     if (!this.setKernel(kernel)) {
       return false;
     }
@@ -140,7 +114,7 @@ export class SynthEngine {
    * One cycle of the wavetable at `morph` (0 sine to 3 saw), as `samples` values, drawn by the
    * synth itself so the page needs no knowledge of the shapes. Empty if refused.
    */
-  wavePreview(morph: number, samples: number): Float32Array {
+  public wavePreview(morph: number, samples: number): Float32Array {
     const count = Math.min(Math.max(0, Math.floor(samples)), PREVIEW_MAX);
     const pointer = this.exports.synth_wave_preview(this.handle, morph, count);
     if (pointer === 0) {
@@ -154,7 +128,7 @@ export class SynthEngine {
   }
 
   /** Stops every voice at once. */
-  stop(): void {
+  public stop(): void {
     this.exports.synth_clear(this.handle);
   }
 
@@ -162,7 +136,7 @@ export class SynthEngine {
    * Renders into `left` and `right`, at most one quantum. The WASM memory never grows after
    * `synth_new`, but the view is re-created if it ever does, because a growth detaches the old one.
    */
-  render(left: Float32Array, right: Float32Array): void {
+  public render(left: Float32Array, right: Float32Array): void {
     const frames = Math.min(left.length, right.length, RENDER_QUANTUM);
     const pointer = this.exports.synth_render(this.handle, frames);
     if (pointer === 0) {

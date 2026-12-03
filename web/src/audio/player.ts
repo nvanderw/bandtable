@@ -5,8 +5,8 @@
 // Plain TypeScript with no browser API: the worklet owns one, and Node tests drive one over the
 // real WASM module or over a fake synth.
 
-import type { PlaybackView } from '../generated/wire';
-import { Schedule } from './schedule';
+import { type PlaybackView } from "../generated/wire.ts";
+import { Schedule } from "./schedule.ts";
 
 /** How far ahead of the render position notes are handed to the synth, in seconds. */
 export const WINDOW_SECONDS = 4;
@@ -35,17 +35,17 @@ export class Player {
   }
 
   /** How many notes the synth refused in this playback. */
-  get refused(): number {
+  public get refused(): number {
     return this.refusedCount;
   }
 
   /** The position of the next sample to render, in seconds of the piece. */
-  get position(): number {
+  public get position(): number {
     return this.offset + this.frames / this.sampleRate;
   }
 
   /** Stops whatever was playing and plays `notes` (sorted by start) from `offset` seconds. */
-  play(notes: readonly PlaybackView[], offset: number): void {
+  public play(notes: readonly PlaybackView[], offset: number): void {
     this.synth.stop();
     this.schedule = new Schedule(notes, offset);
     this.offset = offset;
@@ -55,13 +55,13 @@ export class Player {
   }
 
   /** Stops at once. */
-  stop(): void {
+  public stop(): void {
     this.schedule = undefined;
     this.synth.stop();
   }
 
   /** Hands the synth the notes due within the window, then renders the next block. */
-  render(left: Float32Array, right: Float32Array): void {
+  public render(left: Float32Array, right: Float32Array): void {
     this.feed();
     this.synth.render(left, right);
     this.frames += Math.min(left.length, right.length);

@@ -2,11 +2,10 @@
 // allocates while rendering, docs/synth.md), so a piece is fed to it a window at a time instead of
 // all at once (plans/player.md, P.4). Plain logic over plain data, with no browser API.
 
+import { type NoteView } from "../generated/wire.ts";
+
 /** What the schedule needs of a note: when it starts and ends, in seconds of the piece. */
-export interface Timed {
-  readonly start_seconds: number;
-  readonly end_seconds: number;
-}
+export type Timed = Pick<NoteView, "start_seconds" | "end_seconds">;
 
 /**
  * The notes of one playback, from `offset` on, handed out in start order as the window moves.
@@ -25,12 +24,12 @@ export class Schedule<T extends Timed> {
   }
 
   /** Whether every note has been handed out. */
-  get done(): boolean {
+  public get done(): boolean {
     return this.next >= this.notes.length;
   }
 
   /** The notes not handed out yet that start before `until`, in start order. */
-  take(until: number): T[] {
+  public take(until: number): T[] {
     const due: T[] = [];
     for (;;) {
       const note = this.notes[this.next];

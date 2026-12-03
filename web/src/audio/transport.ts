@@ -5,12 +5,13 @@
 // The graph is worklet (stereo) → gain (volume) → destination, and after the gain a splitter feeds
 // one analyser per channel, so the meter shows what is heard on each side.
 
-import type { PlaybackView } from '../generated/wire';
-import { volumeGain } from './level';
-import type { SoundState } from '../sound/state';
-import { synthModule } from './module';
-import workletUrl from './synth-worklet.ts?worker&url';
-import type { FromWorklet, SynthProcessorOptions, ToWorklet } from './synth-worklet';
+import { type PlaybackView } from "../generated/wire.ts";
+import { type SoundState } from "../sound/state.ts";
+import { volumeGain } from "./level.ts";
+import { synthModule } from "./module.ts";
+// oxlint-disable-next-line import/default -- Vite virtual ?worker&url export
+import workletUrl from "./synth-worklet.ts?worker&url";
+import { type FromWorklet, type SynthProcessorOptions, type ToWorklet } from "./synth-worklet.types.ts";
 
 interface Running {
   readonly context: AudioContext;
@@ -47,12 +48,12 @@ export class Transport {
   private changes = 0;
 
   /** Called when the synth refuses notes, with how many so far in this playback. */
-  onRefused: (count: number) => void = () => undefined;
+  public onRefused: (count: number) => void = () => undefined;
   /** Called with the number of the summation kernel that is sounding, when it is known or changes. */
-  onKernel: (active: number) => void = () => undefined;
+  public onKernel: (active: number) => void = () => undefined;
 
   /** Whether playing has been asked for and not stopped (the first notes may still be loading). */
-  get playing(): boolean {
+  public get playing(): boolean {
     return this.requested;
   }
 
@@ -60,7 +61,7 @@ export class Transport {
    * The playhead in seconds of score time. While stopped it is where playback will start. The
    * output latency is subtracted so the playhead matches what is heard, not what is rendered.
    */
-  position(): number {
+  public position(): number {
     if (this.running === undefined || this.startedAt === undefined) {
       return this.offset;
     }
@@ -70,11 +71,11 @@ export class Transport {
   }
 
   /** Moves the playhead. While playing, playback jumps there and carries on. */
-  seek(seconds: number): void {
+  public seek(seconds: number): void {
     this.offset = Math.max(0, seconds);
     if (this.playing && this.running !== undefined) {
       this.startedAt = undefined;
-      this.post({ type: 'play', notes: this.notes, offsetSeconds: this.offset });
+      this.post({ type: "play", notes: this.notes, offsetSeconds: this.offset });
     }
   }
 
@@ -82,7 +83,7 @@ export class Transport {
    * Swaps in a new performance of the same piece (another tempo) with the playhead at `seconds`
    * of it. While playing, playback carries on from there with the new notes.
    */
-  replace(notes: readonly PlaybackView[], seconds: number): void {
+  public replace(notes: readonly PlaybackView[], seconds: number): void {
     this.notes = notes;
     if (this.playing) {
       this.seek(seconds);
@@ -92,26 +93,26 @@ export class Transport {
   }
 
   /** Starts playing `notes` from the current start point. */
-  async play(notes: readonly PlaybackView[]): Promise<void> {
+  public async play(notes: readonly PlaybackView[]): Promise<void> {
     this.requested = true;
     this.notes = notes;
     await this.ensureRunning();
     if (!this.playing) {
       return; // stopped while the audio was loading
     }
-    this.post({ type: 'play', notes, offsetSeconds: this.offset });
+    this.post({ type: "play", notes, offsetSeconds: this.offset });
   }
 
   /** Stops at once and keeps the playhead where it was, so `play` resumes from there. */
-  stop(): void {
+  public stop(): void {
     this.offset = this.position();
     this.requested = false;
     this.startedAt = undefined;
-    this.post({ type: 'stop' });
+    this.post({ type: "stop" });
   }
 
   /** Goes back to the start and stops. */
-  rewind(): void {
+  public rewind(): void {
     this.stop();
     this.offset = 0;
   }
@@ -120,21 +121,17 @@ export class Transport {
    * The piece has ended: back to the start, but the synth is not cleared, so the last notes'
    * release (and any reverb) rings out instead of being cut.
    */
-  finish(): void {
+  public finish(): void {
     this.requested = false;
     this.startedAt = undefined;
     this.offset = 0;
   }
 
   /** Sets the volume, 0 to 1. Kept for the next start if the audio is not running yet. */
-  setVolume(volume: number): void {
+  public setVolume(volume: number): void {
     this.volume = volume;
     if (this.running !== undefined) {
-      this.running.gain.gain.setTargetAtTime(
-        volumeGain(volume),
-        this.running.context.currentTime,
-        0.01,
-      );
+      this.running.gain.gain.setTargetAtTime(volumeGain(volume), this.running.context.currentTime, 0.01);
     }
   }
 
@@ -142,7 +139,7 @@ export class Transport {
    * The RMS level of what is heard on each side, left and right, over the analysers' last
    * window; 0 before audio starts.
    */
-  levels(): [number, number] {
+  public levels(): [number, number] {
     if (this.running === undefined) {
       return [0, 0];
     }
@@ -154,31 +151,31 @@ export class Transport {
    * Sets one parameter of one synth patch (`synth_set_param`). Kept, and sent again if the audio
    * starts later, so the synth always has every setting.
    */
-  setParam(patch: number, param: number, value: number): void {
+  public setParam(patch: number, param: number, value: number): void {
     this.params.set(`${String(patch)}:${String(param)}`, { patch, param, value });
     this.changes += 1;
-    this.post({ type: 'param', patch, param, value });
+    this.post({ type: "param", patch, param, value });
   }
 
   /** Sets one reverb setting (`synth_set_reverb`), kept and sent again to a new worklet. */
-  setReverb(param: number, value: number): void {
+  public setReverb(param: number, value: number): void {
     this.reverb.set(param, value);
     this.changes += 1;
-    this.post({ type: 'reverb', param, value });
+    this.post({ type: "reverb", param, value });
   }
 
   /** Asks for a summation kernel (`synth_set_kernel`), kept and sent again to a new worklet. */
-  setKernel(kernel: number): void {
+  public setKernel(kernel: number): void {
     this.kernel = kernel;
     this.changes += 1;
-    this.post({ type: 'kernel', kernel });
+    this.post({ type: "kernel", kernel });
   }
 
   /**
    * How many settings have been sent to the synth. It changes whenever the sound does, so a
    * download link made from `sound()` can be refreshed exactly when it has to be.
    */
-  get settingsVersion(): number {
+  public get settingsVersion(): number {
     return this.changes;
   }
 
@@ -186,7 +183,7 @@ export class Transport {
    * Everything sent to the synth that makes the sound, for the download (`sound/state.ts`).
    * `startingPans` is the pan a server starts each patch's voice at.
    */
-  sound(startingPans: ReadonlyMap<number, number>): SoundState {
+  public sound(startingPans: ReadonlyMap<number, number>): SoundState {
     return {
       kernel: this.kernel,
       reverb: this.reverb,
@@ -208,15 +205,16 @@ export class Transport {
     const module = await synthModule();
     await context.audioWorklet.addModule(workletUrl);
     const processorOptions: SynthProcessorOptions = { module, sampleRate: context.sampleRate };
-    const node = new AudioWorkletNode(context, 'mt-synth', {
+    const node = new AudioWorkletNode(context, "mt-synth", {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
       processorOptions,
     });
-    node.port.onmessage = (event: MessageEvent<FromWorklet>): void => {
+    node.port.addEventListener("message", (event: MessageEvent<FromWorklet>): void => {
       this.receive(event.data);
-    };
+    });
+    node.port.start();
     const gain = new GainNode(context, { gain: volumeGain(this.volume) });
     node.connect(gain).connect(context.destination);
     const splitter = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
@@ -230,24 +228,24 @@ export class Transport {
     const samples = new Float32Array(analysers[0].fftSize);
     this.running = { context, node, gain, analysers, samples };
     for (const setting of this.params.values()) {
-      this.post({ type: 'param', ...setting });
+      this.post({ type: "param", ...setting });
     }
     for (const [param, value] of this.reverb) {
-      this.post({ type: 'reverb', param, value });
+      this.post({ type: "reverb", param, value });
     }
     if (this.kernel !== undefined) {
-      this.post({ type: 'kernel', kernel: this.kernel });
+      this.post({ type: "kernel", kernel: this.kernel });
     }
     await context.resume();
     return this.running;
   }
 
   private receive(message: FromWorklet): void {
-    if (message.type === 'started' && this.requested) {
+    if (message.type === "started" && this.requested) {
       this.startedAt = message.contextTime;
-    } else if (message.type === 'kernel') {
+    } else if (message.type === "kernel") {
       this.onKernel(message.active);
-    } else if (message.type === 'refused') {
+    } else if (message.type === "refused") {
       this.onRefused(message.count);
     }
   }
