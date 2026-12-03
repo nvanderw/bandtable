@@ -6,7 +6,7 @@ The rules for `mt-synth` and everything on the audio render path.
 
 - **Stereo, with patches.** Each note names one of 16 patches (`mt-synth/src/patch`), and the synth mixes each voice into left
   and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ, so a
-  centred voice is −3 dB on each side. A host gives each musical voice its own patch (`mt_server::playback::patch_of`).
+  centred voice is −3 dB on each side. A host gives each musical voice its own patch (`mt_playback::playback::patch_of`).
 
 - **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (wavetable position, envelope depth, LFO, both
   envelopes). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
@@ -51,9 +51,9 @@ The rules for `mt-synth` and everything on the audio render path.
   `web/src/generated/synth_params.ts`.
 
 - **The download sounds like the page.** The page's WAV link carries one `sound=` parameter (unpadded base64url of JSON, by
-  setting name; `mt-server/src/render/sound`), written from everything the transport has sent to the synth: the kernel, the
-  reverb and every patch setting, mute and solo included. A setting that reaches the synth through the transport therefore
-  reaches the download. Never add a second path by which the page changes the sound.
+  setting name; `crates/mt-server/src/routes/sound.rs`), written from everything the transport has sent to the synth: the
+  kernel, the reverb and every patch setting, mute and solo included. A setting that reaches the synth through the transport
+  therefore reaches the download. Never add a second path by which the page changes the sound.
 
 - **Band-limiting has two Nyquist limits.** Both are property-tested.
   - Output: the wavetable chosen for a frequency f contains no harmonic h with h·f > sr/2. This preserves the invariant of the

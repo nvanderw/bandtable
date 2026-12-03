@@ -28,10 +28,26 @@ impl PatchId {
         (usize::from(index) < PATCH_COUNT).then_some(Self(index))
     }
 
-    /// The index.
+    /// Maps any voice index onto a valid patch slot modulo [`PATCH_COUNT`].
+    #[must_use]
+    #[expect(clippy::as_conversions, reason = "PATCH_COUNT is 16, so voice & 0x0F is always in 0..16")]
+    pub const fn wrapping_from(voice: u32) -> Self {
+        const {
+            assert!(PATCH_COUNT == 16);
+        }
+        Self((voice & 0x0F) as u8)
+    }
+
+    /// The index as `usize`.
     #[must_use]
     pub fn index(self) -> usize {
         usize::from(self.0)
+    }
+
+    /// The index as `u32`.
+    #[must_use]
+    pub fn get(self) -> u32 {
+        u32::from(self.0)
     }
 }
 
