@@ -35,8 +35,10 @@ pub use patch::{
     Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset,
     SMOOTHING_SECONDS, Scale, pan_gains, param,
 };
-pub use reverb::{InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, Reverb, ReverbPreset, ReverbSettings};
-pub use synth::{BUILD_ROWS_PER_RENDER, NoteSpec, Synth, SynthConfig, note_events};
+pub use reverb::{InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, ReverbPreset, ReverbSettings};
+pub use synth::{
+    BUILD_ROWS_PER_RENDER, InvalidSynthConfig, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, NoteSpec, Synth, SynthConfig, note_events,
+};
 pub use voice::{DEFAULT_VOICE, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};
 pub use wavetable::{Kernel, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

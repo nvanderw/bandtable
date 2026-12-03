@@ -75,6 +75,12 @@ impl EventQueue {
         }
     }
 
+    /// The maximum number of waiting events the queue holds.
+    #[must_use]
+    pub const fn capacity(&self) -> usize {
+        self.capacity
+    }
+
     /// The number of events waiting.
     #[must_use]
     pub const fn len(&self) -> usize {
@@ -85,6 +91,21 @@ impl EventQueue {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Atomically pushes both events (e.g., a note-on and its note-off) or neither.
+    ///
+    /// # Errors
+    ///
+    /// [`QueueFull`] if fewer than two slots are free; the queue is left unchanged.
+    pub fn push_pair(&mut self, events: [SynthEvent; 2]) -> Result<(), QueueFull> {
+        if self.capacity.saturating_sub(self.len()) < events.len() {
+            return Err(QueueFull);
+        }
+        for event in events {
+            self.push(event)?;
+        }
+        Ok(())
     }
 
     /// Adds an event, keeping the order. Never allocates.
@@ -190,6 +211,17 @@ mod tests {
         queue.push(off(4, 4)).unwrap();
         assert_eq!(queue.events.capacity(), 3);
         assert_eq!(drained(&mut queue), vec![(2, 2), (3, 3), (4, 4)]);
+    }
+
+    #[test]
+    fn push_pair_is_atomic_when_only_one_slot_remains() {
+        let mut queue = EventQueue::with_capacity(3);
+        assert_eq!(queue.push_pair([off(1, 1), off(2, 2)]), Ok(()));
+        assert_eq!(queue.len(), 2);
+        // Only 1 slot remains free: push_pair must reject without leaking either event.
+        assert_eq!(queue.push_pair([off(3, 3), off(4, 4)]), Err(QueueFull));
+        assert_eq!(queue.len(), 2);
+        assert_eq!(drained(&mut queue), vec![(1, 1), (2, 2)]);
     }
 
     #[test]

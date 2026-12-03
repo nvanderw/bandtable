@@ -12,11 +12,11 @@ pub const extern "C" fn synth_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// Builds a synth and returns its handle. The handle is never freed: a worklet lives as long as
-/// its page.
+/// Builds a synth and returns its handle, or a null pointer if `sample_rate` is invalid. The
+/// handle is never freed: a worklet lives as long as its page.
 #[unsafe(no_mangle)]
 pub extern "C" fn synth_new(sample_rate: f32) -> *mut Engine {
-    Box::into_raw(Box::new(Engine::new(sample_rate)))
+    Engine::new(sample_rate).map_or_else(|_| core::ptr::null_mut(), |engine| Box::into_raw(Box::new(engine)))
 }
 
 /// Schedules a note with a patch, with seconds counted from the next sample to render. Returns a
@@ -193,6 +193,13 @@ mod tests {
         assert_eq!(kernel, Status::NullHandle.code());
         // SAFETY: as above.
         assert_eq!(unsafe { synth_kernel(core::ptr::null_mut()) }, u32::MAX);
+    }
+
+    #[test]
+    fn synth_new_returns_null_for_invalid_sample_rates() {
+        for rate in [0.0, -48_000.0, 6.0, 1e12, f32::NAN, f32::INFINITY] {
+            assert!(synth_new(rate).is_null(), "expected null handle for {rate}");
+        }
     }
 
     #[test]

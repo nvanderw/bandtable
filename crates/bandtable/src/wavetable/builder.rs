@@ -14,11 +14,10 @@
 use alloc::vec::Vec;
 
 use super::kernel::Kernel;
-use super::{MASK, MAX_HARMONIC, STRIDE, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
-use crate::cast::narrow;
+use super::tables::{MASK, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
 
 /// Where a build is within one shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     /// Nothing done for this shape yet.
     Start,
@@ -110,7 +109,7 @@ impl TableBuilder {
             }
         }
         if self.is_done() {
-            target.kernel = self.kernel;
+            target.set_kernel(self.kernel);
         }
         self.is_done()
     }
@@ -227,21 +226,7 @@ impl TableBuilder {
         let Some(source) = self.scratch.get(from..from.saturating_add(TABLE_SIZE)) else {
             return;
         };
-        let start = self
-            .shape
-            .saturating_mul(TABLE_COUNT)
-            .saturating_add(self.table)
-            .saturating_mul(STRIDE);
-        let Some(out) = target.tables.get_mut(start..start.saturating_add(STRIDE)) else {
-            return;
-        };
-        for (slot, value) in out.iter_mut().zip(source) {
-            *slot = narrow(value * scale);
-        }
-        let guard = out.first().copied().unwrap_or(0.0);
-        if let Some(last) = out.get_mut(TABLE_SIZE) {
-            *last = guard;
-        }
+        target.write_scaled_table(self.current_shape(), self.table, source, scale);
     }
 }
 
@@ -270,11 +255,6 @@ fn peak_of(table: &[f64], peak: f64) -> f64 {
 mod tests {
     use super::*;
 
-    fn same_bits(left: &Wavetables, right: &Wavetables) -> bool {
-        left.tables.len() == right.tables.len()
-            && left.tables.iter().zip(&right.tables).all(|(a, b)| a.to_bits() == b.to_bits())
-    }
-
     /// One table summed on its own: harmonics `1..=top`, weighted by the kernel.
     fn naive_table(shape: Shape, kernel: Kernel, top: u16, sine: &[f32]) -> Vec<f64> {
         let mut sum = alloc::vec![0.0_f64; TABLE_SIZE];
@@ -291,21 +271,15 @@ mod tests {
     fn reference(kernel: Kernel) -> Wavetables {
         let mut out = Wavetables::empty(kernel);
         let highest = harmonic_ladder();
-        for (shape_index, shape) in Shape::ALL.into_iter().enumerate() {
+        for shape in Shape::ALL {
             let tables: Vec<Vec<f64>> = highest
                 .iter()
                 .map(|top| naive_table(shape, kernel, *top, out.sine()))
                 .collect();
             let peak = tables.iter().fold(0.0_f64, |peak, table| peak_of(table, peak));
             let scale = if peak > 0.0 { 1.0 / peak } else { 1.0 };
-            let first = shape_index.saturating_mul(TABLE_COUNT).saturating_mul(STRIDE);
-            let narrowed = tables.iter().flat_map(|table| {
-                let samples: Vec<f32> = table.iter().map(|value| narrow(value * scale)).collect();
-                let guard = samples[0];
-                samples.into_iter().chain([guard])
-            });
-            for (slot, value) in out.tables.iter_mut().skip(first).zip(narrowed) {
-                *slot = value;
+            for (index, table) in tables.iter().enumerate() {
+                out.write_scaled_table(shape, index, table, scale);
             }
         }
         out
@@ -326,13 +300,13 @@ mod tests {
                 return false;
             }
         }
-        same_bits(&built, expected) && built.kernel() == kernel
+        built.same_samples(expected) && built.kernel() == kernel
     }
 
     #[test]
     fn every_kernel_builds_what_a_naive_table_by_table_sum_builds_bit_for_bit() {
         for kernel in Kernel::ALL {
-            assert!(same_bits(&Wavetables::new(kernel), &reference(kernel)), "{kernel:?}");
+            assert!(Wavetables::new(kernel).same_samples(&reference(kernel)), "{kernel:?}");
         }
     }
 
@@ -358,7 +332,7 @@ mod tests {
         builder.restart(Kernel::Jackson);
         assert_eq!(builder.rows(), 0);
         builder.finish(&mut built);
-        assert!(same_bits(&built, &Wavetables::new(Kernel::Jackson)));
+        assert!(built.same_samples(&Wavetables::new(Kernel::Jackson)));
         assert_eq!(built.kernel(), Kernel::Jackson);
         // A finished builder does nothing more.
         assert!(builder.step(&mut built, 10));

@@ -34,7 +34,7 @@ mod tests {
             attack_seconds: 0.001,
             decay_seconds: 0.001,
             sustain: 1.0,
-            release_seconds: 0.001,
+            release_seconds: 0.005,
         };
         VoiceConfig {
             morph,
@@ -56,7 +56,7 @@ mod tests {
             voice: steady_voice(morph),
             kernel,
         };
-        let mut synth = Synth::new(config, RATE);
+        let mut synth = Synth::new(config, RATE).unwrap();
         synth
             .schedule(SynthEvent {
                 frame: 0,

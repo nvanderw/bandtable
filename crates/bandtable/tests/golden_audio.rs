@@ -58,7 +58,7 @@ mod tests {
             queue_capacity: 64,
             ..SynthConfig::default()
         };
-        let mut synth = Synth::new(config, RATE);
+        let mut synth = Synth::new(config, RATE).unwrap();
         for event in events() {
             synth.schedule(event).unwrap();
         }

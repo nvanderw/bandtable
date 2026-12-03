@@ -7,14 +7,14 @@
 
 use std::time::Instant;
 
-use mt_synth::{EventKind, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
+use mt_synth::{EventKind, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
 
 const RATE: f32 = 48_000.0;
 const BLOCKS: u32 = 20_000;
 
-fn main() {
+fn main() -> Result<(), InvalidSynthConfig> {
     let config = SynthConfig::default();
-    let mut synth = Synth::new(config, RATE);
+    let mut synth = Synth::new(config, RATE)?;
     if let Some(church) = REVERB_PRESETS.first() {
         synth.set_reverb(church.settings).ok();
     }
@@ -44,6 +44,7 @@ fn main() {
         budget * 1e6
     );
     switch_cost(&mut synth, budget);
+    Ok(())
 }
 
 /// The worst block while the tables of every tapered kernel are built and crossfaded in, and how

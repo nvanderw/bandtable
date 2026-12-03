@@ -2,8 +2,21 @@
 //! sets them by number (`synth_set_reverb`), and `cargo xtask codegen` writes the table and the
 //! presets for the page.
 
-use super::InvalidReverb;
+use core::fmt;
+
 use crate::patch::{Group, ParamSpec, Scale};
+
+/// A reverb setting out of range or not finite: nothing was changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidReverb;
+
+impl fmt::Display for InvalidReverb {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a reverb setting is out of range or not finite")
+    }
+}
+
+impl core::error::Error for InvalidReverb {}
 
 /// The reverb's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,31 +111,26 @@ const fn spec(
     }
 }
 
+/// Upper bound on pre-delay in seconds, shared by parameter validation and buffer sizing.
+pub(super) const MAX_PRE_DELAY_SECONDS: f32 = 0.1;
+
+/// Upper bound on room size scaling, shared by parameter validation and delay-line sizing.
+pub(super) const MAX_ROOM_SIZE: f32 = 1.5;
+
 /// Every reverb setting, by number. `enabled` is 0 (off) or 1 (on).
 pub const REVERB_PARAMS: [ParamSpec; 6] = [
     spec((0, "enabled", "On"), "", (0.0, 1.0), Scale::Linear),
     spec((1, "wet", "Level"), "", (0.0, 1.0), Scale::Linear),
     spec((2, "decay_low", "Decay (low)"), "s", (0.2, 10.0), Scale::Logarithmic),
     spec((3, "decay_high", "Decay (high)"), "s", (0.1, 10.0), Scale::Logarithmic),
-    spec((4, "pre_delay", "Pre-delay"), "s", (0.0, 0.1), Scale::Linear),
-    spec((5, "size", "Size"), "", (0.5, 1.5), Scale::Linear),
+    spec(
+        (4, "pre_delay", "Pre-delay"),
+        "s",
+        (0.0, MAX_PRE_DELAY_SECONDS),
+        Scale::Linear,
+    ),
+    spec((5, "size", "Size"), "", (0.5, MAX_ROOM_SIZE), Scale::Linear),
 ];
-
-/// The largest size, for allocating the delay lines.
-pub(super) fn largest_size() -> f64 {
-    REVERB_PARAMS
-        .iter()
-        .find(|param| param.key == "size")
-        .map_or(1.5, |param| f64::from(param.max))
-}
-
-/// The longest pre-delay, for allocating the input history.
-pub(super) fn largest_pre_delay() -> f64 {
-    REVERB_PARAMS
-        .iter()
-        .find(|param| param.key == "pre_delay")
-        .map_or(0.1, |param| f64::from(param.max))
-}
 
 impl ReverbSettings {
     /// The value of setting `id`, or `None` for an unknown number.

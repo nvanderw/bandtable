@@ -200,4 +200,11 @@ describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
     expect(synth.schedule(note(1, 0, 1, 440), Number.NaN, 1)).toBe(false);
     expect(synth.schedule(note(1, 0, 1, 440), 0, 1)).toBe(true);
   });
+
+  it("throws when constructed with an invalid sample rate", () => {
+    const mod = compiled();
+    expect(() => new SynthEngine(mod, 0)).toThrow("sampleRate");
+    expect(() => new SynthEngine(mod, Number.NaN)).toThrow("sampleRate");
+    expect(() => new SynthEngine(mod, 1e12)).toThrow("sampleRate");
+  });
 });

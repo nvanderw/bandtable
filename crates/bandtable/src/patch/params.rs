@@ -207,6 +207,26 @@ impl Patch {
     }
 }
 
+/// Upper bound on voice-steal crossfade duration in seconds.
+const MAX_STEAL_FADE_SECONDS: f32 = 1.0;
+
+impl Patch {
+    /// `Ok` if every setting (including `voice.steal_fade_seconds`) is finite and in range.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidPatch`] otherwise.
+    pub fn validate(&self) -> Result<(), InvalidPatch> {
+        let params_ok = PATCH_PARAMS.iter().all(|spec| {
+            self.get(spec.id)
+                .is_some_and(|value| value.is_finite() && (spec.min..=spec.max).contains(&value))
+        });
+        let steal = self.voice.steal_fade_seconds;
+        let steal_ok = steal.is_finite() && (0.0..=MAX_STEAL_FADE_SECONDS).contains(&steal);
+        if params_ok && steal_ok { Ok(()) } else { Err(InvalidPatch) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +254,18 @@ mod tests {
             assert!((spec.min..=spec.max).contains(&value), "{} = {value}", spec.key);
         }
         assert_eq!(patch.validate(), Ok(()));
+    }
+
+    #[test]
+    fn steal_fade_seconds_is_validated() {
+        for bad in [-0.001, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.5] {
+            let mut patch = Patch::default();
+            patch.voice.steal_fade_seconds = bad;
+            assert_eq!(patch.validate(), Err(InvalidPatch), "expected rejection for {bad}");
+        }
+        let mut zero = Patch::default();
+        zero.voice.steal_fade_seconds = 0.0;
+        assert_eq!(zero.validate(), Ok(()));
     }
 
     #[test]

@@ -49,6 +49,9 @@ export class SynthEngine {
     }
     this.exports = instance.exports;
     this.handle = this.exports.synth_new(sampleRate);
+    if (this.handle === 0) {
+      throw new Error(`the WASM synth rejected sampleRate ${String(sampleRate)}`);
+    }
     this.view = new Float32Array(this.exports.memory.buffer);
   }
 

@@ -4,7 +4,7 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{Kernel, NoteKey, NoteSpec, PatchId, Synth, SynthConfig, SynthEvent, note_events};
+use mt_synth::{InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PatchId, Synth, SynthConfig, note_events};
 
 /// The frames per `AudioWorklet` render quantum, fixed by the Web Audio specification.
 pub const RENDER_QUANTUM: usize = 128;
@@ -72,7 +72,6 @@ pub struct NoteRequest {
 #[derive(Debug)]
 pub struct Engine {
     synth: Synth,
-    queue_capacity: usize,
     /// Planar stereo: the left channel's quantum, then the right's.
     buffer: [f32; 2 * RENDER_QUANTUM],
     /// One cycle of a wavetable position, for the page to draw.
@@ -80,16 +79,18 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Builds the engine. The only allocation: tables, voices and the event queue.
-    #[must_use]
-    pub fn new(sample_rate: f32) -> Self {
-        let config = SynthConfig::default();
-        Self {
-            synth: Synth::new(config, sample_rate),
-            queue_capacity: config.queue_capacity,
+    /// Builds the engine after validating `sample_rate`. The only allocation: tables, voices and
+    /// the event queue.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidSynthConfig`] if `sample_rate` is outside valid audio bounds.
+    pub fn new(sample_rate: f32) -> Result<Self, InvalidSynthConfig> {
+        Ok(Self {
+            synth: Synth::new(SynthConfig::default(), sample_rate)?,
             buffer: [0.0; 2 * RENDER_QUANTUM],
             preview: [0.0; PREVIEW_MAX],
-        }
+        })
     }
 
     /// Draws one cycle of the wavetable at `morph` into the preview buffer and returns it, or
@@ -132,21 +133,10 @@ impl Engine {
             self.synth.frame_after(request.start_seconds),
             self.synth.frame_after(request.end_seconds),
         );
-        self.push_pair(events)
-    }
-
-    /// Both events or neither: a note-on without its note-off would sound forever.
-    fn push_pair(&mut self, events: [SynthEvent; 2]) -> Status {
-        let free = self.queue_capacity.saturating_sub(self.synth.queued());
-        if free < events.len() {
-            return Status::QueueFull;
+        match self.synth.schedule_pair(events) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::QueueFull,
         }
-        for event in events {
-            if self.synth.schedule(event).is_err() {
-                return Status::QueueFull;
-            }
-        }
-        Status::Ok
     }
 
     /// Stops every voice and drops every waiting event (the stop button).
@@ -258,7 +248,7 @@ mod tests {
 
     #[test]
     fn the_reverb_keeps_sound_going_after_the_notes_end() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.set_reverb(0, 1.0), Status::Ok);
         assert_eq!(engine.set_reverb(1, 9.0), Status::InvalidArgument);
         assert_eq!(engine.set_reverb(99, 0.0), Status::InvalidArgument);
@@ -266,7 +256,7 @@ mod tests {
         // The note and its 250 ms release are over by 0.5 s (32 quanta); the church is not.
         loudest(&mut engine, 32);
         assert!(loudest(&mut engine, 8) > 1e-3);
-        let mut dry = Engine::new(8000.0);
+        let mut dry = Engine::new(8000.0).unwrap();
         assert_eq!(dry.schedule(request(0.0, 0.1)), Status::Ok);
         loudest(&mut dry, 32);
         assert!(loudest(&mut dry, 8) < 1e-4);
@@ -280,7 +270,7 @@ mod tests {
 
     #[test]
     fn a_kernel_is_chosen_by_number_and_reported_once_built() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.kernel(), Kernel::Dirichlet.index());
         let unknown = u32::try_from(Kernel::ALL.len()).unwrap();
         assert_eq!(engine.set_kernel(unknown), Status::InvalidArgument);
@@ -295,7 +285,7 @@ mod tests {
 
     #[test]
     fn every_setting_of_the_table_can_be_set_at_its_ends_and_not_beyond() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         for spec in &mt_synth::PATCH_PARAMS {
             assert_eq!(engine.set_param(2, spec.id, spec.min), Status::Ok, "{}", spec.key);
             assert_eq!(engine.set_param(2, spec.id, spec.max), Status::Ok, "{}", spec.key);
@@ -306,7 +296,7 @@ mod tests {
 
     #[test]
     fn the_preview_is_one_cycle_of_the_chosen_shape() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         let sine = engine.wave_preview(0.0, 256).unwrap().to_vec();
         // A sine starts at zero and peaks a quarter of the way through.
         assert!(sine[0].abs() < 1e-3);
@@ -318,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_patch_panned_hard_right_sounds_only_on_the_right() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.set_param(5, param(PARAM_PAN), 1.0), Status::Ok);
         engine.clear();
         let note = NoteRequest {
@@ -332,7 +322,7 @@ mod tests {
 
     #[test]
     fn bad_patches_and_parameters_are_refused() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.set_param(16, param(PARAM_PAN), 0.0), Status::InvalidArgument);
         assert_eq!(engine.set_param(0, 99, 0.0), Status::InvalidArgument);
         assert_eq!(engine.set_param(0, param(PARAM_PAN), 2.0), Status::InvalidArgument);
@@ -354,7 +344,7 @@ mod tests {
 
     #[test]
     fn seconds_become_frames_at_the_sample_rate() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.schedule(request(0.5, 1.0)), Status::Ok);
         // The note-on is at frame 4000 = 31.25 quanta: 31 quanta are silent.
         assert!(loudest(&mut engine, 31) < f32::EPSILON);
@@ -363,7 +353,7 @@ mod tests {
 
     #[test]
     fn invalid_arguments_are_rejected_and_schedule_nothing() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.schedule(request(f64::NAN, 1.0)), Status::InvalidArgument);
         assert_eq!(engine.schedule(request(-1.0, 1.0)), Status::InvalidArgument);
         assert_eq!(engine.schedule(request(2.0, 1.0)), Status::InvalidArgument);
@@ -375,8 +365,8 @@ mod tests {
 
     #[test]
     fn a_full_queue_reports_queue_full_and_never_splits_a_pair() {
-        let mut engine = Engine::new(8000.0);
-        let capacity = engine.queue_capacity;
+        let mut engine = Engine::new(8000.0).unwrap();
+        let capacity = engine.synth.queue_capacity();
         for _ in 0..capacity.div_euclid(2) {
             assert_eq!(engine.schedule(request(0.0, 1.0)), Status::Ok);
         }
@@ -386,7 +376,7 @@ mod tests {
 
     #[test]
     fn render_refuses_more_than_one_quantum() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert!(engine.render(RENDER_QUANTUM + 1).is_none());
         let lengths = |rendered: Option<StereoBlock<'_>>| rendered.map(|(l, r)| (l.len(), r.len()));
         assert_eq!(lengths(engine.render(RENDER_QUANTUM)), Some((RENDER_QUANTUM, RENDER_QUANTUM)));
@@ -395,10 +385,20 @@ mod tests {
 
     #[test]
     fn clear_silences_everything() {
-        let mut engine = Engine::new(8000.0);
+        let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.schedule(request(0.0, 10.0)), Status::Ok);
         engine.render(RENDER_QUANTUM);
         engine.clear();
         assert!(loudest(&mut engine, 1) < f32::EPSILON);
+    }
+
+    #[test]
+    fn invalid_sample_rate_is_rejected_at_construction() {
+        for rate in [0.0, -48_000.0, 6.0, 1e12, f32::NAN, f32::INFINITY] {
+            assert!(
+                matches!(Engine::new(rate), Err(InvalidSynthConfig::InvalidSampleRate)),
+                "expected rejection for {rate}"
+            );
+        }
     }
 }

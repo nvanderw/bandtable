@@ -84,7 +84,7 @@ mod tests {
             queue_capacity: 64,
             ..SynthConfig::default()
         };
-        let mut synth = Synth::new(config, 48_000.0);
+        let mut synth = Synth::new(config, 48_000.0).unwrap();
         let mut left = vec![0.0_f32; 128];
         let mut right = vec![0.0_f32; 128];
         let on = EventKind::NoteOn {
@@ -116,7 +116,7 @@ mod tests {
             queue_capacity: 64,
             ..SynthConfig::default()
         };
-        let mut synth = Synth::new(config, 48_000.0);
+        let mut synth = Synth::new(config, 48_000.0).unwrap();
         let mut block = vec![0.0_f32; 128];
         let mut right = vec![0.0_f32; 128];
 
