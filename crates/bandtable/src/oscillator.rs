@@ -86,7 +86,7 @@ pub(crate) fn lookup(table: &[f32], phase: f64) -> f32 {
     low + (high - low) * fraction
 }
 
-/// The blend of two neighbouring shapes at `morph`: position 1.5 is half triangle, half square.
+/// The blend of two neighboring shapes at `morph`: position 1.5 is half triangle, half square.
 pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, morph: f32, phase: f64) -> f32 {
     let position = morph.clamp(0.0, MAX_MORPH);
     let lower = floor_index(f64::from(position)).min(2);
@@ -126,7 +126,7 @@ mod tests {
     }
 
     #[test]
-    fn morphing_blends_neighbouring_shapes() {
+    fn morphing_blends_neighboring_shapes() {
         let tables = Wavetables::default();
         let index = 10;
         let phase = 0.1;

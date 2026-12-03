@@ -1,7 +1,7 @@
 //! A per-sample linear ADSR envelope.
 //!
 //! Retriggering during the release, and releasing during the attack, both start from the
-//! *current level*, never from zero or one, so the output has no click (the behaviour of the TS
+//! *current level*, never from zero or one, so the output has no click (the behavior of the TS
 //! version this replaces).
 
 /// The shape of an envelope in seconds and level.
