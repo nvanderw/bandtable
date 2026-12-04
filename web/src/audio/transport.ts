@@ -33,6 +33,9 @@ function rms(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): number
 
 export class Transport {
   private running: Running | undefined;
+  private starting: Promise<Running> | undefined;
+  /** Monotonic generation incremented on play/stop/finish so superseded cold starts do not fire. */
+  private playGeneration = 0;
   /** The context time at which score time `offset` is heard, while playing. */
   private startedAt: number | undefined;
   private offset = 0;
@@ -94,17 +97,20 @@ export class Transport {
 
   /** Starts playing `notes` from the current start point. */
   public async play(notes: readonly PlaybackView[]): Promise<void> {
+    this.playGeneration += 1;
+    const generation = this.playGeneration;
     this.requested = true;
     this.notes = notes;
     await this.ensureRunning();
-    if (!this.playing) {
-      return; // stopped while the audio was loading
+    if (!this.playing || generation !== this.playGeneration) {
+      return; // stopped or superseded while the audio was loading
     }
-    this.post({ type: "play", notes, offsetSeconds: this.offset });
+    this.post({ type: "play", notes: this.notes, offsetSeconds: this.offset });
   }
 
   /** Stops at once and keeps the playhead where it was, so `play` resumes from there. */
   public stop(): void {
+    this.playGeneration += 1;
     this.offset = this.position();
     this.requested = false;
     this.startedAt = undefined;
@@ -122,6 +128,7 @@ export class Transport {
    * release (and any reverb) rings out instead of being cut.
    */
   public finish(): void {
+    this.playGeneration += 1;
     this.requested = false;
     this.startedAt = undefined;
     this.offset = 0;
@@ -201,6 +208,16 @@ export class Transport {
       await this.running.context.resume();
       return this.running;
     }
+    this.starting ??= this.startAudio().catch((error: unknown) => {
+      this.starting = undefined;
+      throw error;
+    });
+    const running = await this.starting;
+    await running.context.resume();
+    return running;
+  }
+
+  private async startAudio(): Promise<Running> {
     const context = new AudioContext();
     const module = await synthModule();
     await context.audioWorklet.addModule(workletUrl);
@@ -236,7 +253,6 @@ export class Transport {
     if (this.kernel !== undefined) {
       this.post({ type: "kernel", kernel: this.kernel });
     }
-    await context.resume();
     return this.running;
   }
 

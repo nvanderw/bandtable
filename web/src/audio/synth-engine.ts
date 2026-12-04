@@ -107,8 +107,9 @@ export class SynthEngine {
       return false;
     }
     const silence = new Float32Array(RENDER_QUANTUM);
+    const right = new Float32Array(RENDER_QUANTUM);
     for (let quanta = 0; quanta < limit && this.kernel() !== kernel; quanta += 1) {
-      this.render(silence, new Float32Array(RENDER_QUANTUM));
+      this.render(silence, right);
     }
     return this.kernel() === kernel;
   }

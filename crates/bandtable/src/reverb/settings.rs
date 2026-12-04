@@ -18,7 +18,8 @@ impl fmt::Display for InvalidReverb {
 
 impl core::error::Error for InvalidReverb {}
 
-/// The reverb's settings.
+/// The reverb's settings (a raw input specification validated at the `Synth::set_reverb` /
+/// `ReverbSettings::validate` boundary).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReverbSettings {
     /// Whether it is heard. Switching ramps the wet level, so it never clicks.

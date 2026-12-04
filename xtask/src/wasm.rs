@@ -4,7 +4,7 @@
 //! size budget is enforced here so that a dependency or a `format!` that bloats the module fails
 //! the build.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::workspace;
 
@@ -32,7 +32,10 @@ pub(crate) fn run() -> Result<(), String> {
     if !status.success() {
         return Err("`wasm` failed: the WASM build did not succeed".to_owned());
     }
-    let built = target_directory(&root).join(TARGET).join("release").join(BUILT_NAME);
+    let built = workspace::target_directory(&root)
+        .join(TARGET)
+        .join("release")
+        .join(BUILT_NAME);
     let bytes = std::fs::read(&built).map_err(|error| format!("cannot read {}: {error}", built.display()))?;
     check_size(u64::try_from(bytes.len()).unwrap_or(u64::MAX))?;
     let published = root.join("web").join("public").join(PUBLISHED_NAME);
@@ -43,11 +46,6 @@ pub(crate) fn run() -> Result<(), String> {
         published.display()
     );
     Ok(())
-}
-
-/// Where cargo puts build output: `CARGO_TARGET_DIR` if set, else `target/` in the repository.
-fn target_directory(root: &Path) -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from)
 }
 
 /// Fails if the module is over budget.

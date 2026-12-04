@@ -51,7 +51,8 @@ impl PatchId {
     }
 }
 
-/// The settings of one patch.
+/// The settings of one patch (a raw input specification validated at the `Synth::set_patch` /
+/// `Patch::validate` boundary).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Patch {
     /// A gain on the patch's notes, 0 to [`MAX_PATCH_GAIN`]; 0 mutes it.
