@@ -80,3 +80,25 @@ Rules:
   found this way: it should fail a seed first.
 - **A test fails on any page error, console error or failed request** it does not expect (`watchProblems` in `e2e/player.ts`).
 - Listening is not automated: a step that changes the sound still lists a check by ear for a person.
+
+## Module verification matrix
+
+Every crate and subsystem is isolated behind pure facades, unidirectional DAG edges (`cargo xtask check arch`, zero
+allowlists), and total boundary constructors so each module can be verified and formally proven independently:
+
+| Module | Isolation & construction invariants | Verification & proof suites |
+| :--- | :--- | :--- |
+| `mt-proptest` | Dependency-free leaf; deterministic `ChaCha8Rng`, shrinker, committed failure replay | Self-tests for RNG vectors, shrinking convergence, and seed replay |
+| `mt-core` | Dependency-free IR leaf; exact `Rational` (`i64`), `Tpc` + `Octave` + `PitchClass(0..12)`, `Harmony` ADTs, validated `ScoreBuilder` + `Measure` timelines | `mt-proptest` algebraic group/order laws, `unfold`/`bar_position`/`sounding_notes` conservation and overflow proofs, `tests/score_ir.rs` |
+| `mt-theory` | Depends only on `mt-core`; pure Roman numeral realization over `Key` and `Harmony` | `tests/roman.rs` + DCML 113,822-chord oracle agreement on `chord_tones`, `added_tones`, `root`, and `bass_note` |
+| `mt-io` | Depends only on `mt-core`; total byte parsers (`kern`, `musicxml`, `midi`, `dcml`, `tsv`), encapsulated parser state, `NotEncoded` gaps | Round-trip + never-panics `mt-proptest` suites, `fuzz/` targets, fixture tests, and 935/935 training corpus check |
+| `mt-corpus` | Depends on `mt-core` + `mt-io`; private-field manifest entries, `ManifestDraft` cross-table/uniqueness/per-file `may_use` sealing | `mt-proptest` constructor/idempotence proofs, `tests/committed_manifest.rs` full canonical-table check, `inventory` & `fetch` tests |
+| `mt-synth` | `#![no_std]` + `alloc` DSP leaf; `PatchId(0..16)`, validated `Synth::new`/`set_patch`/`set_reverb`, zero hot-path allocations | `no_allocation` integration test, dual-Nyquist FFT alias-spectrum tests, `VoicePool` model-based `mt-proptest`, golden audio fixtures |
+| `mt-synth-wasm` | Depends only on `mt-synth`; sole crate permitted narrow `unsafe` C-ABI shims; `< 200 KiB` release budget | `cargo xtask check wasm` size budget + `web/src/audio/synth-engine.test.ts` running the real compiled WASM module |
+| `mt-playback` | Depends on `mt-core` + `mt-synth` (`mt-io` dev-only); private `PlaybackNote` & validated `PatchEdit`, shared 24-voice synth config | `mt-proptest` pan/ordering/key-uniqueness laws, `render_roll` determinism and sound-override tests |
+| `mt-server` | Boundary owner (`axum`, `tokio`, `serde`, `ts-rs`); pure socket-free `routes::handle`, `127.0.0.1` bind, `Host`/size/attribution checks | Pure HTTP route, query, `sound=` decoder, and attribution tests without sockets; `cargo xtask check codegen` wire parity |
+| `mt-cli` | Top-level CLI; zero dependency on `mt-server`; strict hand-parsed args and `ManifestDraft`-validated `ingest` / `check` | Arg parsing, report, render/midi, and in-memory fetcher ingest unit tests; ignored full-corpus `every_piece_of_a_train_source_is_ok` |
+| `web/` | Thin TS shell; `dom/ui.utils.ts` owns all `createElement`, AudioWorklet globals banned, `assert.ts` purity, files `<= 328` LoC | `tsc`, `oxlint --type-aware`, `oxfmt`, `html-validate`, `stylelint`, 132 Vitest + `seeded.ts` property tests, 61 Playwright E2E specs |
+| `tools/linters/` | Custom `project/*` `oxlint` and `strict-html/*` `html-validate` plugins; strict TS + zero duplicate native rules | `tsc`, `oxlint`, and 33 `node --test` valid/invalid rule tests (`cargo xtask check linters`) |
+| `xtask/` | Pure-Rust orchestrator + compile-time declarative CI spec (`default = ["codegen"]`; non-codegen CI uses `--no-default-features`) | 38 unit tests covering DAG, facades, file/depth caps, CI safety/sync, `AGENTS.md` LF/budget, codegen idempotence, and WASM budget |
+| `review-loop` | Standard-library-only Python 3.12+ under `.agents/skills/review-loop/scripts/` | `ruff`, `basedpyright strict`, and host-isolated `unittest` suite (`cargo xtask check python`) |
