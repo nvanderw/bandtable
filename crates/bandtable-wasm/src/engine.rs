@@ -23,8 +23,9 @@ pub const RENDER_QUANTUM: usize = 128;
 /// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13). Version 6: choice settings
 /// and the envelope curves (piano-voice V.3). Version 7: the filter's settings and
 /// `synth_filter_response` (synth sounds, S.1). Version 8: pulse width and unison, and the pulse
-/// width an argument of `synth_wave_preview` (S.2).
-pub const ABI_VERSION: u32 = 8;
+/// width an argument of `synth_wave_preview` (S.2). Version 9: noise, the second LFO and the
+/// modulation slots (S.3).
+pub const ABI_VERSION: u32 = 9;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -295,7 +296,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 8);
+        assert_eq!(ABI_VERSION, 9);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 

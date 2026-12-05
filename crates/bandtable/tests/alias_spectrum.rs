@@ -13,7 +13,8 @@ mod tests {
     use core::f64::consts::PI;
 
     use mt_synth::{
-        AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, UnisonConfig, VoiceConfig,
+        AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent, Target,
+        UnisonConfig, VoiceConfig,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -58,6 +59,7 @@ mod tests {
             master_gain: 0.5,
             voice,
             kernel,
+            ..SynthConfig::default()
         };
         let mut synth = Synth::new(config, RATE).unwrap();
         synth
@@ -201,6 +203,29 @@ mod tests {
             check_pulse(40.37, width);
             check_pulse(11_000.0, width);
         }
+    }
+
+    /// A saw whose pitch a route raises by `amount` of 24 semitones, the velocity (1) being its
+    /// source: it sounds at `frequency_hz` times two to the power of `amount * 2`, and every
+    /// peak must be a harmonic of that.
+    fn check_pitch_route(frequency_hz: f32, amount: f32) {
+        let mut voice = steady_voice(3.0);
+        voice.slots[0] = SlotConfig {
+            source: Source::Velocity,
+            amount,
+            target: Target::Pitch,
+        };
+        let sounding = f64::from(frequency_hz) * f64::from(amount * 2.0).exp2();
+        check_voice(frequency_hz, voice, &[sounding]);
+    }
+
+    #[test]
+    fn a_pitch_route_never_pushes_a_harmonic_past_nyquist() {
+        check_pitch_route(3_013.7, 0.5);
+        check_pitch_route(400.3, 1.0);
+        check_pitch_route(9_001.3, 0.25);
+        check_pitch_route(40.37, 1.0);
+        check_pitch_route(5_001.3, -0.5);
     }
 
     #[test]

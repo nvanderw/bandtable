@@ -16,6 +16,7 @@
 
 use libm::{cosf, exp2f, sinf, sqrtf};
 
+use crate::band::TableRead;
 use crate::oscillator::Oscillator;
 use crate::wavetable::{Fade, Wavetables};
 
@@ -92,6 +93,24 @@ pub(crate) struct Bank {
     sample_rate: f32,
     detune_cents: f32,
     spread: f32,
+    /// How far the modulation slots have raised the pitch, in semitones.
+    pitch_semitones: f32,
+}
+
+/// One copy's sample from table `index`, or while the voice moves to another table, from the
+/// table it leaves moved toward the new one by `weight`.
+fn read(
+    oscillator: &Oscillator,
+    (tables, fade): (&Wavetables, Option<&Fade<'_>>),
+    (index, blend): TableRead,
+    shape: (f32, f32),
+) -> f32 {
+    let now = oscillator.sample(tables, fade, index, shape);
+    let Some((from, weight)) = blend else {
+        return now;
+    };
+    let before = oscillator.sample(tables, fade, from, shape);
+    before + (now - before) * weight
 }
 
 impl Bank {
@@ -104,6 +123,15 @@ impl Bank {
             sample_rate,
             detune_cents: 0.0,
             spread: 0.0,
+            pitch_semitones: 0.0,
+        }
+    }
+
+    /// Follows the pitch the modulation slots ask for, in semitones above the note's own.
+    pub(crate) fn set_pitch(&mut self, semitones: f32) {
+        if (semitones - self.pitch_semitones).abs() > f32::EPSILON {
+            self.pitch_semitones = semitones;
+            self.tune();
         }
     }
 
@@ -121,6 +149,7 @@ impl Bank {
         }
         self.detune_cents = config.detune_cents;
         self.spread = config.spread;
+        self.pitch_semitones = 0.0;
         self.place();
         self.tune();
     }
@@ -147,7 +176,7 @@ impl Bank {
 
     fn tune(&mut self) {
         for (index, oscillator) in self.oscillators.iter_mut().take(self.copies).enumerate() {
-            let cents = copy_position(self.copies, index) * self.detune_cents;
+            let cents = copy_position(self.copies, index) * self.detune_cents + self.pitch_semitones * 100.0;
             oscillator.set_frequency(self.frequency_hz * exp2f(cents / 1200.0), self.sample_rate);
         }
     }
@@ -159,25 +188,21 @@ impl Bank {
     }
 
     /// The next sample of the note, left and right, and moves every copy on. `shape` is the morph
-    /// position and the pulse width; the fade is the kernel crossfade, if one is running.
-    pub(crate) fn next(
-        &mut self,
-        tables: &Wavetables,
-        fade: Option<&Fade<'_>>,
-        table_index: usize,
-        shape: (f32, f32),
-    ) -> [f32; 2] {
+    /// position and the pulse width; the fade is the kernel crossfade, if one is running; the
+    /// table is the one in use and, while the voice moves to it, the one it leaves and the weight
+    /// of the new one.
+    pub(crate) fn next(&mut self, sets: (&Wavetables, Option<&Fade<'_>>), table: TableRead, shape: (f32, f32)) -> [f32; 2] {
         if self.copies == 1 {
             let Some(oscillator) = self.oscillators.first_mut() else {
                 return [0.0, 0.0];
             };
-            let sample = oscillator.sample(tables, fade, table_index, shape);
+            let sample = read(oscillator, sets, table, shape);
             oscillator.advance();
             return [sample, sample];
         }
         let (mut left, mut right) = (0.0, 0.0);
         for (oscillator, [gain_left, gain_right]) in self.oscillators.iter_mut().zip(&self.gains).take(self.copies) {
-            let sample = oscillator.sample(tables, fade, table_index, shape);
+            let sample = read(oscillator, sets, table, shape);
             oscillator.advance();
             left += sample * gain_left;
             right += sample * gain_right;
@@ -209,7 +234,7 @@ mod tests {
         let mut plain = Oscillator::new();
         plain.set_frequency(440.0, RATE);
         for _ in 0..2000 {
-            let [left, right] = bank.next(&tables, None, index, (1.7, 0.5));
+            let [left, right] = bank.next((&tables, None), (index, None), (1.7, 0.5));
             let expected = plain.next_sample(&tables, index, 1.7);
             assert_eq!(left.to_bits(), expected.to_bits());
             assert_eq!(right.to_bits(), expected.to_bits());
@@ -260,7 +285,7 @@ mod tests {
         // The outer copies are 50 cents either side; the middle one is exact.
         let ratios: alloc::vec::Vec<f32> = (0..3).map(|copy| exp2f(copy_position(3, copy) * 50.0 / 1200.0)).collect();
         assert!((ratios[0] * ratios[2] - 1.0).abs() < 1e-5 && (ratios[1] - 1.0).abs() < 1e-6);
-        let [left, right] = bank.next(&tables, None, index, (3.0, 0.5));
+        let [left, right] = bank.next((&tables, None), (index, None), (3.0, 0.5));
         // At the first sample the copies are at different phases, so the sum is not three times one saw.
         assert!(left.is_finite() && right.is_finite());
         assert!(bank.is_unison());
@@ -275,7 +300,7 @@ mod tests {
             bank.start(&config(5, 20.0, spread), 300.0);
             let mut widest = 0.0_f32;
             for _ in 0..1000 {
-                let [left, right] = bank.next(&tables, None, index, (3.0, 0.5));
+                let [left, right] = bank.next((&tables, None), (index, None), (3.0, 0.5));
                 widest = widest.max((left - right).abs());
             }
             assert_eq!(widest < 1e-5, equal, "spread {spread}: {widest}");

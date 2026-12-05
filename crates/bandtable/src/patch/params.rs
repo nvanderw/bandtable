@@ -1,9 +1,11 @@
-//! Every setting of a patch, as a table: its number, name, unit, range and scale.
+//! What a patch setting is: its number, name, unit, range and scale, and the groups they form.
 //!
-//! The table is the one place a patch setting is described. The synth validates against it, the
-//! C ABI addresses settings by its numbers (`synth_set_param`), and `cargo xtask codegen` writes
-//! it to `web/src/generated/synth_params.ts`, so the page builds its controls from it and never
-//! hand-writes a copy (docs/workspace.md).
+//! The table (`table.rs`) is the one place a patch setting is described. The synth validates
+//! against it, the C ABI addresses settings by its numbers (`synth_set_param`), and `cargo xtask
+//! codegen` writes it to `web/src/generated/synth_params.ts`, so the page builds its controls from
+//! it and never hand-writes a copy (docs/workspace.md).
+
+use super::table::PATCH_PARAMS;
 
 /// How a control should move through a range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +14,9 @@ pub enum Scale {
     Linear,
     /// By ratios, for times and rates that span decades.
     Logarithmic,
+    /// Evenly in the signed square root of a value from −1 to 1, so that small amounts (a vibrato)
+    /// get most of a control's travel.
+    Bipolar,
     /// In whole steps, such as a count of copies. Only whole numbers are accepted.
     Integer,
     /// One of a list of named options; the value is the option's number, and only whole numbers
@@ -27,12 +32,6 @@ impl Scale {
     }
 }
 
-/// The names of a curve setting's options, in the order of [`crate::Curve::index`].
-const CURVES: &[&str] = &["Linear", "Exponential"];
-
-/// The names of the filter's modes, in the order of [`crate::FilterMode::value`].
-const FILTER_MODES: &[&str] = &["Off", "Low-pass", "Band-pass", "High-pass"];
-
 /// Which part of the sound a setting shapes, for grouping controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -46,6 +45,10 @@ pub enum Group {
     Filter,
     /// The copies of a note: how many, how far apart in pitch, how wide.
     Unison,
+    /// The second LFO, which only the modulation slots use.
+    Lfo2,
+    /// The modulation slots.
+    Modulation,
     /// The low-frequency oscillator on the wavetable position.
     Lfo,
     /// The loudness envelope.
@@ -54,12 +57,14 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Mix,
         Self::Wave,
         Self::Unison,
         Self::Filter,
         Self::Lfo,
+        Self::Lfo2,
+        Self::Modulation,
         Self::Amplitude,
         Self::MorphEnvelope,
     ];
@@ -75,6 +80,8 @@ impl Group {
             Self::Amplitude => "amplitude",
             Self::Filter => "filter",
             Self::Unison => "unison",
+            Self::Lfo2 => "lfo2",
+            Self::Modulation => "modulation",
         }
     }
 
@@ -89,6 +96,8 @@ impl Group {
             Self::Amplitude => "Loudness envelope",
             Self::Filter => "Filter",
             Self::Unison => "Unison",
+            Self::Lfo2 => "LFO 2",
+            Self::Modulation => "Modulation",
         }
     }
 }
@@ -113,204 +122,6 @@ pub struct ParamSpec {
     /// What it shapes.
     pub group: Group,
 }
-
-const fn spec(
-    (id, key, label): (u32, &'static str, &'static str),
-    unit: &'static str,
-    (min, max): (f32, f32),
-    scale: Scale,
-    group: Group,
-) -> ParamSpec {
-    ParamSpec {
-        id,
-        key,
-        label,
-        unit,
-        min,
-        max,
-        scale,
-        group,
-    }
-}
-
-/// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 31] = [
-    spec((0, "gain", "Gain"), "", (0.0, 2.0), Scale::Linear, Group::Mix),
-    spec((1, "pan", "Pan"), "", (-1.0, 1.0), Scale::Linear, Group::Mix),
-    spec((2, "morph", "Wavetable"), "", (0.0, 3.0), Scale::Linear, Group::Wave),
-    spec(
-        (3, "morph_depth", "Envelope depth"),
-        "",
-        (-3.0, 3.0),
-        Scale::Linear,
-        Group::Wave,
-    ),
-    spec(
-        (4, "morph_attack", "Attack"),
-        "s",
-        (0.001, 2.0),
-        Scale::Logarithmic,
-        Group::MorphEnvelope,
-    ),
-    spec(
-        (5, "morph_decay", "Decay"),
-        "s",
-        (0.001, 5.0),
-        Scale::Logarithmic,
-        Group::MorphEnvelope,
-    ),
-    spec(
-        (6, "morph_sustain", "Sustain"),
-        "",
-        (0.0, 1.0),
-        Scale::Linear,
-        Group::MorphEnvelope,
-    ),
-    spec(
-        (7, "morph_release", "Release"),
-        "s",
-        (0.001, 5.0),
-        Scale::Logarithmic,
-        Group::MorphEnvelope,
-    ),
-    spec((8, "lfo_rate", "Rate"), "Hz", (0.1, 20.0), Scale::Logarithmic, Group::Lfo),
-    spec((9, "lfo_depth", "Depth"), "", (0.0, 1.5), Scale::Linear, Group::Lfo),
-    spec(
-        (10, "amp_attack", "Attack"),
-        "s",
-        (0.001, 2.0),
-        Scale::Logarithmic,
-        Group::Amplitude,
-    ),
-    spec(
-        (11, "amp_decay", "Decay"),
-        "s",
-        (0.001, 5.0),
-        Scale::Logarithmic,
-        Group::Amplitude,
-    ),
-    spec(
-        (12, "amp_sustain", "Sustain"),
-        "",
-        (0.0, 1.0),
-        Scale::Linear,
-        Group::Amplitude,
-    ),
-    spec(
-        (13, "amp_release", "Release"),
-        "s",
-        (0.005, 5.0),
-        Scale::Logarithmic,
-        Group::Amplitude,
-    ),
-    spec(
-        (14, "amp_curve", "Curve"),
-        "",
-        (0.0, 1.0),
-        Scale::Choice(CURVES),
-        Group::Amplitude,
-    ),
-    spec(
-        (15, "morph_curve", "Curve"),
-        "",
-        (0.0, 1.0),
-        Scale::Choice(CURVES),
-        Group::MorphEnvelope,
-    ),
-    spec(
-        (16, "filter_mode", "Mode"),
-        "",
-        (0.0, 3.0),
-        Scale::Choice(FILTER_MODES),
-        Group::Filter,
-    ),
-    spec(
-        (17, "filter_cutoff", "Cutoff"),
-        "Hz",
-        (20.0, 20_000.0),
-        Scale::Logarithmic,
-        Group::Filter,
-    ),
-    spec(
-        (18, "filter_resonance", "Resonance"),
-        "",
-        (0.0, 1.0),
-        Scale::Linear,
-        Group::Filter,
-    ),
-    spec(
-        (19, "filter_key_track", "Key tracking"),
-        "",
-        (0.0, 1.0),
-        Scale::Linear,
-        Group::Filter,
-    ),
-    spec(
-        (20, "filter_velocity", "Velocity"),
-        "oct",
-        (-4.0, 4.0),
-        Scale::Linear,
-        Group::Filter,
-    ),
-    spec(
-        (21, "filter_attack", "Attack"),
-        "s",
-        (0.001, 2.0),
-        Scale::Logarithmic,
-        Group::Filter,
-    ),
-    spec(
-        (22, "filter_decay", "Decay"),
-        "s",
-        (0.001, 5.0),
-        Scale::Logarithmic,
-        Group::Filter,
-    ),
-    spec(
-        (23, "filter_sustain", "Sustain"),
-        "",
-        (0.0, 1.0),
-        Scale::Linear,
-        Group::Filter,
-    ),
-    spec(
-        (24, "filter_release", "Release"),
-        "s",
-        (0.005, 5.0),
-        Scale::Logarithmic,
-        Group::Filter,
-    ),
-    spec(
-        (25, "filter_curve", "Curve"),
-        "",
-        (0.0, 1.0),
-        Scale::Choice(CURVES),
-        Group::Filter,
-    ),
-    spec(
-        (26, "filter_env_depth", "Envelope depth"),
-        "oct",
-        (-8.0, 8.0),
-        Scale::Linear,
-        Group::Filter,
-    ),
-    spec(
-        (27, "pulse_width", "Pulse width"),
-        "",
-        (0.05, 0.95),
-        Scale::Linear,
-        Group::Wave,
-    ),
-    spec((28, "unison", "Copies"), "", (1.0, 7.0), Scale::Integer, Group::Unison),
-    spec(
-        (29, "unison_detune", "Detune"),
-        "ct",
-        (0.0, 50.0),
-        Scale::Linear,
-        Group::Unison,
-    ),
-    spec((30, "unison_spread", "Spread"), "", (0.0, 1.0), Scale::Linear, Group::Unison),
-];
 
 impl ParamSpec {
     /// `true` if `value` is finite, inside the range, and whole if the setting takes only whole numbers.
@@ -362,7 +173,7 @@ mod tests {
     fn a_choice_takes_only_whole_numbers_in_range_and_names_every_option() {
         for (spec, labels) in PATCH_PARAMS.iter().filter_map(|spec| match spec.scale {
             Scale::Choice(labels) => Some((spec, labels)),
-            Scale::Linear | Scale::Logarithmic | Scale::Integer => None,
+            Scale::Linear | Scale::Logarithmic | Scale::Bipolar | Scale::Integer => None,
         }) {
             assert_eq!(f32::from(u8::try_from(labels.len()).unwrap()) - 1.0, spec.max, "{}", spec.key);
             assert_eq!(spec.min, 0.0, "{}", spec.key);

@@ -30,6 +30,9 @@ pub struct SynthConfig {
     pub voice: VoiceConfig,
     /// The summation kernel of the wavetables the synth starts with, built in [`super::Synth::new`].
     pub kernel: Kernel,
+    /// The seed of every note's noise, mixed with the note's key: a score renders the same noise
+    /// whatever voice a note lands in.
+    pub seed: u32,
 }
 
 impl Default for SynthConfig {
@@ -40,6 +43,7 @@ impl Default for SynthConfig {
             master_gain: 0.15,
             voice: VoiceConfig::default(),
             kernel: Kernel::default(),
+            seed: 0x5EED_0001,
         }
     }
 }
@@ -229,6 +233,7 @@ mod tests {
                         ..VoiceConfig::default()
                     },
                     kernel: Kernel::Dirichlet,
+                    ..SynthConfig::default()
                 };
                 match (config.validate(*sample_rate), Synth::new(config, *sample_rate)) {
                     (Ok(()), Ok(synth)) => (synth.sample_rate() - *sample_rate).abs() <= f32::EPSILON,

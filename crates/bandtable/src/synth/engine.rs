@@ -25,6 +25,8 @@ const MAX_SEGMENT: usize = 128;
 pub struct Synth {
     sample_rate: f32,
     master_gain: f32,
+    /// The seed of every note's noise.
+    seed: u32,
     kernels: KernelSwitch,
     pool: VoicePool,
     queue: EventQueue,
@@ -54,6 +56,7 @@ impl Synth {
         Ok(Self {
             sample_rate,
             master_gain: config.master_gain,
+            seed: config.seed,
             kernels: KernelSwitch::new(config.kernel, sample_rate),
             pool: VoicePool::new(config.voices, config.voice, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
@@ -299,6 +302,7 @@ impl Synth {
                         key,
                         table_index,
                         reach_table_index: reach,
+                        seed: self.seed,
                         frequency_hz,
                         velocity: velocity.clamp(0.0, 1.0),
                         patch,
@@ -595,6 +599,53 @@ mod tests {
         assert!(render(&mut synth, 100).iter().all(|s| *s == 0.0));
     }
 
+    /// A noisy note (key 7, patch 0) in a synth of `voices` voices whose first voices are held by
+    /// silent notes (patch 1, which has no gain), with the noise seed `seed`.
+    fn noisy_note(voices: usize, silent_notes: u32, seed: u32) -> Vec<f32> {
+        let mut synth = Synth::new(
+            SynthConfig {
+                voices,
+                queue_capacity: 16,
+                seed,
+                ..SynthConfig::default()
+            },
+            RATE,
+        )
+        .unwrap();
+        let mut noisy = synth.patch(patch(0));
+        noisy.voice.noise = 1.0;
+        synth.set_patch(patch(0), noisy).unwrap();
+        let silent = Patch {
+            gain: 0.0,
+            ..synth.patch(patch(1))
+        };
+        synth.set_patch(patch(1), silent).unwrap();
+        // Settles the gains, so the silent patch is silent from the first sample.
+        synth.clear();
+        for key in 0..silent_notes {
+            synth.schedule(on_patch(0, 100_u32.saturating_add(key), 300.0, 1)).unwrap();
+        }
+        synth.schedule(on_patch(10, 7, 220.0, 0)).unwrap();
+        render(&mut synth, 800)
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_noise_whatever_voice_a_note_lands_in_and_another_seed_does_not() {
+        let alone = noisy_note(4, 0, 1);
+        assert!(alone.iter().any(|sample| sample.abs() > 1e-3), "the note is audible");
+        // The note lands in voice 0, voice 2 or, in a pool of two, still voice 1.
+        for (voices, silent) in [(4, 2), (2, 1), (8, 5)] {
+            let elsewhere = noisy_note(voices, silent, 1);
+            let bits = |samples: &[f32]| samples.iter().map(|sample| sample.to_bits()).collect::<Vec<_>>();
+            assert_eq!(
+                bits(&alone),
+                bits(&elsewhere),
+                "{voices} voices, {silent} silent notes before it"
+            );
+        }
+        assert_ne!(alone, noisy_note(4, 0, 2));
+    }
+
     #[test]
     fn two_voices_on_one_pitch_are_two_notes() {
         let mut synth = small();
@@ -630,6 +681,7 @@ mod tests {
                     ..VoiceConfig::default()
                 },
                 kernel,
+                ..SynthConfig::default()
             },
             RATE,
         )

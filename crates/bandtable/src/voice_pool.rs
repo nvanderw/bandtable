@@ -177,6 +177,7 @@ mod tests {
             key: NoteKey(key),
             table_index: tables.table_index_for(440.0, RATE).unwrap(),
             reach_table_index: tables.table_index_for(440.0 * 1.03, RATE),
+            seed: 1,
             frequency_hz: 440.0,
             velocity: 0.8,
             patch: PatchId::FIRST,

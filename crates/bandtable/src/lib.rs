@@ -16,14 +16,23 @@ extern crate alloc;
 #[macro_use]
 extern crate std;
 
+mod band;
 mod cast;
 mod envelope;
 mod event_queue;
 mod filter;
+mod finish;
+mod lfo;
 mod limiter;
+mod live;
+mod modulation;
+mod movers;
+mod noise;
+mod note;
 mod oscillator;
 mod patch;
 mod reverb;
+mod router;
 mod synth;
 mod unison;
 mod voice;
@@ -34,6 +43,8 @@ mod wavetable;
 pub use envelope::{Adsr, AdsrConfig, Curve};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use filter::{FilterConfig, FilterMode, response_curve as filter_response_curve};
+pub use lfo::{LfoConfig, LfoShape};
+pub use modulation::{SLOT_COUNT, SOURCES, SlotConfig, Source, SourceInfo, TARGETS, Target, TargetInfo};
 pub use oscillator::Oscillator;
 pub use patch::{
     Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset,

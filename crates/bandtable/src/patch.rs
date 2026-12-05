@@ -16,8 +16,10 @@ mod access;
 mod model;
 mod params;
 mod presets;
+mod table;
 
 pub(crate) use model::PatchTable;
 pub use model::{InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, Patch, PatchId, SMOOTHING_SECONDS, pan_gains};
-pub use params::{Group, PATCH_PARAMS, ParamSpec, Scale, param};
+pub use params::{Group, ParamSpec, Scale, param};
 pub use presets::{PRESETS, Preset};
+pub use table::PATCH_PARAMS;

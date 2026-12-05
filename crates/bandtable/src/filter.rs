@@ -121,6 +121,32 @@ impl Coefficients {
     }
 }
 
+/// The filter of a voice: one state for the left channel and one for the right, sharing the
+/// coefficients. A voice with one copy has one signal, and is filtered once.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct StereoFilter {
+    left: Svf,
+    right: Svf,
+}
+
+impl StereoFilter {
+    /// Clears both states.
+    pub(crate) const fn reset(&mut self) {
+        self.left.reset();
+        self.right.reset();
+    }
+
+    /// The two channels through the filter; `stereo` is whether they differ.
+    pub(crate) fn process(&mut self, [left, right]: [f32; 2], c: &Coefficients, mode: FilterMode, stereo: bool) -> [f32; 2] {
+        let left = self.left.process(left, c, mode);
+        if stereo {
+            [left, self.right.process(right, c, mode)]
+        } else {
+            [left, left]
+        }
+    }
+}
+
 /// The two integrator states of a filter.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Svf {

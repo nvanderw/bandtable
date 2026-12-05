@@ -44,6 +44,23 @@ The rules for `mt-synth` and everything on the audio render path.
   around where the patch puts the voice. The filter keeps one state for a voice with one copy and two (sharing coefficients)
   for a voice with copies.
 
+- **Noise and modulation** (`noise.rs`, `lfo.rs`, `modulation.rs`, `router.rs`, `movers.rs`). `noise` mixes white noise (xoshiro128**,
+  Blackman & Vigna 2018) with the oscillator before the filter. A note's generator is seeded from `SynthConfig::seed` and the
+  note's key alone, never from the pool voice it lands in or the frame it is scheduled at, so a score has the same noise in
+  the page, in the download and under a smaller pool. LFO 1 has a shape (sine, triangle, square, saw, sample and hold, which
+  draws from the note's generator); LFO 2 has a rate, a shape and a fade-in.
+  Six slots route a source (an envelope, an LFO, velocity, the key, a value drawn once per note) to a target (pitch,
+  wavetable, pulse width, cutoff, resonance, noise, level, pan) by a signed amount; `SOURCES` and `TARGETS` are tables in Rust,
+  written by codegen with their labels, units and full scales. Each source is computed once per sample and each target is a
+  sum, clamped into range after it. A slot with no source or an amount of zero adds nothing, bit for bit. An amount glides;
+  when a slot's source or target changes while a note sounds, the amount ramps to zero, the routing switches and it ramps
+  back, so a change never steps. The routing has one level: sources move settings, never other sources.
+- **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
+  segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
+  unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a
+  brighter one only when the note would still fit it with a 20 % margin, so a vibrato never switches tables back and forth.
+  The switch crossfades over 64 samples, reading both tables.
+
 - **Every live parameter change is smoothed.** A patch setting changed while notes sound moves to its new value over a few
   milliseconds, never in one step (zipper noise and clicks): gain and pan are ramped within each rendered block, and the
   wavetable position and depths glide per sample. Envelope times apply from the next envelope stage, and a held note glides to

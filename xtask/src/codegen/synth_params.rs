@@ -8,7 +8,8 @@
 //! `0.4` and the page reads exactly the value the synth holds.
 
 use mt_synth::{
-    Group, Kernel, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS, REVERB_PRESETS, ReverbSettings, Scale,
+    Group, Kernel, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS, REVERB_PRESETS, ReverbSettings,
+    SLOT_COUNT, SOURCES, Scale, SourceInfo, TARGETS, TargetInfo,
 };
 use mt_synth_wasm::engine::{ABI_VERSION, PREVIEW_MAX};
 
@@ -28,7 +29,7 @@ export interface ParamSpec {
   /** The synth's default. */
   readonly default: number;
   /** `integer` and `choice` take whole numbers only; a `choice`'s value is the number of one of its labels. */
-  readonly scale: 'linear' | 'logarithmic' | 'integer' | 'choice';
+  readonly scale: 'linear' | 'logarithmic' | 'bipolar' | 'integer' | 'choice';
   /** The names of a `choice`'s options, in order of value; empty for every other scale. */
   readonly labels: readonly string[];
   readonly group: GroupKey;
@@ -45,9 +46,56 @@ const fn scale(scale: Scale) -> &'static str {
     match scale {
         Scale::Linear => "linear",
         Scale::Logarithmic => "logarithmic",
+        Scale::Bipolar => "bipolar",
         Scale::Integer => "integer",
         Scale::Choice(_) => "choice",
     }
+}
+
+/// The modulation slots' count and the targets: what each is called, how far an amount of 1
+/// moves it, and the setting it moves, so the page shows "+35 ct" and finds each target's control.
+fn modulation_tables() -> String {
+    let mut text = format!(
+        "\n/** One target of a modulation slot (`mt_synth::TARGETS`); its number is its position. */\nexport interface ModulationTarget {{\n  readonly label: string;\n  readonly unit: string;\n  /** How far an amount of 1 moves it, in its own units. */\n  readonly fullScale: number;\n  /** Multiply `fullScale` by this to read it in `unit`. */\n  readonly displayScale: number;\n  /** The key of the setting it moves; empty if it has no control of its own. */\n  readonly setting: string;\n}}\n\n/** How many modulation slots a patch has. */\nexport const MODULATION_SLOTS = {SLOT_COUNT};\n\n/** Every modulation target, by number. */\nexport const MODULATION_TARGETS: readonly ModulationTarget[] = [\n"
+    );
+    for target in &TARGETS {
+        text.push_str(&target_line(target));
+    }
+    text.push_str("];\n");
+    text.push_str(&source_table());
+    text
+}
+
+/// The sources: their names and the ranges of their values.
+fn source_table() -> String {
+    let mut text = String::from(
+        "\n/** One source of a modulation slot (`mt_synth::SOURCES`); its number is its position. */\nexport interface ModulationSource {\n  readonly label: string;\n  /** The lowest and highest value it takes. */\n  readonly low: number;\n  readonly high: number;\n}\n\n/** Every modulation source, by number; the first is None. */\nexport const MODULATION_SOURCES: readonly ModulationSource[] = [\n",
+    );
+    for source in &SOURCES {
+        text.push_str(&source_line(source));
+    }
+    text.push_str("];\n");
+    text
+}
+
+fn source_line(source: &SourceInfo) -> String {
+    format!(
+        "  {{ label: {}, low: {}, high: {} }},\n",
+        quoted(source.label),
+        source.low,
+        source.high
+    )
+}
+
+fn target_line(target: &TargetInfo) -> String {
+    format!(
+        "  {{ label: {}, unit: {}, fullScale: {}, displayScale: {}, setting: {} }},\n",
+        quoted(target.label),
+        quoted(target.unit),
+        target.full_scale,
+        target.display_scale,
+        quoted(target.setting),
+    )
 }
 
 /// The labels of a choice as a TypeScript array literal; empty for every other scale.
@@ -146,6 +194,7 @@ pub(super) fn typescript() -> String {
         text.push_str(&preset_line(preset.name, &patch));
     }
     text.push_str("];\n");
+    text.push_str(&modulation_tables());
     text.push_str(&reverb_tables());
     text.push_str(&kernel_table());
     text

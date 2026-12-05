@@ -2,6 +2,8 @@
 
 use crate::envelope::{AdsrConfig, Curve};
 use crate::filter::{FilterConfig, FilterMode};
+use crate::lfo::{LfoConfig, LfoShape};
+use crate::modulation::{SLOT_COUNT, SlotConfig};
 use crate::unison::UnisonConfig;
 
 /// The sound of a voice.
@@ -17,6 +19,14 @@ pub struct VoiceConfig {
     pub lfo_rate_hz: f32,
     /// How far the LFO (−1 to 1) moves the position.
     pub lfo_depth: f32,
+    /// The shape of LFO 1, the morph LFO.
+    pub lfo_shape: LfoShape,
+    /// LFO 2, which only the modulation slots use.
+    pub lfo2: LfoConfig,
+    /// How much white noise is mixed with the oscillator, before the filter, 0 to 1.
+    pub noise: f32,
+    /// The modulation slots: a source moving a target.
+    pub slots: [SlotConfig; SLOT_COUNT],
     /// The loudness envelope.
     pub amplitude: AdsrConfig,
     /// The share of the cycle the square (position 2) spends high: 0.5 is the square itself.
@@ -42,6 +52,14 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     },
     lfo_rate_hz: 5.0,
     lfo_depth: 0.0,
+    lfo_shape: LfoShape::Sine,
+    lfo2: LfoConfig {
+        rate_hz: 1.0,
+        shape: LfoShape::Sine,
+        fade_seconds: 0.0,
+    },
+    noise: 0.0,
+    slots: [SlotConfig::EMPTY; SLOT_COUNT],
     amplitude: AdsrConfig {
         curve: Curve::Linear,
         attack_seconds: 0.012,

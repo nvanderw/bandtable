@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1 and S.2 done; S.3 next) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2 and S.3 done; S.4 next) · **Last updated:** 2026-12-04
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -133,7 +133,7 @@ played without aliasing:
       ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
 - [x] [S.1 Resonant filter](#s1-resonant-filter)
 - [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
-- [ ] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
+- [x] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
 - [ ] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
 - [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
@@ -437,13 +437,38 @@ MODULATION   4 of 6 slots used
 
 ### Acceptance
 
-- [ ] Properties: rendering is identical for the same seed and differs between seeds; noise does not depend on the pool
+- [x] Properties: rendering is identical for the same seed and differs between seeds; noise does not depend on the pool
       voice a note lands in (the same score with a smaller pool steals differently and gives the same noise per note); a slot
       with amount 0 or source None changes nothing; targets stay in range for any amounts; a routing change never steps.
-- [ ] The alias-spectrum test holds with pitch modulation at full scale and with vibrato, at every pitch; the table
+- [x] The alias-spectrum test holds with pitch modulation at full scale and with vibrato, at every pitch; the table
       crossfade is click-free.
-- [ ] Playwright: adding a route from a target's `+` fills a slot, shows on the grid and in the download link; removing it
+- [x] Playwright: adding a route from a target's `+` fills a slot, shows on the grid and in the download link; removing it
       frees the slot; the badge highlights its targets.
+
+**Done as built:**
+
+- **Settings** (numbers 31 to 53): `noise` (Wave group), `lfo_shape`, `lfo2_rate`, `lfo2_shape`, `lfo2_fade` (the new LFO 2
+  group), and the slots `mod1_source` … `mod6_target` (the Modulation group). `Scale::Bipolar` is the new scale. `ABI_VERSION`
+  is 9. `SOURCES` and `TARGETS` (labels, ranges, full scales, the setting each target moves) are tables in Rust that codegen
+  writes.
+- **The noise seed uses the note's key only, not its start frame** (a departure from decision 7): the frame a host
+  schedules a note at counts from whenever it started (the page after a seek or a clear), the WAV's from zero, so mixing it in
+  would make the download differ from the page. A key is a note's place in the roll and is the same in both.
+- **Where the code is:** `noise.rs`, `lfo.rs`, `modulation.rs` (the enums and tables), `router.rs` (the slots at work),
+  `movers.rs` (a voice's LFOs, noise and routing), `band.rs` (the table follows the pitch), `finish.rs`, `live.rs`,
+  `note.rs`, and `patch/table.rs` (the table of settings, apart from the types in `patch/params.rs`).
+- **The built-in routes stay as they were:** LFO 1's depth on the wavetable, the wavetable envelope's depth, and the filter
+  envelope's depth. The overview grid shows slots only, not those three (a departure from the sketch).
+- **Editor:** each knob a source can move (wavetable, pulse width, cutoff, resonance, noise) has a `+` select under it and a
+  row per route (amount knob, the sweep in the target's units, a remove button); its ring shows the sweep. The pitch, level and
+  pan, which have no knob, are added from the Modulation module, which also holds the overview grid, the slot count, and the
+  per-note sources (velocity, key, random). Envelope and LFO modules carry a badge ("→ n"); hovering or focusing it
+  highlights its routes, targets and grid row. The tab is rebuilt when a route is added or removed, not when an amount moves.
+- **Render cost** (native release, 24 voices and the church reverb): about 92 µs a block with no feature in use (3.5 % of the
+  budget; the LFO 2, the router and the table bookkeeping run every sample), 199 µs with the filter, **362 µs (13.6 %) with seven
+  copies, a pulse, the filter and its envelope on every voice**. The route loop is skipped when no slot is routed. WASM runs a
+  few times slower than native, so the worst case is expected near but under decision 9's 50 %; it is not measured in WASM, and
+  the next steps re-run `examples/render_budget.rs`. The WASM module is 132 KB of its 200 KiB.
 
 ## S.4 Chorus and tempo-synced delay
 

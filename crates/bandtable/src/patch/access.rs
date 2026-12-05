@@ -1,17 +1,35 @@
 //! Reading and writing a patch's settings by their numbers in the table (`params.rs`).
 
-use super::params::{PATCH_PARAMS, param};
+use super::params::param;
+use super::table::PATCH_PARAMS;
 use super::{InvalidPatch, Patch};
 use crate::envelope::Curve;
 use crate::filter::FilterMode;
+use crate::lfo::LfoShape;
+use crate::modulation::{SLOT_COUNT, Source, Target};
 use crate::unison::UnisonConfig;
 
 /// Upper bound on voice-steal crossfade duration in seconds.
 const MAX_STEAL_FADE_SECONDS: f32 = 1.0;
 
+/// The number of the first modulation setting; each slot has three: source, amount, target.
+const FIRST_SLOT_ID: u32 = 36;
+
+/// Which slot and which of its three settings (0 source, 1 amount, 2 target) the setting `id` is.
+fn slot_setting(id: u32) -> Option<(usize, u32)> {
+    let relative = id.checked_sub(FIRST_SLOT_ID)?;
+    let slot = usize::try_from(relative.checked_div(3)?)
+        .ok()
+        .filter(|slot| *slot < SLOT_COUNT)?;
+    Some((slot, relative.rem_euclid(3)))
+}
+
 impl Patch {
     /// The setting `id` when it is a plain number.
-    const fn number_mut(&mut self, id: u32) -> Option<&mut f32> {
+    fn number_mut(&mut self, id: u32) -> Option<&mut f32> {
+        if let Some((slot, 1)) = slot_setting(id) {
+            return self.voice.slots.get_mut(slot).map(|slot| &mut slot.amount);
+        }
         let voice = &mut self.voice;
         Some(match id {
             0 => &mut self.gain,
@@ -40,6 +58,9 @@ impl Patch {
             27 => &mut voice.pulse_width,
             29 => &mut voice.unison.detune_cents,
             30 => &mut voice.unison.spread,
+            31 => &mut voice.noise,
+            33 => &mut voice.lfo2.rate_hz,
+            35 => &mut voice.lfo2.fade_seconds,
             _ => return None,
         })
     }
@@ -47,12 +68,22 @@ impl Patch {
     /// The setting `id` when it is a whole number or a choice: the number, or of the option chosen.
     fn whole(&self, id: u32) -> Option<f32> {
         let voice = &self.voice;
+        if let Some((slot, kind)) = slot_setting(id) {
+            let slot = voice.slots.get(slot)?;
+            return match kind {
+                0 => Some(slot.source.value()),
+                2 => Some(slot.target.value()),
+                _ => None,
+            };
+        }
         Some(match id {
             14 => voice.amplitude.curve.value(),
             15 => voice.morph_envelope.curve.value(),
             16 => voice.filter.mode.value(),
             25 => voice.filter.envelope.curve.value(),
             28 => f32::from(voice.unison.copies),
+            32 => voice.lfo_shape.value(),
+            34 => voice.lfo2.shape.value(),
             _ => return None,
         })
     }
@@ -61,12 +92,25 @@ impl Patch {
     /// `value` is a whole number in range.
     fn set_whole(&mut self, id: u32, value: f32) -> bool {
         let voice = &mut self.voice;
+        if let Some((slot, kind)) = slot_setting(id) {
+            let Some(slot) = voice.slots.get_mut(slot) else {
+                return false;
+            };
+            match kind {
+                0 => slot.source = Source::from_value(value),
+                2 => slot.target = Target::from_value(value),
+                _ => return false,
+            }
+            return true;
+        }
         match id {
             14 => voice.amplitude.curve = Curve::from_value(value),
             15 => voice.morph_envelope.curve = Curve::from_value(value),
             16 => voice.filter.mode = FilterMode::from_value(value),
             25 => voice.filter.envelope.curve = Curve::from_value(value),
             28 => voice.unison.copies = UnisonConfig::copies_from_value(value),
+            32 => voice.lfo_shape = LfoShape::from_value(value),
+            34 => voice.lfo2.shape = LfoShape::from_value(value),
             _ => return false,
         }
         true
