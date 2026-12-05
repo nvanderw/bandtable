@@ -28,6 +28,22 @@ The rules for `mt-synth` and everything on the audio render path.
   response the editor draws (`synth_filter_response`, the same code path as the page's other previews) is the analytic one,
   and a test holds it to the rendered filter within 0.5 dB.
 
+- **The pulse** (`pulse_width`) plays at the square position of the morph: a saw minus a copy of itself shifted by the width,
+  read from the same band-limited saw table, so it obeys both Nyquist limits at every width, has no DC, and is scaled so its
+  levels never exceed the square's. At a width of one half the square table itself is read (today's sound). The ratio that
+  turns the saw's sum into the square's is read off the tables at a quarter cycle, so it holds for every kernel.
+
+- **Unison** (`unison`, `unison_detune`, `unison_spread`; `mt-synth/src/unison.rs`) is up to seven copies of the note inside
+  one pool voice (a fixed array of oscillators), spaced evenly in cents from −d to +d (one exact copy when the count is odd),
+  starting a golden-ratio step apart in phase, summed at 1/√N. The count is read when a note starts (so changing it never
+  clicks a sounding note); detune and spread glide. The table is chosen for the highest copy (the note's frequency times the
+  ratio of a 50-cent detune), so no harmonic of any copy passes Nyquist; `tests/alias_spectrum.rs` holds it.
+  **Every voice renders in stereo** into a left and a right scratch buffer: a voice with one copy writes the same sample to
+  both, bit for bit as before. The copies are placed by a constant-power balance (1, 1 at the middle, so a spread of 0 sounds as
+  the mono voice does) and both channels then go through the patch's gain and pan: the spread is the width of the image
+  around where the patch puts the voice. The filter keeps one state for a voice with one copy and two (sharing coefficients)
+  for a voice with copies.
+
 - **Every live parameter change is smoothed.** A patch setting changed while notes sound moves to its new value over a few
   milliseconds, never in one step (zipper noise and clicks): gain and pan are ramped within each rendered block, and the
   wavetable position and depths glide per sample. Envelope times apply from the next envelope stage, and a held note glides to

@@ -140,20 +140,22 @@ impl VoicePool {
         }
     }
 
-    /// Renders each voice that holds a note into `scratch` (cleared first) and hands it to `mix`
-    /// with the voice's patch, so the caller can place it in the stereo mix.
+    /// Renders each voice that holds a note into `scratch`, its left and right samples (both
+    /// cleared first), and hands them to `mix` with the voice's patch, so the caller can place
+    /// the voice in the stereo mix.
     pub(crate) fn render_each(
         &mut self,
-        scratch: &mut [f32],
+        (left, right): (&mut [f32], &mut [f32]),
         (tables, patches): (TableSet<'_>, &PatchTable),
-        mut mix: impl FnMut(PatchId, &[f32]),
+        mut mix: impl FnMut(PatchId, (&[f32], &[f32])),
     ) {
         for voice in self.voices.iter_mut().filter(|voice| !voice.is_free()) {
-            scratch.fill(0.0);
+            left.fill(0.0);
+            right.fill(0.0);
             // The patch before rendering: a stolen voice's fade-out keeps its old placement.
             let patch = voice.patch();
-            voice.render_add(scratch, tables, patches);
-            mix(patch, scratch);
+            voice.render_add((&mut *left, &mut *right), tables, patches);
+            mix(patch, (&*left, &*right));
         }
     }
 }
@@ -174,6 +176,7 @@ mod tests {
         NoteParams {
             key: NoteKey(key),
             table_index: tables.table_index_for(440.0, RATE).unwrap(),
+            reach_table_index: tables.table_index_for(440.0 * 1.03, RATE),
             frequency_hz: 440.0,
             velocity: 0.8,
             patch: PatchId::FIRST,

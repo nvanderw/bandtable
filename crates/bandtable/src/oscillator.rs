@@ -42,30 +42,32 @@ impl Oscillator {
 
     /// Returns the current sample (the shapes at `morph`, from table `table_index`) and advances.
     pub fn next_sample(&mut self, tables: &Wavetables, table_index: usize, morph: f32) -> f32 {
-        let sample = morphed_sample(tables, table_index, morph, self.phase);
+        let sample = morphed_sample(tables, table_index, (morph, SQUARE_WIDTH), self.phase);
         self.advance();
         sample
     }
 
-    /// Like [`Oscillator::next_sample`], reading the older set of a crossfade too: the sample is
-    /// the older set's, moved toward the current set's by the fade's weight (plans/player.md,
-    /// P.13). Only the weight moves, so the difference between the sets is spread over the fade.
-    pub(crate) fn next_sample_fading(
-        &mut self,
-        tables: &Wavetables,
-        fade: &mut Fade<'_>,
-        (table_index, morph): (usize, f32),
-    ) -> f32 {
-        let current = morphed_sample(tables, table_index, morph, self.phase);
-        let older = morphed_sample(fade.from, table_index, morph, self.phase);
-        let sample = older + (current - older) * fade.weight;
-        fade.advance();
-        self.advance();
-        sample
+    /// The current sample, without advancing: the shapes at `morph` with the square played as a
+    /// pulse of `width`, from table `table_index`. While a kernel switch crossfades, the older
+    /// set is read too: the sample is the older set's, moved toward the current set's by the
+    /// fade's weight (plans/player.md, P.13). Only the weight moves, so the difference between the
+    /// sets is spread over the fade; the caller advances the fade once per sample.
+    pub(crate) fn sample(&self, tables: &Wavetables, fade: Option<&Fade<'_>>, table_index: usize, shape: (f32, f32)) -> f32 {
+        let current = morphed_sample(tables, table_index, shape, self.phase);
+        let Some(fade) = fade else {
+            return current;
+        };
+        let older = morphed_sample(fade.from, table_index, shape, self.phase);
+        older + (current - older) * fade.weight
+    }
+
+    /// Starts the cycle at `phase`, in cycles within `[0, 1)`.
+    pub(crate) const fn start_at(&mut self, phase: f64) {
+        self.phase = phase;
     }
 
     /// Moves the phase on by one sample.
-    fn advance(&mut self) {
+    pub(crate) fn advance(&mut self) {
         self.phase += self.increment;
         if self.phase >= 1.0 {
             self.phase -= 1.0;
@@ -86,16 +88,60 @@ pub(crate) fn lookup(table: &[f32], phase: f64) -> f32 {
     low + (high - low) * fraction
 }
 
-/// The blend of two neighboring shapes at `morph`: position 1.5 is half triangle, half square.
-pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, morph: f32, phase: f64) -> f32 {
+/// The pulse width that is the square itself.
+pub(crate) const SQUARE_WIDTH: f32 = 0.5;
+
+/// A pulse of `width` (the share of the cycle spent high), from two reads of the band-limited saw.
+///
+/// A pulse is a saw minus a copy of itself shifted by the width, so it holds no harmonic the saw
+/// does not and obeys both Nyquist limits at every width. The saw's downward jump becomes the
+/// pulse's falling edge, and its shifted copy, subtracted, the rising edge; the two ramps cancel.
+/// There is no DC. The result is scaled so that the two levels never exceed the square's, and at
+/// `0.5` it is the square table's own sample up to rounding: the square's harmonics are the odd
+/// ones of the saw, doubled, so one constant, read off the tables at a quarter cycle (where both
+/// are an exact sum of the same terms), turns one into the other for any kernel.
+fn pulse_sample(tables: &Wavetables, table_index: usize, width: f32, phase: f64) -> f32 {
+    let saw = tables.table(Shape::Saw, table_index);
+    let square = tables.table(Shape::Square, table_index);
+    let quarter = TABLE_SIZE >> 2;
+    let saw_quarter = saw.get(quarter).copied().unwrap_or(0.0);
+    let square_quarter = square.get(quarter).copied().unwrap_or(0.0);
+    let shifted = {
+        let moved = phase + f64::from(width);
+        if moved >= 1.0 { moved - 1.0 } else { moved }
+    };
+    let difference = lookup(saw, phase) - lookup(saw, shifted);
+    // `2 * saw(1/4)` is the difference at a width of one half; its ratio to the square's sample
+    // there is the same at every phase.
+    let to_square = if saw_quarter.abs() < 1.0e-9 {
+        0.0
+    } else {
+        square_quarter / (2.0 * saw_quarter)
+    };
+    to_square * difference / (2.0 * width.max(1.0 - width))
+}
+
+/// The blend of two neighboring shapes at `morph` (position 1.5 is half triangle, half square),
+/// with the square played as a pulse of `width` (a width of one half is the square itself).
+pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, (morph, width): (f32, f32), phase: f64) -> f32 {
     let position = morph.clamp(0.0, MAX_MORPH);
     let lower = floor_index(f64::from(position)).min(2);
     let weight = position - narrow(index_to_f64(lower));
     let shape_at = |offset: usize| Shape::ALL.get(lower.saturating_add(offset)).copied().unwrap_or(Shape::Saw);
-    let first = lookup(tables.table(shape_at(0), table_index), phase);
-    let second = lookup(tables.table(shape_at(1), table_index), phase);
+    let read = |shape: Shape| {
+        if shape == Shape::Square && (width - SQUARE_WIDTH).abs() > PULSE_EPSILON {
+            pulse_sample(tables, table_index, width, phase)
+        } else {
+            lookup(tables.table(shape, table_index), phase)
+        }
+    };
+    let first = read(shape_at(0));
+    let second = read(shape_at(1));
     first + (second - first) * weight
 }
+
+/// A width this close to one half is the square: the pulse and the square differ by less than rounding.
+const PULSE_EPSILON: f32 = 1.0e-6;
 
 #[cfg(test)]
 mod tests {
@@ -130,7 +176,7 @@ mod tests {
         let tables = Wavetables::default();
         let index = 10;
         let phase = 0.1;
-        let at = |morph: f32| morphed_sample(&tables, index, morph, phase);
+        let at = |morph: f32| morphed_sample(&tables, index, (morph, SQUARE_WIDTH), phase);
         let triangle = lookup(tables.table(Shape::Triangle, index), phase);
         let square = lookup(tables.table(Shape::Square, index), phase);
         assert!((at(1.0) - triangle).abs() < 1e-6);
@@ -139,6 +185,59 @@ mod tests {
         // Out-of-range positions clamp to the ends.
         assert!((at(-4.0) - at(0.0)).abs() < 1e-9);
         assert!((at(9.0) - at(3.0)).abs() < 1e-9);
+    }
+
+    /// A phase from a number of thousandths of a cycle.
+    fn phase_of(thousandths: usize) -> f64 {
+        f64::from(u16::try_from(thousandths).unwrap_or(0)) / 1000.0
+    }
+
+    #[test]
+    fn the_pulse_at_one_half_is_the_square_table() {
+        let tables = Wavetables::default();
+        mt_proptest::check!(
+            "oscillator_pulse_half_is_square",
+            |source| (source.usize_in(0, 27), source.usize_in(0, 999)),
+            |&(index, thousandths)| {
+                let phase = phase_of(thousandths);
+                let pulse = pulse_sample(&tables, index, SQUARE_WIDTH, phase);
+                let square = lookup(tables.table(Shape::Square, index), phase);
+                (pulse - square).abs() < 1e-6
+            }
+        );
+    }
+
+    #[test]
+    fn a_pulse_has_no_dc_and_never_exceeds_the_squares_level() {
+        let tables = Wavetables::default();
+        mt_proptest::check!(
+            "oscillator_pulse_no_dc_and_bounded",
+            // From tables with about 16 harmonics: with fewer, the ripple of a narrow pulse is a
+            // larger share of its height than the square's, which has half as many edges.
+            |source| (source.usize_in(12, 27), source.usize_in(50, 950)),
+            |&(index, width_thousandths)| {
+                let width = f32::from(u16::try_from(width_thousandths).unwrap_or(500)) / 1000.0;
+                let square_peak = tables
+                    .table(Shape::Square, index)
+                    .iter()
+                    .fold(0.0_f32, |peak, v| peak.max(v.abs()));
+                let (mut sum, mut peak) = (0.0_f64, 0.0_f32);
+                for step in 0..4096_u16 {
+                    let sample = pulse_sample(&tables, index, width, f64::from(step) / 4096.0);
+                    sum += f64::from(sample);
+                    peak = peak.max(sample.abs());
+                }
+                (sum / 4096.0).abs() < 2e-3 && peak <= square_peak * 1.1
+            }
+        );
+    }
+
+    #[test]
+    fn modulating_the_width_through_one_half_does_not_step() {
+        let tables = Wavetables::default();
+        let at = |width: f32| morphed_sample(&tables, 12, (2.0, width), 0.3);
+        assert!((at(0.5 - 2.0e-6) - at(0.5)).abs() < 1e-4);
+        assert!((at(0.5 + 2.0e-6) - at(0.5)).abs() < 1e-4);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use crate::limiter::Limiter;
 use crate::oscillator::morphed_sample;
 use crate::patch::{InvalidPatch, Patch, PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
+use crate::unison::HIGHEST_COPY_RATIO;
 use crate::voice::NoteParams;
 use crate::voice_pool::VoicePool;
 use crate::wavetable::Kernel;
@@ -30,8 +31,8 @@ pub struct Synth {
     limiter: Limiter,
     reverb: Reverb,
     patches: PatchTable,
-    /// One voice's samples for the segment being rendered.
-    scratch: Vec<f32>,
+    /// One voice's left and right samples for the segment being rendered.
+    scratch: (Vec<f32>, Vec<f32>),
     /// The frame at the start of the next block.
     frame: u64,
 }
@@ -59,7 +60,7 @@ impl Synth {
             limiter: Limiter::new(sample_rate),
             reverb: Reverb::new(sample_rate),
             patches: PatchTable::new(initial),
-            scratch: vec![0.0; MAX_SEGMENT],
+            scratch: (vec![0.0; MAX_SEGMENT], vec![0.0; MAX_SEGMENT]),
             frame: 0,
         })
     }
@@ -119,19 +120,20 @@ impl Synth {
         self.reverb.set(settings)
     }
 
-    /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), as `out.len()` samples
-    /// from phase 0: what a control panel draws. Allocates nothing.
+    /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), with the square played
+    /// as a pulse of `pulse_width`, as `out.len()` samples from phase 0: what a control panel
+    /// draws. Allocates nothing.
     ///
     /// It uses the table with up to 32 harmonics, enough to show each shape's corners without
     /// the ripple of hundreds of harmonics sampled at a few hundred points. (The table for a
     /// frequency of 1 at a sample rate of 64 is the largest whose harmonics stay at or below 32.)
-    pub fn wave_preview(&self, morph: f32, out: &mut [f32]) {
+    pub fn wave_preview(&self, (morph, pulse_width): (f32, f32), out: &mut [f32]) {
         let tables = self.kernels.tables();
         let table = tables.table_index_for(1.0, 64.0).unwrap_or(0);
         let count = index_to_f64(out.len().max(1));
         for (step, sample) in (0_u32..).zip(out.iter_mut()) {
             let phase = f64::from(step) / count;
-            *sample = morphed_sample(tables, table, morph, phase);
+            *sample = morphed_sample(tables, table, (morph, pulse_width), phase);
         }
     }
 
@@ -255,15 +257,17 @@ impl Synth {
         // smoothing time, and are ramped linearly across it.
         let fraction = narrow(index_to_f64(length) / f64::from(SMOOTHING_SECONDS * self.sample_rate));
         let ramps = self.patches.advance_gains(fraction);
-        let Some(scratch) = self.scratch.get_mut(..length) else {
+        let (Some(scratch_left), Some(scratch_right)) = (self.scratch.0.get_mut(..length), self.scratch.1.get_mut(..length))
+        else {
             return;
         };
         let step = 1.0 / narrow(index_to_f64(length));
         let tables = self.kernels.table_set();
-        self.pool.render_each(scratch, (tables, &self.patches), |patch, samples| {
-            let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
-            mix_into(left, right, samples, (start, end, step));
-        });
+        self.pool
+            .render_each((scratch_left, scratch_right), (tables, &self.patches), |patch, samples| {
+                let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
+                mix_into((&mut *left, &mut *right), samples, (start, end, step));
+            });
         self.kernels.advance_fade(length);
         // Master gain, then the reverb, then the limiter, last (docs/synth.md).
         for (sample_left, sample_right) in left.iter_mut().zip(right.iter_mut()) {
@@ -282,10 +286,19 @@ impl Synth {
                 velocity,
                 patch,
             } => {
-                if let Some(table_index) = self.kernels.tables().table_index_for(frequency_hz, self.sample_rate) {
+                // Both tables are chosen now and the voice picks when the note starts, which for a
+                // stolen voice is after its fade-out, when the patch's copy count may have changed:
+                // a note with copies uses the table for its highest copy, so detune never pushes a
+                // harmonic past Nyquist.
+                let tables = self.kernels.tables();
+                let plain = tables.table_index_for(frequency_hz, self.sample_rate);
+                let reach = tables.table_index_for(frequency_hz * HIGHEST_COPY_RATIO, self.sample_rate);
+                let copies = self.patches.get(patch).voice.unison.copies;
+                if let Some(table_index) = plain.filter(|_| copies < 2 || reach.is_some()) {
                     let params = NoteParams {
                         key,
                         table_index,
+                        reach_table_index: reach,
                         frequency_hz,
                         velocity: velocity.clamp(0.0, 1.0),
                         patch,
@@ -301,18 +314,24 @@ impl Synth {
     }
 }
 
-/// Adds one voice's samples to both channels, with its patch's gains ramped linearly from
-/// `start` to `end` across the segment (`step` is one over the segment's length).
-fn mix_into(left: &mut [f32], right: &mut [f32], samples: &[f32], (start, end, step): ([f32; 2], [f32; 2], f32)) {
+/// Adds one voice's left and right samples to the two channels, with its patch's gains ramped
+/// linearly from `start` to `end` across the segment (`step` is one over the segment's length).
+fn mix_into(
+    (left, right): (&mut [f32], &mut [f32]),
+    (voice_left, voice_right): (&[f32], &[f32]),
+    (start, end, step): ([f32; 2], [f32; 2], f32),
+) {
     let mut ramp = 0.0_f32;
     let [start_left, start_right] = start;
     let [end_left, end_right] = end;
-    for ((out_left, out_right), sample) in left.iter_mut().zip(right.iter_mut()).zip(samples) {
+    for (((out_left, out_right), sample_left), sample_right) in
+        left.iter_mut().zip(right.iter_mut()).zip(voice_left).zip(voice_right)
+    {
         ramp += step;
         let gain_left = start_left + (end_left - start_left) * ramp;
         let gain_right = start_right + (end_right - start_right) * ramp;
-        *out_left += sample * gain_left;
-        *out_right += sample * gain_right;
+        *out_left += sample_left * gain_left;
+        *out_right += sample_right * gain_right;
     }
 }
 

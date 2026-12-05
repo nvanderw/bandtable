@@ -16,8 +16,9 @@ use libm::{exp2f, log2f};
 use crate::envelope::Adsr;
 use crate::event_queue::NoteKey;
 use crate::filter::{Coefficients, FilterConfig, FilterMode, MIN_CUTOFF_HZ, Svf};
-use crate::oscillator::{MAX_MORPH, Oscillator, lookup};
+use crate::oscillator::{MAX_MORPH, lookup};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
+use crate::unison::Bank;
 use crate::voice_config::VoiceConfig;
 use crate::wavetable::{Fade, TableSet, Wavetables};
 
@@ -28,7 +29,10 @@ const MIDDLE_C_HZ: f32 = 261.625_56;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct NoteParams {
     pub(crate) key: NoteKey,
+    /// The table for the note's own frequency.
     pub(crate) table_index: usize,
+    /// The table for the note's highest copy, used when the note has a unison when it starts.
+    pub(crate) reach_table_index: Option<usize>,
     pub(crate) frequency_hz: f32,
     pub(crate) velocity: f32,
     pub(crate) patch: PatchId,
@@ -50,17 +54,24 @@ struct Live {
     lfo_depth: f32,
     filter_cutoff_hz: f32,
     filter_resonance: f32,
+    pulse_width: f32,
+    unison_detune_cents: f32,
+    unison_spread: f32,
 }
 
 /// One voice of the pool.
 #[derive(Clone, Debug)]
 pub(crate) struct Voice {
     sample_rate: f32,
-    oscillator: Oscillator,
+    /// The note's oscillators: one, or the copies of a unison.
+    bank: Bank,
     amplitude: Adsr,
     morph_envelope: Adsr,
     filter_envelope: Adsr,
+    /// The filter's state for the left channel (the only one of a voice with one copy).
     filter: Svf,
+    /// The filter's state for the right channel of a voice with copies; the coefficients are shared.
+    filter_right: Svf,
     /// The note's distance from middle C in octaves, for key tracking.
     key_octaves: f32,
     lfo_phase: f64,
@@ -84,11 +95,12 @@ impl Voice {
     pub(crate) fn new(config: VoiceConfig, sample_rate: f32) -> Self {
         Self {
             sample_rate,
-            oscillator: Oscillator::new(),
+            bank: Bank::new(sample_rate),
             amplitude: Adsr::new(config.amplitude, sample_rate),
             morph_envelope: Adsr::new(config.morph_envelope, sample_rate),
             filter_envelope: Adsr::new(config.filter.envelope, sample_rate),
             filter: Svf::default(),
+            filter_right: Svf::default(),
             key_octaves: 0.0,
             lfo_phase: 0.0,
             lfo_increment: f64::from(config.lfo_rate_hz) / f64::from(sample_rate),
@@ -144,7 +156,11 @@ impl Voice {
         self.released = false;
         self.age = age;
         self.pending = None;
-        self.table_index = params.table_index;
+        self.table_index = if config.unison.copies > 1 {
+            params.reach_table_index.unwrap_or(params.table_index)
+        } else {
+            params.table_index
+        };
         self.velocity = params.velocity;
         self.patch = params.patch;
         self.adopt(&config, patches.version(params.patch));
@@ -155,9 +171,13 @@ impl Voice {
             lfo_depth: config.lfo_depth,
             filter_cutoff_hz: config.filter.cutoff_hz,
             filter_resonance: config.filter.resonance,
+            pulse_width: config.pulse_width,
+            unison_detune_cents: config.unison.detune_cents,
+            unison_spread: config.unison.spread,
         };
-        self.oscillator.reset();
-        self.oscillator.set_frequency(params.frequency_hz, self.sample_rate);
+        // The number of copies is read at the note's start, so changing it never clicks a note
+        // that sounds; the detune and the spread glide.
+        self.bank.start(&config.unison, params.frequency_hz);
         self.lfo_phase = 0.0;
         self.amplitude.note_on();
         self.morph_envelope.reset();
@@ -165,6 +185,7 @@ impl Voice {
         self.filter_envelope.reset();
         self.filter_envelope.note_on();
         self.filter.reset();
+        self.filter_right.reset();
         self.key_octaves = log2f(params.frequency_hz.max(MIN_CUTOFF_HZ) / MIDDLE_C_HZ);
     }
 
@@ -205,17 +226,28 @@ impl Voice {
         self.filter_envelope.reset();
     }
 
-    /// Adds this voice's next `out.len()` samples to `out`, with its patch's current settings.
-    pub(crate) fn render_add<'a>(&mut self, out: &mut [f32], tables: impl Into<TableSet<'a>>, patches: &PatchTable) {
+    /// Adds this voice's next samples to `left` and `right` (of the same length), with its patch's
+    /// current settings. A voice with one copy adds the same sample to both.
+    pub(crate) fn render_add<'a>(
+        &mut self,
+        (left, right): (&mut [f32], &mut [f32]),
+        tables: impl Into<TableSet<'a>>,
+        patches: &PatchTable,
+    ) {
         let tables = tables.into();
         let mut fade = tables.leaving;
         let mut config = patches.get(self.patch).voice;
-        for slot in out {
+        for (out_left, out_right) in left.iter_mut().zip(right.iter_mut()) {
             if !self.keep_sounding(patches, &mut config) {
                 return;
             }
             self.follow(patches, &config);
-            *slot += self.next_sample(tables.current, fade.as_mut(), &config);
+            let [sample_left, sample_right] = self.next_sample(tables.current, fade.as_ref(), &config);
+            if let Some(fade) = fade.as_mut() {
+                fade.advance();
+            }
+            *out_left += sample_left;
+            *out_right += sample_right;
         }
     }
 
@@ -245,14 +277,24 @@ impl Voice {
         }
     }
 
-    /// One sample of the note, its live settings moved one step toward `config`'s.
-    fn next_sample(&mut self, tables: &Wavetables, fade: Option<&mut Fade<'_>>, config: &VoiceConfig) -> f32 {
-        let live = &mut self.live;
-        live.morph += (config.morph - live.morph) * self.smoothing;
-        live.morph_depth += (config.morph_depth - live.morph_depth) * self.smoothing;
-        live.lfo_depth += (config.lfo_depth - live.lfo_depth) * self.smoothing;
-        live.filter_cutoff_hz += (config.filter.cutoff_hz - live.filter_cutoff_hz) * self.smoothing;
-        live.filter_resonance += (config.filter.resonance - live.filter_resonance) * self.smoothing;
+    /// Moves the live settings one step toward `config`'s.
+    fn glide(&mut self, config: &VoiceConfig) {
+        let (live, rate) = (&mut self.live, self.smoothing);
+        live.morph += (config.morph - live.morph) * rate;
+        live.morph_depth += (config.morph_depth - live.morph_depth) * rate;
+        live.lfo_depth += (config.lfo_depth - live.lfo_depth) * rate;
+        live.filter_cutoff_hz += (config.filter.cutoff_hz - live.filter_cutoff_hz) * rate;
+        live.filter_resonance += (config.filter.resonance - live.filter_resonance) * rate;
+        live.pulse_width += (config.pulse_width - live.pulse_width) * rate;
+        live.unison_detune_cents += (config.unison.detune_cents - live.unison_detune_cents) * rate;
+        live.unison_spread += (config.unison.spread - live.unison_spread) * rate;
+        self.bank.follow(live.unison_detune_cents, live.unison_spread);
+    }
+
+    /// One sample of the note, left and right, its live settings moved one step toward `config`'s.
+    fn next_sample(&mut self, tables: &Wavetables, fade: Option<&Fade<'_>>, config: &VoiceConfig) -> [f32; 2] {
+        self.glide(config);
+        let live = &self.live;
         let level = self.amplitude.next_sample();
         let morph_level = self.morph_envelope.next_sample();
         let filter_level = self.filter_envelope.next_sample();
@@ -262,29 +304,35 @@ impl Voice {
             self.lfo_phase -= 1.0;
         }
         let morph = (live.morph + live.morph_depth * morph_level + lfo).clamp(0.0, MAX_MORPH);
-        let sample = match fade {
-            Some(fade) => self.oscillator.next_sample_fading(tables, fade, (self.table_index, morph)),
-            None => self.oscillator.next_sample(tables, self.table_index, morph),
-        };
-        let sample = if config.filter.mode == FilterMode::Off {
+        let shape = (morph, live.pulse_width);
+        let [left, right] = self.bank.next(tables, fade, self.table_index, shape);
+        let [left, right] = if config.filter.mode == FilterMode::Off {
             // Cleared, so a filter switched on during the note starts without stale ringing.
             self.filter.reset();
-            sample
+            self.filter_right.reset();
+            [left, right]
         } else {
-            self.filtered(sample, filter_level, &config.filter)
+            self.filtered([left, right], filter_level, &config.filter)
         };
-        sample * level * self.velocity
+        [left * level * self.velocity, right * level * self.velocity]
     }
 
-    /// `sample` through the filter. The cutoff is summed in octaves (its setting, then the key,
-    /// the velocity and the envelope) and converted to hertz once per sample.
-    fn filtered(&mut self, sample: f32, envelope_level: f32, filter: &FilterConfig) -> f32 {
+    /// The two channels through the filter. The cutoff is summed in octaves (its setting, then
+    /// the key, the velocity and the envelope) and converted to hertz once per sample, and both
+    /// channels use the one set of coefficients. A voice with one copy has one signal: it is
+    /// filtered once.
+    fn filtered(&mut self, [left, right]: [f32; 2], envelope_level: f32, filter: &FilterConfig) -> [f32; 2] {
         let octaves = filter.key_track * self.key_octaves
             + filter.velocity_octaves * self.velocity
             + filter.envelope_octaves * envelope_level;
         let cutoff_hz = self.live.filter_cutoff_hz * exp2f(octaves);
         let coefficients = Coefficients::new(cutoff_hz, self.live.filter_resonance, self.sample_rate);
-        self.filter.process(sample, &coefficients, filter.mode)
+        let left = self.filter.process(left, &coefficients, filter.mode);
+        if self.bank.is_unison() {
+            [left, self.filter_right.process(right, &coefficients, filter.mode)]
+        } else {
+            [left, left]
+        }
     }
 
     /// Starts the note that stole this voice, if there is one. `true` if one started.
@@ -333,16 +381,22 @@ mod tests {
         NoteParams {
             key: NoteKey(key),
             table_index: tables.table_index_for(frequency_hz, RATE).unwrap(),
+            reach_table_index: tables.table_index_for(frequency_hz * 1.03, RATE),
             frequency_hz,
             velocity: 1.0,
             patch: PatchId::FIRST,
         }
     }
 
+    /// The left and right channels of a block.
+    fn render_stereo(voice: &mut Voice, tables: &Wavetables, table: &PatchTable, count: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut left, mut right) = (vec![0.0; count], vec![0.0; count]);
+        voice.render_add((&mut left, &mut right), tables, table);
+        (left, right)
+    }
+
     fn render(voice: &mut Voice, tables: &Wavetables, table: &PatchTable, count: usize) -> Vec<f32> {
-        let mut out = vec![0.0; count];
-        voice.render_add(&mut out, tables, table);
-        out
+        render_stereo(voice, tables, table, count).0
     }
 
     /// A patch table whose patch has a filter of this mode and cutoff, on a bright saw wave.
@@ -427,6 +481,35 @@ mod tests {
         let config = patch.voice.filter;
         let octaves = config.key_track * voice.key_octaves + config.velocity_octaves * voice.velocity;
         assert!((exp2f(octaves) * 500.0 - 4000.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_stolen_note_takes_the_table_for_its_copies_as_the_patch_is_when_it_starts() {
+        let tables = Wavetables::default();
+        let mut table = patches();
+        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        // At 8 kHz, 1300 Hz still has three harmonics under Nyquist and a copy 3 % above has two.
+        let stolen = params(2, 1300.0, &tables);
+        assert_ne!(
+            stolen.reach_table_index,
+            Some(stolen.table_index),
+            "the two tables differ for this note"
+        );
+        // The patch has no unison when the note is stolen for, and seven copies by the time it starts.
+        voice.steal(stolen, 1, &table);
+        let mut patch = table.get(PatchId::FIRST);
+        patch.voice.unison.copies = 7;
+        table.set(PatchId::FIRST, patch);
+        render(&mut voice, &tables, &table, 200);
+        assert_eq!(Some(voice.table_index), stolen.reach_table_index);
+        // And the reverse: copies at the steal, none at the start.
+        let mut single = patch;
+        single.voice.unison.copies = 1;
+        voice.steal(params(3, 1300.0, &tables), 2, &table);
+        table.set(PatchId::FIRST, single);
+        render(&mut voice, &tables, &table, 200);
+        assert_eq!(voice.table_index, stolen.table_index);
     }
 
     #[test]

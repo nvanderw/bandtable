@@ -44,6 +44,8 @@ pub enum Group {
     MorphEnvelope,
     /// The resonant filter and the envelope that moves its cutoff.
     Filter,
+    /// The copies of a note: how many, how far apart in pitch, how wide.
+    Unison,
     /// The low-frequency oscillator on the wavetable position.
     Lfo,
     /// The loudness envelope.
@@ -52,9 +54,10 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Mix,
         Self::Wave,
+        Self::Unison,
         Self::Filter,
         Self::Lfo,
         Self::Amplitude,
@@ -71,6 +74,7 @@ impl Group {
             Self::Lfo => "lfo",
             Self::Amplitude => "amplitude",
             Self::Filter => "filter",
+            Self::Unison => "unison",
         }
     }
 
@@ -84,6 +88,7 @@ impl Group {
             Self::Lfo => "LFO",
             Self::Amplitude => "Loudness envelope",
             Self::Filter => "Filter",
+            Self::Unison => "Unison",
         }
     }
 }
@@ -129,7 +134,7 @@ const fn spec(
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 27] = [
+pub const PATCH_PARAMS: [ParamSpec; 31] = [
     spec((0, "gain", "Gain"), "", (0.0, 2.0), Scale::Linear, Group::Mix),
     spec((1, "pan", "Pan"), "", (-1.0, 1.0), Scale::Linear, Group::Mix),
     spec((2, "morph", "Wavetable"), "", (0.0, 3.0), Scale::Linear, Group::Wave),
@@ -289,6 +294,22 @@ pub const PATCH_PARAMS: [ParamSpec; 27] = [
         Scale::Linear,
         Group::Filter,
     ),
+    spec(
+        (27, "pulse_width", "Pulse width"),
+        "",
+        (0.05, 0.95),
+        Scale::Linear,
+        Group::Wave,
+    ),
+    spec((28, "unison", "Copies"), "", (1.0, 7.0), Scale::Integer, Group::Unison),
+    spec(
+        (29, "unison_detune", "Detune"),
+        "ct",
+        (0.0, 50.0),
+        Scale::Linear,
+        Group::Unison,
+    ),
+    spec((30, "unison_spread", "Spread"), "", (0.0, 1.0), Scale::Linear, Group::Unison),
 ];
 
 impl ParamSpec {

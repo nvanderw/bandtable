@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3 and S.1 done; S.2 next) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0, piano-voice V.3, S.1 and S.2 done; S.3 next) · **Last updated:** 2026-12-04
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -132,7 +132,7 @@ played without aliasing:
 - [x] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
       ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
 - [x] [S.1 Resonant filter](#s1-resonant-filter)
-- [ ] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
+- [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
 - [ ] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
 - [ ] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
 - [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
@@ -332,11 +332,33 @@ notes.
 
 ### Acceptance
 
-- [ ] Properties: the pulse at width ½ equals the square table within 1e-6; both Nyquist limits hold for every width, kernel
+- [x] Properties: the pulse at width ½ equals the square table within 1e-6; both Nyquist limits hold for every width, kernel
       and detune; `unison` = 1 is today's output bit for bit; a spread of 0 puts every copy at the patch's pan; the stereo
       voice at spread 0 and the mono voice give the same left and right within rounding.
-- [ ] `examples/render_budget.rs` gains the worst-case scenario of decision 9; the result is recorded here, and the maximum
+- [x] `examples/render_budget.rs` gains the worst-case scenario of decision 9; the result is recorded here, and the maximum
       copies is lowered if it is over budget.
+
+**Done as built:**
+
+- **Settings:** `pulse_width` (27, in the Wave group), and the new Unison group: `unison` (28, an integer, 1 to 7),
+  `unison_detune` (29, cents) and `unison_spread` (30). `ABI_VERSION` is 8 (`synth_wave_preview` gains the pulse width).
+- **The pulse** is `κ·(saw(φ) − saw(φ + w)) / (2·max(w, 1 − w))`, with κ read off the tables at a quarter cycle so it holds for
+  every kernel. Below tables of about 16 harmonics a narrow pulse's ripple is a larger share of its height than the square's
+  (twice the edges), so the peak property is tested from there up; the equality with the square at ½ holds at every table.
+- **Unison** is `unison.rs` (`Bank`): the count is read at note start, detune and spread glide. Placement is a balance around the
+  patch's pan, not a pan offset (decision of the build: (1, 1) at the middle, so a spread of 0 is the mono sound, and the
+  patch's smoothed gains stay the one place a voice is panned). Every voice now renders into two scratch buffers; a voice with
+  one copy writes the same sample to both. The filter has a second state for a voice with copies.
+- **The alias test** takes a list of pitches (every peak must be a harmonic of some copy) and covers pulses of six widths at
+  three pitches, unisons at 50 cents, and an 11.9 kHz saw whose second harmonic of the highest copy would pass Nyquist unless
+  the table is chosen for that copy (checked: the test fails if the choice is removed).
+- **Render cost** (native release, 24 voices and the church reverb): 67.7 µs a block with no new feature (it was 45.9 µs
+  before the two scratch buffers: about 1.5 times, for 2.5 % of the budget), 101.1 µs with the filter, and **272.4 µs, 10.2 %
+  of the budget, with seven copies, a pulse, the filter and its envelope on every voice**. WASM runs a few times slower than
+  native, so the worst case is expected to stay under decision 9's 50 %; the maximum stays at seven copies. The WASM module is
+  120 KB of its 200 KiB.
+- **Editor:** the Wave module draws the pulse; the Unison module has the copies as a whole-number knob (arrows step by one),
+  detune and spread. Golden audio is unchanged.
 
 ## S.3 Noise and modulation slots
 

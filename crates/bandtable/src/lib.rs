@@ -25,6 +25,7 @@ mod oscillator;
 mod patch;
 mod reverb;
 mod synth;
+mod unison;
 mod voice;
 mod voice_config;
 mod voice_pool;
@@ -42,6 +43,7 @@ pub use reverb::{InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, ReverbPreset, Rev
 pub use synth::{
     BUILD_ROWS_PER_RENDER, InvalidSynthConfig, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE, NoteSpec, Synth, SynthConfig, note_events,
 };
+pub use unison::{MAX_COPIES, MAX_DETUNE_CENTS, UnisonConfig};
 pub use voice_config::{DEFAULT_VOICE, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};
 pub use wavetable::{Kernel, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

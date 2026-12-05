@@ -2,6 +2,7 @@
 
 use crate::envelope::{AdsrConfig, Curve};
 use crate::filter::{FilterConfig, FilterMode};
+use crate::unison::UnisonConfig;
 
 /// The sound of a voice.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +19,10 @@ pub struct VoiceConfig {
     pub lfo_depth: f32,
     /// The loudness envelope.
     pub amplitude: AdsrConfig,
+    /// The share of the cycle the square (position 2) spends high: 0.5 is the square itself.
+    pub pulse_width: f32,
+    /// The copies of each note; one by default.
+    pub unison: UnisonConfig,
     /// The resonant filter after the oscillator; off by default.
     pub filter: FilterConfig,
     /// The fade-out of a voice that is stolen, in seconds (2 ms avoids a click).
@@ -44,6 +49,8 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
         sustain: 0.75,
         release_seconds: 0.25,
     },
+    pulse_width: 0.5,
+    unison: UnisonConfig::SINGLE,
     filter: FilterConfig {
         mode: FilterMode::Off,
         cutoff_hz: 20_000.0,

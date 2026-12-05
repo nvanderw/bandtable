@@ -76,6 +76,11 @@ mod tests {
         .and_then(|patch| patch.with(17, pan.mul_add(600.0, 900.0)))
         .and_then(|patch| patch.with(18, 0.7))
         .and_then(|patch| patch.with(26, 3.0))
+        // A pulse and a unison of three copies (settings 27 to 30).
+        .and_then(|patch| patch.with(27, 0.3))
+        .and_then(|patch| patch.with(28, 3.0))
+        .and_then(|patch| patch.with(29, 30.0))
+        .and_then(|patch| patch.with(30, 1.0))
         .unwrap();
         synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
     }

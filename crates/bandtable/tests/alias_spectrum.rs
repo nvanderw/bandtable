@@ -12,7 +12,9 @@
 mod tests {
     use core::f64::consts::PI;
 
-    use mt_synth::{AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig};
+    use mt_synth::{
+        AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, UnisonConfig, VoiceConfig,
+    };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
 
@@ -47,14 +49,14 @@ mod tests {
         }
     }
 
-    fn render_tone(frequency_hz: f32, morph: f32, kernel: Kernel) -> Vec<f32> {
+    fn render_tone(frequency_hz: f32, voice: VoiceConfig, kernel: Kernel) -> Vec<f32> {
         let config = SynthConfig {
             voices: 1,
             queue_capacity: 4,
             // Below the limiter's threshold, so it never turns the tone down: what is measured is
             // the oscillator alone.
             master_gain: 0.5,
-            voice: steady_voice(morph),
+            voice,
             kernel,
         };
         let mut synth = Synth::new(config, RATE).unwrap();
@@ -95,16 +97,16 @@ mod tests {
         buffer.iter().take(samples.len().div_euclid(2)).map(|c| c.norm()).collect()
     }
 
-    /// The loudest peak that is not within the guard of a harmonic of `frequency_hz`: its level
-    /// in dB relative to the fundamental, and its frequency in hertz.
-    fn worst_alias_db(magnitudes: &[f64], frequency_hz: f64) -> (f64, f64) {
+    /// The loudest peak that is not within the guard of a harmonic of any of `frequencies_hz`
+    /// (the pitches of a note's copies): its level in dB relative to the loudest fundamental, and
+    /// its frequency in hertz.
+    fn worst_alias_db(magnitudes: &[f64], frequencies_hz: &[f64]) -> (f64, f64) {
         let bins_per_hz = real(LENGTH) / f64::from(RATE);
-        let fundamental_bin = frequency_hz * bins_per_hz;
         let near = |bin: f64, centre: f64| (bin - centre).abs() <= GUARD_BINS;
         let fundamental = magnitudes
             .iter()
             .enumerate()
-            .filter(|(index, _)| near(real(*index), fundamental_bin))
+            .filter(|(index, _)| frequencies_hz.iter().any(|hz| near(real(*index), hz * bins_per_hz)))
             .map(|(_, magnitude)| *magnitude)
             .fold(0.0_f64, f64::max);
         let (worst_bin, worst) = magnitudes
@@ -113,8 +115,10 @@ mod tests {
             .skip(3)
             .filter(|(index, _)| {
                 let bin = real(*index);
-                let harmonic = (bin / fundamental_bin).round();
-                harmonic < 1.0 || !near(bin, harmonic * fundamental_bin)
+                !frequencies_hz.iter().any(|hz| {
+                    let harmonic = (bin / (hz * bins_per_hz)).round();
+                    harmonic >= 1.0 && near(bin, harmonic * hz * bins_per_hz)
+                })
             })
             .map(|(index, magnitude)| (index, *magnitude))
             .fold((0, 0.0_f64), |best, next| if next.1 > best.1 { next } else { best });
@@ -122,16 +126,50 @@ mod tests {
     }
 
     /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist
-    /// limit holds for each.
-    fn check(frequency_hz: f32, morph: f32) {
+    /// limit holds for each. `frequencies_hz` are the pitches the voice sounds.
+    fn check_voice(frequency_hz: f32, voice: VoiceConfig, frequencies_hz: &[f64]) {
         for kernel in Kernel::ALL {
-            let samples = render_tone(frequency_hz, morph, kernel);
-            let (worst, at_hz) = worst_alias_db(&spectrum(&samples), f64::from(frequency_hz));
+            let samples = render_tone(frequency_hz, voice, kernel);
+            let (worst, at_hz) = worst_alias_db(&spectrum(&samples), frequencies_hz);
             assert!(
                 worst < REQUIRED_DB,
-                "{kernel:?}, {frequency_hz} Hz, morph {morph}: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
+                "{kernel:?}, {frequency_hz} Hz, {voice:?}: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
             );
         }
+    }
+
+    fn check(frequency_hz: f32, morph: f32) {
+        check_voice(frequency_hz, steady_voice(morph), &[f64::from(frequency_hz)]);
+    }
+
+    /// A square (`morph` 2) played as a pulse of `width`.
+    fn check_pulse(frequency_hz: f32, width: f32) {
+        let voice = VoiceConfig {
+            pulse_width: width,
+            ..steady_voice(2.0)
+        };
+        check_voice(frequency_hz, voice, &[f64::from(frequency_hz)]);
+    }
+
+    /// A saw with `copies` copies detuned by up to `detune_cents`: every peak is a harmonic of
+    /// some copy.
+    fn check_unison(frequency_hz: f32, copies: u8, detune_cents: f32) {
+        let voice = VoiceConfig {
+            unison: UnisonConfig {
+                copies,
+                detune_cents,
+                spread: 0.5,
+            },
+            ..steady_voice(3.0)
+        };
+        let last = f64::from(copies.saturating_sub(1));
+        let pitches: Vec<f64> = (0..copies)
+            .map(|index| {
+                let position = (2.0 * f64::from(index) / last) - 1.0;
+                f64::from(frequency_hz) * (position * f64::from(detune_cents) / 1200.0).exp2()
+            })
+            .collect();
+        check_voice(frequency_hz, voice, &pitches);
     }
 
     #[test]
@@ -154,5 +192,29 @@ mod tests {
     #[test]
     fn a_square_just_below_nyquist_has_no_alias_energy() {
         check(11_000.0, 2.0);
+    }
+
+    #[test]
+    fn pulses_of_every_width_have_no_alias_energy() {
+        for width in [0.05, 0.2, 0.35, 0.65, 0.8, 0.95] {
+            check_pulse(5_000.0, width);
+            check_pulse(40.37, width);
+            check_pulse(11_000.0, width);
+        }
+    }
+
+    #[test]
+    fn a_unison_has_no_alias_energy_at_any_detune() {
+        check_unison(220.37, 3, 50.0);
+        check_unison(5_000.0, 7, 25.0);
+        check_unison(40.37, 2, 10.0);
+    }
+
+    /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50
+    /// cents up has it at 24.5 kHz: the table must be the one for the highest copy.
+    #[test]
+    fn the_table_follows_the_highest_copy_near_nyquist() {
+        check_unison(11_900.0, 3, 50.0);
+        check_unison(11_900.0, 2, 50.0);
     }
 }

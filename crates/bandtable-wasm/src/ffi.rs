@@ -120,8 +120,10 @@ pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
     }
 }
 
-/// Draws one cycle of the wavetable at position `morph` (0 sine to 3 saw) as `samples` samples
-/// (at most 512) and returns a pointer to them, valid until the next call.
+/// Draws one cycle of the wavetable and returns a pointer to its samples, valid until the next call.
+///
+/// The position is `morph` (0 sine to 3 saw), with the square played as a pulse of `pulse_width`,
+/// drawn as `samples` samples (at most 512).
 ///
 /// Returns null for a null handle or too many samples.
 ///
@@ -129,7 +131,7 @@ pub unsafe extern "C" fn synth_clear(handle: *mut Engine) {
 ///
 /// As for [`synth_schedule`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn synth_wave_preview(handle: *mut Engine, morph: f32, samples: u32) -> *const f32 {
+pub unsafe extern "C" fn synth_wave_preview(handle: *mut Engine, morph: f32, pulse_width: f32, samples: u32) -> *const f32 {
     // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
     let Some(engine) = (unsafe { handle.as_mut() }) else {
         return core::ptr::null();
@@ -137,7 +139,7 @@ pub unsafe extern "C" fn synth_wave_preview(handle: *mut Engine, morph: f32, sam
     let Ok(samples) = usize::try_from(samples) else {
         return core::ptr::null();
     };
-    match engine.wave_preview(morph, samples) {
+    match engine.wave_preview((morph, pulse_width), samples) {
         Some(_) => engine.preview_pointer(),
         None => core::ptr::null(),
     }
@@ -213,7 +215,7 @@ mod tests {
         // SAFETY: as above.
         assert!(unsafe { synth_render(core::ptr::null_mut(), 128) }.is_null());
         // SAFETY: as above.
-        assert!(unsafe { synth_wave_preview(core::ptr::null_mut(), 0.0, 16) }.is_null());
+        assert!(unsafe { synth_wave_preview(core::ptr::null_mut(), 0.0, 0.5, 16) }.is_null());
         // SAFETY: as above.
         let reverb = unsafe { synth_set_reverb(core::ptr::null_mut(), 0, 1.0) };
         assert_eq!(reverb, Status::NullHandle.code());
@@ -250,9 +252,9 @@ mod tests {
         assert_eq!(unsafe { synth_kernel(handle) }, 0);
         assert_eq!(synth_abi_version(), ABI_VERSION);
         // SAFETY: as above.
-        assert!(!unsafe { synth_wave_preview(handle, 1.0, 256) }.is_null());
+        assert!(!unsafe { synth_wave_preview(handle, 1.0, 0.5, 256) }.is_null());
         // SAFETY: as above.
-        assert!(unsafe { synth_wave_preview(handle, 1.0, 513) }.is_null());
+        assert!(unsafe { synth_wave_preview(handle, 1.0, 0.5, 513) }.is_null());
         // SAFETY: as above.
         assert!(!unsafe { synth_render(handle, 128) }.is_null());
         // SAFETY: as above.

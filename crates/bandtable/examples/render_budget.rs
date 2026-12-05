@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use mt_synth::{
     EventKind, FilterMode, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent,
+    UnisonConfig,
 };
 
 const RATE: f32 = 48_000.0;
@@ -46,8 +47,56 @@ fn main() -> Result<(), InvalidSynthConfig> {
         budget * 1e6
     );
     filter_cost(&mut synth, budget);
+    unison_cost(&mut synth, budget);
     switch_cost(&mut synth, budget);
     Ok(())
+}
+
+/// The worst case (docs/synth.md, decision 9 of plans/synth-sounds.md): every voice sounding with
+/// seven detuned copies, a pulse, the resonant filter and the church reverb. The copies are read
+/// when a note starts, so the notes are played again after the patches change.
+fn unison_cost(synth: &mut Synth, budget: f64) {
+    for index in 0..4 {
+        let id = PatchId::new(index).unwrap_or(PatchId::FIRST);
+        let mut patch = synth.patch(id);
+        patch.voice.unison = UnisonConfig {
+            copies: 7,
+            detune_cents: 25.0,
+            spread: 1.0,
+        };
+        patch.voice.pulse_width = 0.3;
+        synth.set_patch(id, patch).ok();
+    }
+    for key in 100..124_u32 {
+        let kind = EventKind::NoteOn {
+            key: NoteKey(key),
+            frequency_hz: 110.0 * (1.0 + f32::from(u16::try_from(key).unwrap_or(0)) / 16.0),
+            velocity: 0.6,
+            patch: PatchId::new(key % 4).unwrap_or(PatchId::FIRST),
+        };
+        synth
+            .schedule(SynthEvent {
+                frame: synth.frame(),
+                kind,
+            })
+            .ok();
+    }
+    let mut left = [0.0_f32; 128];
+    let mut right = [0.0_f32; 128];
+    // The old notes fade out and the new ones start.
+    for _ in 0..200 {
+        synth.render(&mut left, &mut right);
+    }
+    let start = Instant::now();
+    for _ in 0..BLOCKS {
+        synth.render(&mut left, &mut right);
+    }
+    let per_block = start.elapsed().as_secs_f64() / f64::from(BLOCKS);
+    println!(
+        "  worst case, seven unison copies and a pulse on every voice: {:.1} µs per block, {:.1}% of the budget",
+        per_block * 1e6,
+        100.0 * per_block / budget
+    );
 }
 
 /// The same block with a resonant low-pass on every patch: the filter's cost in every voice.
