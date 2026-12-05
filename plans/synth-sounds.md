@@ -67,10 +67,11 @@ played without aliasing:
      notes retriggers.
    - **Chords in one voice:** the newest note wins; among notes that start on the same frame, the highest. Releasing the
      sounding note returns to the most recent note still held (last-note priority, a fixed stack per patch).
-   - Patches follow **parts**, not voices (`mt_playback::playback::PartLayout`; decided 2026-12-04 so that a symphony such as
-     K. 550 shows one strip per instrument). The voices of one part share a patch, so a mono patch is one line per part, and
-     the chords-in-one-voice rule above also settles two voices on one staff. Scores with more than 16 parts wrap onto
-     shared patches, which is rare in our corpus and is documented, not solved.
+   - Each voice has its own patch, so a piano piece's two hands can differ. Only a score with **more voices than patches** (a
+     symphony such as K. 550) is gathered by part (`mt_playback::playback::PatchLayout`; decided with the owner on
+     2026-12-05, after a first version gathered every score by part): its strips show one instrument each, a mono patch is
+     one line per part, and the chords-in-one-voice rule above also settles two voices on one staff. Scores with more than
+     16 parts wrap onto shared patches, which is rare in our corpus and is documented, not solved.
 2. **The delay follows the tempo through tempo events in the queue.** The delay time is a note value (1/16, dotted 1/8,
    1/4 triplet, …). The host schedules a sample-exact **tempo event** (seconds per quarter note) wherever the performance's
    tempo changes, through the same queue as the notes, so the page and the WAV render line up exactly. The delay time glides

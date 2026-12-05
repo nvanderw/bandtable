@@ -60,7 +60,7 @@ wrong place. Unlike sharp overtones this is fixable, because it is a matter of o
    the piano track keeps V.6 onward. Recommended, once the order is agreed.
 2. **Recordings.** University of Iowa MIS has many orchestral instruments (winds, brass, strings) besides the piano; organ and
    harpsichord recordings need other sources. Every source's terms are read and recorded before download (docs/data.md).
-3. **Choosing a sound from the score.** Each part already gets its own patch, shared by its voices (`mt_playback::playback::PartLayout`). A
+3. **Choosing a sound from the score.** Each musical voice already gets its own patch; a score with more voices than patches is gathered by part (`mt_playback::playback::PatchLayout`). A
    later step could pick the preset from the score's instrumentation: organ for chorales, strings for quartets, harpsichord
    for keyboard works before about 1770.
 
