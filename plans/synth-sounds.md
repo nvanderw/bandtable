@@ -1,13 +1,16 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (steps outlined; acceptance items are written before each step starts) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0 done; piano-voice V.3 next, then S.1) · **Last updated:** 2026-12-04
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
 stacks, pulse-width chorusing, FM bells, glide), with no recording to match. The project's rules still hold: no aliasing,
 nothing allocated while rendering, every setting in the one patch table and smoothed, and today's sound the default, bit for
 bit. It is a **side track, not a roadmap phase**.
+
+A voice grows from 14 settings to about 60, so the page grows with it: a sound editor docked beside the piano roll, compact
+knobs, and modulation shown on the controls it moves (S.0, S.3).
 
 ## Shared building blocks
 
@@ -16,14 +19,17 @@ table instead of planning their own.
 
 | Block | Built in | Also used by |
 |---|---|---|
-| Exponential envelopes | [piano-voice V.3](piano-voice.md#v3-exponential-envelopes) | Every track |
+| Exponential envelopes | [piano-voice V.3](piano-voice.md#v3-exponential-envelopes), done by this track right after S.0 | Every track |
 | Tables from any spectrum, by inverse FFT | [piano-voice V.4](piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) | Instruments (all), S.6 here |
-| Resonant filter with its own envelope | S.1 here | Instruments I.3 (body resonances), piano velocity brightness (V.5) |
-| Unison: detuned copies with stereo spread | S.2 here | Piano unison strings (V.9), instruments I.5 (string section) |
-| Noise source, seeded per note | S.3 here | Piano hammer (V.9), organ chiff (I.1), harpsichord thump (I.2), winds' breath (I.4) |
-| Modulation slots (envelopes, LFOs, velocity, key) | S.3 here | Vibrato (I.4, I.5), dynamics-driven brightness (I.4, I.6) |
+| Resonant filter with its own envelope | [S.1](#s1-resonant-filter) here | Instruments I.3 (body resonances), piano velocity brightness (V.5) |
+| Unison: detuned copies with stereo spread | [S.2](#s2-pulse-pwm-and-unison) here | Piano unison strings (V.9), instruments I.5 (string section) |
+| Noise source, seeded per note | [S.3](#s3-noise-and-modulation-slots) here | Piano hammer (V.9), organ chiff (I.1), harpsichord thump (I.2), winds' breath (I.4) |
+| Modulation slots (envelopes, LFOs, velocity, key) | [S.3](#s3-noise-and-modulation-slots) here | Vibrato (I.4, I.5), dynamics-driven brightness (I.4, I.6) |
+| Choice and integer settings in the patch table | piano-voice V.3, done by this track | Every later setting that is a mode or a count |
+| The sound editor and its knobs | [S.0](#s0-the-sound-editor) here | Every track's new settings |
 
-So whichever track starts first builds these, in this order: exponential envelopes, the filter, unison, noise and modulation.
+This track starts first, so it builds these, in this order: the editor, exponential envelopes, the filter, unison, noise and
+modulation.
 
 ## The wavetable can do more than it does
 
@@ -41,54 +47,498 @@ played without aliasing:
 
 - **Every nonlinear option can alias**: live sync, ring modulation, FM, drive. Each either becomes a table, as above, or
   carries a limit that keeps it below Nyquist, and `tests/alias_spectrum.rs` grows to cover it.
+- **Moving pitch moves the band limit.** Today a note's table is chosen once, at note-on, for its frequency. Detune, pitch
+  modulation, glide and drift raise the frequency while the note sounds, which would push the top harmonics of that table
+  above Nyquist. From S.2 on, the table follows the pitch (see S.3, "The band limit follows the pitch").
 - **"The mix is never waveshaped" stays** (docs/synth.md). Drive inside a voice, before the filter, would be a sound-design
   choice rather than mix clipping, but it still needs oversampling or a table to avoid aliasing; it is not planned here.
-- **The chain grows, in a fixed order**: voices → patch gain and pan → master gain → chorus → delay → reverb → limiter.
-  Like the reverb, each effect when off passes its input through bit for bit.
+- **The chain grows** (S.4): voices → patch gain and pan → the dry mix plus the returns of chorus and delay, each fed by a
+  per-patch send → master gain → reverb → limiter. Like the reverb, an effect that nothing is sent to is skipped, so its
+  absence changes nothing, bit for bit.
 
-## Open questions for the owner
+## Decisions taken with the owner (2026-12-04)
 
-1. **Mono and glide in a polyphonic score.** Each musical voice already has its own patch, and in a chorale or a quartet each
-   voice is one line. So a mono patch with glide can simply follow its voice; overlapping notes in the score mean legato.
-   Recommended. The alternative is a mono mode that picks the highest or lowest note of a chord.
-2. **The tempo-synced delay.** The synth knows seconds, not beats. Either the host sends the delay time in seconds whenever
-   the tempo changes (simple; a ritardando bends the echoes slightly, like tape), or the host sends a beat clock (exact;
-   more ABI). Recommended: seconds first.
-3. **How the page shows the modulation slots.** A full routing matrix is a lot of UI; a few fixed, labelled routes (vibrato,
-   filter envelope, PWM LFO) may be enough at first.
+1. **Mono and glide follow the voice.** Each musical voice already has its own patch, and in a chorale or a quartet each voice
+   is one line, so a mono patch simply follows its voice.
+   - **Legato means touching or overlapping.** In a legato line the previous note's note-off and the next note-on fall on
+     the *same frame*, and the queue applies the note-off first, so a rule of "overlapping only" would almost never fire. A
+     mono patch therefore settles its note-offs only after every event of their frame: a note-on at the same frame as the
+     last note-off (or while a note is still held) is legato and glides without retriggering the envelopes; a rest between
+     notes retriggers.
+   - **Chords in one voice:** the newest note wins; among notes that start on the same frame, the highest. Releasing the
+     sounding note returns to the most recent note still held (last-note priority, a fixed stack per patch).
+   - Patches follow **parts**, not voices (`mt_playback::playback::PartLayout`; decided 2026-12-04 so that a symphony such as
+     K. 550 shows one strip per instrument). The voices of one part share a patch, so a mono patch is one line per part, and
+     the chords-in-one-voice rule above also settles two voices on one staff. Scores with more than 16 parts wrap onto
+     shared patches, which is rare in our corpus and is documented, not solved.
+2. **The delay follows the tempo through tempo events in the queue.** The delay time is a note value (1/16, dotted 1/8,
+   1/4 triplet, …). The host schedules a sample-exact **tempo event** (seconds per quarter note) wherever the performance's
+   tempo changes, through the same queue as the notes, so the page and the WAV render line up exactly. The delay time glides
+   to a new value like a tape machine's, so a tempo change never clicks. Quarter notes, not beats, because the tempo map is
+   in quarter notes (`mt_core::time::QuarterBpm`) and a beat depends on the meter.
+3. **Chorus and delay are fed by per-patch sends.** One chorus and one delay for the whole synth, each fed by a send level on
+   every patch (default 0). The soprano can have an echo without the bass. Sends are taken after the patch gain, so mute and
+   solo silence the sends too. The reverb stays as it is: global and unchanged.
+4. **Modulation is edited on its target.** Each control that can be modulated lists, under it, the routes that move it, with
+   a `+` to add one, and its knob shows the range the modulation sweeps. Sources are linked by highlighting: each source
+   module carries a badge ("→ 2"), and hovering or focusing it lights up its targets. A small overview grid (sources ×
+   targets, cells shaded by signed amount) shows the whole routing and the number of slots used; clicking a cell goes to the
+   route. The routing has one level (sources move sound settings, never other sources), which keeps every view honest; if
+   sources ever modulate sources, the fixed order velocity, key, random → envelopes → LFOs rules out cycles.
+5. **The sound editor is a pane docked beside the piano roll.** The voice cards become compact **mixer strips** under the roll
+   (mute, solo, preset, gain, pan, Edit). Edit opens the pane on the right, with a tab per voice in its color and an
+   **Effects** tab, which takes the reverb's settings out of the crowded header and adds chorus and delay. On narrow screens
+   the pane stacks below the roll. You keep watching the playhead while you edit.
+6. **The editor uses compact knobs.** Small rotary knobs: drag up and down, arrow keys, double-click to reset, and Enter (or a
+   click on the value) to type a value. They fit about three times as many settings per row as today's sliders and give the
+   modulation range a place to be drawn. The mixer strips keep sliders.
+7. **Noise comes from a small generator of our own in `mt-synth`** (this also settles piano-voice open question 5). Audio
+   noise needs no cryptographic quality, and `mt-proptest`'s ChaCha8 is test support. Each note is seeded from a seed in
+   `SynthConfig` mixed with the note's key and start frame, so its noise depends only on the score and never on which pool
+   voice it lands in: the page and the WAV stay identical even when voices are stolen.
+8. **Order of work.** S.0 (the editor) first, then piano-voice V.3 (exponential envelopes, with the first choice settings),
+   then S.1 onward. S.6 needs piano-voice V.4 (the inverse-FFT builder), so it either waits for V.4 or builds it.
+9. **Render budget.** The worst case (a full pool of 24 voices at 7 unison copies each, with the filter, every modulation slot
+   in use, FM, chorus, delay and reverb) stays under **50 %** of one render quantum (128 frames, about 2.67 ms at 48 kHz). If
+   it does not, the maximum number of unison copies comes down, not the pool.
+10. **Six modulation slots per patch.** Each is three rows of the patch table (source, amount, target). An empty slot is
+    skipped, so slots cost table rows, not render time.
+
+## How to work through this plan
+
+- One branch and one `cargo xtask check`-green commit per step ([docs/git-workflow.md](../docs/git-workflow.md)). The commit
+  ticks the step's boxes and updates this status line and [plans/README.md](README.md). Piano-voice V.3 is ticked in its own
+  plan.
+- **Today's sound stays.** Every new setting goes into the one patch table (`mt-synth/src/patch/params.rs`), appended with a
+  new number (numbers are never reused or renumbered), and reaches the page through `cargo xtask codegen`. Its default is
+  today's sound bit for bit, and every existing preset keeps today's sound, so the golden audio files do not change until a
+  step says why they do. A setting that is "off" is skipped, not multiplied by zero, so the output is the same bits.
+- **Every step touches the same layers, in this order:** the DSP in `mt-synth` with its property tests; the patch table (or
+  the effects table); `crates/mt-synth-wasm` (a new export only where a step says so, and `ABI_VERSION` bumped whenever the
+  table or an export changes); `cargo xtask codegen`; the editor module in `web/`; Playwright; docs/synth.md.
+- **Real time.** Nothing new allocates while rendering (docs/synth.md): delay memory, slot state and held-note stacks are
+  fixed-size and allocated in `Synth::new`. `tests/no_allocation.rs` renders with every new feature on.
+- **Aliasing.** `tests/alias_spectrum.rs` grows in every step that can add a partial: pulse widths, detune, pitch
+  modulation, FM, sync tables, glide and drift.
+- **The download sounds like the page.** New patch settings reach the WAV through the existing `sound=` parameter, because
+  they reach the synth through the transport (docs/synth.md). S.4 adds the effects to that document.
+- **Cost.** `examples/render_budget.rs` gains a worst-case scenario in S.2 and is re-run in every later step; the result is
+  recorded in the step.
 
 ## Steps
 
-- [ ] **S.1 Resonant filter.** A zero-delay-feedback state-variable filter (Zavalishin, *The Art of VA Filter Design*):
-  low-pass, band-pass and high-pass from one structure, stable under fast modulation. Settings: mode, cutoff, resonance,
-  key tracking, velocity amount, and its own ADSR with a signed depth. Properties: off is today's output bit for bit; stable
-  for every setting in range, at any rate of change; the low-pass response at DC is 1; cutoff changes are smoothed. A 4-pole
-  ladder is a possible second character later.
-- [ ] **S.2 Pulse, PWM and unison.** A pulse source from two reads of the saw table, with a width setting the modulation can
-  move. Unison of 1 to 7 copies per note with detune and stereo spread, using the constant-power pan law. Properties: the
-  pulse at width ½ equals the square table within tolerance; both Nyquist limits hold for every width; unison of 1 is today's
-  output. The render cost of a full voice pool at 7 copies is measured (`examples/render_budget.rs`).
-- [ ] **S.3 Noise and modulation slots.** A noise source seeded per note from a synth seed (the same open question as piano
-  V.9: a small generator of our own in `mt-synth`), with the S.1 filter to color it. A fixed number of modulation slots, each
-  a source (two envelopes, two LFOs, velocity, key, a seeded random value per note) with a signed amount and a target (pitch,
-  morph, cutoff, resonance, pulse width, level, pan). Fixed slots mean nothing allocates; each slot is rows of the patch
-  table. Properties: rendering is identical for the same seed; a slot with amount 0 changes nothing; targets stay in range.
-- [ ] **S.4 Chorus and tempo-synced delay.** A chorus of modulated short delays (the Juno style) and a stereo delay whose time
-  follows the score's tempo map (open question 2). Delay memory is allocated in `Synth::new`, like the reverb's. Properties:
-  off passes input through bit for bit; feedback below 1 always decays; a tempo change never clicks.
-- [ ] **S.5 Two-operator FM.** A sine modulating a sine: ratio, index and an envelope on the index. Integer ratios are
-  harmonic; other ratios give bells and metallic tones. The index is limited per note so that (index + 1) × modulator
-  frequency stays below Nyquist (Carson's rule). Properties: index 0 is a sine; the alias-spectrum test holds at every pitch.
-- [ ] **S.6 Sync and designed tables.** Families of tables for hard sync across ratios, and tables from formulas (formant
-  humps, spectral tilt), built with the inverse-FFT builder of piano-voice V.4 and swept by the morph. Properties: both
-  Nyquist limits for every table of every family.
-- [ ] **S.7 Glide and mono mode.** A per-patch mono setting and a glide time; a note that overlaps the previous one in its
-  voice slides to its pitch without retriggering the envelopes (open question 1). Properties: glide 0 jumps at once; the
-  glide reaches the target pitch in its time; poly patches are unchanged.
-- [ ] **S.8 Analog drift.** A tiny, slow, seeded random wander per voice in pitch and cutoff, set by one amount. Properties:
-  amount 0 is today's output; the wander stays within its bound; same seed, same wander.
-- [ ] **S.9 Presets and the check by ear.** Pads, basses, leads, bells, and a "chorales on a 1970s modular" preset in the
-  spirit of Wendy Carlos's *Switched-On Bach* (1968) and Isao Tomita's Debussy albums (1974); our corpus has both composers.
-  Designed by ear in that spirit, not copied from any patch. The page's timbre panel groups the new settings (filter, unison,
-  modulation, FM, effects); Playwright checks that a preset changes the sound sent to the synth and the download link. The
-  owner listens.
+- [x] [S.0 The sound editor](#s0-the-sound-editor)
+- [ ] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
+      ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
+- [ ] [S.1 Resonant filter](#s1-resonant-filter)
+- [ ] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
+- [ ] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
+- [ ] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
+- [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
+- [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
+- [ ] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
+- [ ] [S.8 Analog drift](#s8-analog-drift)
+- [ ] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
+
+S.0 comes first and V.3 second. S.1 needs V.3. S.2 needs S.0. S.3 needs S.1 and S.2. S.4 needs S.0. S.5 and S.7 need S.3.
+S.6 needs piano-voice V.4. S.8 needs S.2 and S.3. S.9 comes last.
+
+**Exit criterion.** Every step's properties hold; the alias-spectrum test covers every new source of partials; golden audio
+is unchanged for every existing preset; the worst case is within the render budget (decision 9) and the WASM size check
+passes; the page edits every setting with the editor and the download carries it; and the owner has listened to the
+presets of S.9 and accepts them.
+
+---
+
+## S.0 The sound editor
+
+Groundwork for the page, with no new sound: today's 14 settings move into the new editor, so every later step only adds
+rows to the table and controls to a module.
+
+**Layout.**
+
+```text
++----------------------------------------+--------------------------+
+| header: play, tempo, tuning, ...       |  SOUND               [x] |
++----------------------------------------+ [Sop][Alt][Ten][Bas][FX] |
+|                                        | Preset [Organ v] [Reset] |
+|             piano roll                 | [Copy sound to all]      |
+|                                        | v Wave                   |
+|                                        |   (o)  (o)  (o)  (o)     |
++----------------------------------------+ v Envelopes              |
+| Sop  [M][S] [Organ v] gain pan  [Edit] |   loudness   /\___       |
+| Alto [M][S] [Reed v]  gain pan  [Edit] |   wavetable  /\___       |
++----------------------------------------+--------------------------+
+```
+
+- **Mixer strips.** The Voices section under the roll becomes one strip per voice: swatch, name, mute, solo, preset, gain
+  and pan sliders, and an **Edit** button. Reset and "Copy sound to all voices" move into the pane.
+- **The pane** is an `<aside aria-label="Sound editor">` beside `<main>`, a fixed width of about 24rem, closed by default.
+  It has a tab per voice (in the voice's color, `role="tablist"`) and an **Effects** tab. The roll keeps its size rules in
+  the narrower space. Below a breakpoint (about 1000px) the pane stacks under the roll.
+- **Modules.** A voice tab shows its preset menu and one collapsible module per group of the table, in the table's order,
+  each a grid of knobs. Today's groups give the modules Wave (with the waveform preview), Envelopes (the two ADSR editors,
+  each with its four knobs) and LFO. Later steps add Oscillator, Filter, Modulation overview, Unison and glide, FM, and
+  Output (gain, pan and the effect sends).
+- **The Effects tab** takes the reverb's settings out of the header's `<details>`. The "Church" switch stays in the header
+  as a shortcut. S.4 adds chorus and delay here.
+- **Group labels and order come from Rust.** `cargo xtask codegen` writes the groups (`PARAM_GROUPS`: key, label, order),
+  so a new group needs no hand-written TypeScript (`groupName` in `timbre/panel.ts` goes away).
+
+**The knob.** One control, used for every continuous setting in the pane.
+
+- An element with `role="slider"`, `tabindex="0"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow` and an
+  `aria-valuetext` from `formatValue`, and an `aria-label` that names the module ("Cutoff (filter)"). Built through
+  `dom/ui.utils.ts`; drawn with a CSS `conic-gradient` driven by custom properties (`--value`, and in S.3 `--mod-low` and
+  `--mod-high`). No canvas, no dependency.
+- **Pointer:** a vertical drag with pointer capture, 200 px for the whole range, Shift for a tenth of the speed.
+  **Keyboard:** arrows step 1 % of the travel (Shift: 0.1 %), Page Up and Page Down 10 %, Home and End the ends.
+  **Double-click** resets to the default. **Enter**, or a click on the value under the knob, opens a number field for an
+  exact value, clamped into range.
+- It moves along the setting's scale with today's `toSlider`/`fromSlider` (logarithmic times and rates included).
+- The rules (drag and key to value, the arc angles) are pure functions with seeded property tests (`web/src/testing/
+  seeded.ts`); the element is a thin shell.
+
+**Code.**
+
+- `web/src/editor/`: the pane (tabs, open and close, which voice), the modules, the knob and its pure model, each with
+  tests. The pane builds from the generated table, so a setting added in Rust appears in its module without page code.
+- `web/src/timbre/`: `panel.ts` becomes the mixer strips; `model.ts`, `adsr.ts` and `canvas.ts` stay (the state, the
+  coalescer and storage are unchanged, so stored settings survive).
+- `web/src/reverb/control.ts` builds its controls in the Effects tab.
+- Which tab is open and whether the pane is shown are kept in memory only; the sound itself is already in storage and in
+  the download link.
+
+### Acceptance
+
+- [x] Knob properties (seeded): position ↔ value round-trips on every scale; dragging and keys are monotone and clamp at the
+      ends; Shift is finer; the arc angle is monotone in the value.
+- [x] Playwright: Edit opens the pane on that voice; a knob moved by keyboard changes the value, the synth receives it (the
+      download link changes) and it survives a reload; the reverb works from the Effects tab; the pane stacks on a narrow
+      viewport; mute and solo on the strips still silence and restore (the existing tests, moved).
+- [x] No sound changes: golden audio unchanged; html-validate, stylelint and oxlint pass with no new exceptions.
+
+**Done as built** (departures from the sketch above): the pane's modules are one per group, so the two ADSR editors are the
+"Wavetable envelope" and "Loudness envelope" modules rather than one "Envelopes" module; `Group::ALL` fixes their order in
+Rust. The Output group (gain, pan) stays on the mixer strips until S.3 and S.4 add the sends to an Output module. The
+pane is opened by Edit on a strip, and the strips are still shown by the header's Voices button. The knob's pure rules are
+in `web/src/editor/knob-model.ts`; `copySound` joined `timbre/model.ts` so the page's "Copy sound to all voices" has a
+tested rule. Verified under WSL2: `cargo xtask check` for fmt, clippy, test, wasm, codegen, spell, arch, html, css, web and
+e2e (66 of 66 Playwright tests).
+
+## Exponential envelopes and choice settings (piano-voice V.3)
+
+Piano-voice [V.3](piano-voice.md#v3-exponential-envelopes) is done here, second, because the filter envelope of S.1 sounds
+wrong without it. Its acceptance items are in its own plan. This track adds what the editor needs for it:
+
+- **Choice and integer settings.** `Scale` gains `Integer` and `Choice` (a list of labels). The value is still an `f32` in
+  the C ABI, and `Patch::with` refuses a value that is not a whole number in range. Codegen writes the labels, so the page
+  shows a choice as a segmented control (or a select, when there are many) and never hard-codes its labels.
+- `amp_curve` and `morph_curve` (Linear, the default, or Exponential) are the first choice settings; each ADSR editor in
+  the pane gets a Lin/Exp switch and draws the curve it plays.
+
+### Acceptance
+
+- [ ] Properties: a choice or integer setting refuses non-whole and out-of-range values; codegen writes every label.
+- [ ] Playwright: switching a curve changes the drawing and the download link.
+
+## S.1 Resonant filter
+
+A zero-delay-feedback state-variable filter (Zavalishin, *The Art of VA Filter Design*, ch. 4; the same structure as Simper's
+trapezoidal SVF): low-pass, band-pass and high-pass from one structure, stable under fast modulation. One filter per voice,
+after the oscillator.
+
+**Settings** (group Filter):
+
+| Key | Range | Default | Notes |
+|---|---|---|---|
+| `filter_mode` | Off, Low-pass, Band-pass, High-pass | Off | Off skips the filter: today's sound bit for bit |
+| `filter_cutoff` | 20 Hz – 20 kHz, logarithmic | 20 kHz | Smoothed like the wavetable position |
+| `filter_resonance` | 0 – 1 | 0 | Mapped to the damping so that 1 stays just short of self-oscillation |
+| `filter_key_track` | 0 – 1 | 0 | 1: the cutoff follows the note's frequency, relative to middle C |
+| `filter_velocity` | −4 – 4 octaves | 0 | Velocity 1 moves the cutoff by this much (piano V.5's brightness) |
+| `filter_attack`, `_decay`, `_sustain`, `_release`, `_curve` | as the other envelopes | | Its own ADSR |
+| `filter_env_depth` | −8 – 8 octaves | 0 | Signed: a negative depth closes the filter as the envelope rises |
+
+- **The cutoff is summed in octaves** (base, key tracking, velocity, envelope, and from S.3 the modulation slots) and
+  converted to frequency once per sample, then clamped to [20 Hz, 0.45 × sample rate]. The coefficient (a tangent) is either
+  computed per sample with a rational approximation or every 16 samples and interpolated; the step measures both and keeps
+  the cheaper one that passes the properties.
+- Key tracking uses the frequency the synth receives, not a MIDI number, so it respects every temperament (plans/player.md,
+  P.11).
+- **In the editor:** a Filter module with the mode as a segmented control, four knobs, the filter's ADSR editor with its depth
+  knob, and a drawing of the magnitude response at the current settings. The response is computed in Rust (a new export,
+  `synth_filter_response`, like `synth_wave_preview`), because the page holds no audio logic.
+- A 4-pole ladder is a possible second character later, as a fifth mode.
+
+### Acceptance
+
+- [ ] Properties: `filter_mode` Off is today's output bit for bit; the low-pass response at DC is 1 and the high-pass's is 0
+      at every resonance; for random cutoff and resonance sequences changing every sample, the output stays bounded and
+      finite (stable at any rate of change); cutoff changes are smoothed (no step larger than the smoothing allows).
+- [ ] The drawn response matches the measured response of the rendered filter within 0.5 dB.
+- [ ] Render cost recorded; golden audio unchanged.
+
+## S.2 Pulse, PWM and unison
+
+**Pulse.** A pulse of width w is the saw minus a copy of itself shifted by w, read from the same band-limited saw table, so
+it obeys both Nyquist limits for every width. Its DC offset is removed and it is scaled so that its peak never exceeds the
+square's.
+
+- `pulse_width`, 0.05 – 0.95, default 0.5. The square position of the morph (2) plays the pulse: at exactly 0.5 the square
+  table itself is read (today's sound bit for bit); any other width reads the saw twice. At 0.5 the two agree within float
+  rounding (with the same kernel they hold the same odd harmonics), so modulating the width through 0.5 does not step.
+
+**Unison.** Up to seven copies of the note inside **one pool voice** (a fixed array of phases), so unison never steals other
+notes.
+
+| Key | Range | Default | Notes |
+|---|---|---|---|
+| `unison` | 1 – 7, integer | 1 | 1 is today's mono path, bit for bit |
+| `unison_detune` | 0 – 50 cents | 10 | Copies evenly spaced in cents from −d to +d; with an odd count one copy is exact |
+| `unison_spread` | 0 – 1 | 0.5 | Copies placed evenly across ± spread around the patch's pan |
+
+- Copies start at fixed, spread phases (golden-ratio steps), so the start is the same on every render without needing the
+  noise generator, and they do not start in phase.
+- The sum is scaled by 1/√N, so the loudness of uncorrelated copies stays about the same as N changes.
+- **A voice with more than one copy renders in stereo.** Each copy is placed at the patch's pan plus its spread offset, by
+  the same constant-power law. The voice's two channels are filtered by two filter states that share one set of
+  coefficients. With one copy the voice stays on today's mono path.
+- **The band limit:** the table is chosen for the highest copy's frequency, so detune never pushes a harmonic past Nyquist
+  (S.3 generalizes this).
+- **In the editor:** an Oscillator module (wavetable, pulse width, the waveform preview showing the pulse) and a Unison
+  module.
+
+### Acceptance
+
+- [ ] Properties: the pulse at width ½ equals the square table within 1e-6; both Nyquist limits hold for every width, kernel
+      and detune; `unison` = 1 is today's output bit for bit; a spread of 0 puts every copy at the patch's pan; the stereo
+      voice at spread 0 and the mono voice give the same left and right within rounding.
+- [ ] `examples/render_budget.rs` gains the worst-case scenario of decision 9; the result is recorded here, and the maximum
+      copies is lowered if it is over budget.
+
+## S.3 Noise and modulation slots
+
+**Noise.** A small generator of our own in `mt-synth` (for example xoshiro128\*\*, Blackman & Vigna 2018), seeded per note
+by a SplitMix-style mix of `SynthConfig::seed`, the note's key and its start frame (decision 7). `noise`, 0 – 1, default 0,
+mixes white noise with the oscillator before the filter, which colors it.
+
+**Sources and targets.** The routing is fixed-size; each source is computed once per sample and each target is a sum.
+
+| Sources | Range | | Targets | Full scale of amount ±1 |
+|---|---|---|---|---|
+| Loudness envelope | 0 – 1 | | Pitch | ±24 semitones |
+| Wavetable envelope | 0 – 1 | | Wavetable | ±3 positions |
+| Filter envelope | 0 – 1 | | Pulse width | ±0.45 |
+| LFO 1 (today's LFO) | −1 – 1 | | Cutoff | ±8 octaves |
+| LFO 2 (new) | −1 – 1 | | Resonance | ±1 |
+| Velocity | 0 – 1 | | Noise | ±1 |
+| Key: octaves from middle C, ÷ 4 | −1 – 1 | | Level | ±1 (a factor, clamped 0 – 1) |
+| Random, per note | −1 – 1 | | Pan | ±2 (clamped −1 – 1) |
+
+The sources and targets are tables in Rust like the settings, written by codegen with their labels and units, so the page
+shows "+35 ct" or "−1.2 oct" and never hard-codes a list. S.5 appends FM index as a target.
+
+**Settings.**
+
+- `lfo_shape` for LFO 1 (Sine, the default, Triangle, Square, Saw, Sample and hold); `lfo2_rate`, `lfo2_shape` and
+  `lfo2_fade` (a fade-in time, for delayed vibrato). Sample and hold draws from the note's generator.
+- Six slots: `mod1_source` … `mod6_source` (a choice: None or a source), `mod1_amount` … (−1 – 1) and `mod1_target` … (a
+  choice). Amounts use a new `Scale::Bipolar` (signed square), so small amounts such as vibrato get most of the knob's travel.
+- The routes that exist today stay where they are and keep their numbers: the wavetable envelope's depth, LFO 1's depth on
+  the wavetable, and S.1's filter envelope depth. The overview shows them as built-in routes.
+
+**Behavior.**
+
+- A slot whose source is None or whose amount is 0 is skipped, so it changes nothing, bit for bit.
+- Amounts glide like the other settings. When a slot's source or target changes while notes sound, its amount ramps to 0,
+  the routing switches, and it ramps back, over the smoothing time, so a change never clicks.
+- Every target is clamped into its range after the sum.
+
+**The band limit follows the pitch.** A pitch target, glide and drift move a note's frequency while it sounds. Once per
+segment (at most 128 frames) the voice bounds the highest frequency it can reach in the segment (its frequency, the largest
+upward pitch offset, the highest unison copy), picks the table for that bound, and crossfades to it when it changes, reading
+both tables as the kernel switch already does. A small margin keeps a vibrato from switching tables every segment.
+
+**In the editor (decision 4).**
+
+```text
+FILTER   [Off|LP|BP|HP]
+  Cutoff  (o) 1.2 kHz  [+]          ← the ring shows the range the routes sweep
+     ← Filter env   −0.30  (o) [×]
+     ← Velocity     +0.25  (o) [×]
+  Resonance (o) 0.40   [+]
+
+LFO 2  Rate (o) 0.3 Hz  Shape [Tri v]  Fade (o)        → 1    ← badge: hover lights up its targets
+
+MODULATION   4 of 6 slots used
+            Pitch Wave PW Cut Res Noise Level Pan
+  Amp env     .     .   .   .   .    .     ■    .      ← built-in routes shown muted
+  Filter env  .     .   .   ▓   .    .     .    .
+  LFO 1       ░     ▒   .   .   .    .     .    .
+  LFO 2       .     .   ▓   .   .    .     .    .
+  Velocity    .     .   .   ▒   .    .     .    .
+```
+
+- Every control that is a target gets a `+` that offers the sources (a select); a route row has a small amount knob and a
+  remove button. When all six slots are used, `+` is disabled and says why.
+- Targets without a knob of their own have a row in their module: Pitch in Oscillator, Level in Envelopes, Pan in Output.
+- The knob's ring shows the sweep of its routes at their current amounts (`--mod-low`, `--mod-high`), computed from the
+  ranges in the generated table, not from the live signal.
+- Source modules (the envelopes, LFO 1, LFO 2 and a "Per note" module for velocity, key and random) carry a badge with the
+  number of their routes; hovering or focusing the badge highlights the target knobs, the route rows and the grid's row.
+- The overview grid has a cell per source and target, shaded by signed amount (a diverging scale, legible in both color
+  schemes), with an `aria-label` per cell; clicking a cell scrolls to the route and focuses its knob.
+- The pure rules (which slot a new route takes, the ring's range, the grid's cells) are functions with tests; the slots in
+  the patch table are the only state.
+
+### Acceptance
+
+- [ ] Properties: rendering is identical for the same seed and differs between seeds; noise does not depend on the pool
+      voice a note lands in (the same score with a smaller pool steals differently and gives the same noise per note); a slot
+      with amount 0 or source None changes nothing; targets stay in range for any amounts; a routing change never steps.
+- [ ] The alias-spectrum test holds with pitch modulation at full scale and with vibrato, at every pitch; the table
+      crossfade is click-free.
+- [ ] Playwright: adding a route from a target's `+` fills a slot, shows on the grid and in the download link; removing it
+      frees the slot; the badge highlights its targets.
+
+## S.4 Chorus and tempo-synced delay
+
+**The chain (decision 3).** Each patch gets `chorus_send` and `delay_send` (0 – 1, default 0), taken after its gain and pan.
+The voices fill three stereo buses: dry, chorus send and delay send. The chorus and the delay return into the dry mix, then
+master gain → reverb → limiter. A unit whose send bus has been silent for longer than its tail is skipped, so with every send
+at 0 the output is today's, bit for bit.
+
+**Chorus**, in the style of the Juno-60's: two short delays (about 1.5 – 5 ms) swept by one triangle LFO, in opposite phase
+left and right, read with 4-point Hermite interpolation. Settings: rate, depth and level, plus Juno-like presets (I, II).
+
+**Delay**, stereo with optional ping-pong:
+
+| Key | Range | Default |
+|---|---|---|
+| `delay_note` | a choice: 1/32 … 1/2, with dotted and triplet values | dotted 1/8 |
+| `delay_feedback` | 0 – 0.95 | 0.35 |
+| `delay_tone` | a low-pass in the feedback loop, 500 Hz – 20 kHz | 6 kHz |
+| `delay_ping_pong` | Off, On | Off |
+| `delay_level` | 0 – 1 | 0.5 |
+
+- Chorus and delay settings form an effects table like the reverb's (`EFFECT_PARAMS`), set through a new export
+  `synth_set_effect`; the reverb stays on its own table.
+- **Tempo events (decision 2).** `EventKind::Tempo { seconds_per_quarter }` joins the queue, scheduled by a new export
+  `synth_schedule_tempo(handle, seconds, seconds_per_quarter)`. Before the first event the tempo is 120 quarters a minute.
+  The delay time is the note value times the seconds per quarter, clamped to the delay memory (4 s per channel, allocated in
+  `Synth::new`).
+- **Hosts.** The performance the page fetches gains its tempo segments, in seconds, already scaled by the page's tempo
+  (a wire type through `cargo xtask codegen`); the transport schedules a tempo event at each one. `mt-playback`'s WAV render
+  schedules the same events from the same `TempoMap`, so the download's echoes land where the page's do.
+- **No clicks.** A new delay time is reached by moving the read position at a bounded rate (a tape-like pitch bend), never by
+  a jump.
+- **In the editor:** the Effects tab gets Chorus and Delay sections next to Reverb; the delay shows its current time in ms.
+  Each voice's Output module gets the two send knobs.
+- **The download.** The `sound=` document gains an `effects` section; its version goes to 2, and
+  `crates/mt-server/src/routes/sound.rs` reads both versions.
+
+### Acceptance
+
+- [ ] Properties: with every send at 0 the output is unchanged bit for bit; with feedback below 1 the delay's impulse response
+      always decays; a tempo event never makes a step in the output (bounded slope); muting a voice silences its sends.
+- [ ] A rendered test: echoes of a click land at the note value's time at two different tempos, within one sample.
+- [ ] Playwright: a delay send on one voice changes the download link; changing the page's tempo moves the echoes.
+- [ ] docs/synth.md's chain, the tempo event and the effects table are updated.
+
+## S.5 Two-operator FM
+
+A sine modulating a sine (phase modulation, as in Chowning 1973 and the DX7), mixed with the wavetable oscillator.
+
+| Key | Range | Default | Notes |
+|---|---|---|---|
+| `fm_level` | 0 – 1 | 0 | The FM pair's share of the oscillator; 0 skips it |
+| `fm_ratio` | 0.25 – 16, logarithmic | 1 | Integer ratios are harmonic; others give bells and metallic tones |
+| `fm_index` | 0 – 10 | 2 | The peak phase deviation in radians |
+
+- The index's envelope is a modulation route: FM index is appended as a target, so any envelope can drive it (presets use
+  the loudness or the filter envelope).
+- **Carson's rule.** The highest strong partial lies near the carrier frequency plus (index + 1) × the modulator frequency.
+  Per segment, the total index is capped so that this stays below Nyquist at the highest frequency the voice can reach
+  (S.3). Low notes keep their full index; high notes lose brightness rather than alias.
+- **In the editor:** an FM module (level, ratio, index) with the index's routes under it.
+
+### Acceptance
+
+- [ ] Properties: index 0 at `fm_level` 1 is a sine; `fm_level` 0 is today's output bit for bit; the cap holds for every
+      ratio, index and route.
+- [ ] The alias-spectrum test holds at every pitch, ratio and index.
+
+## S.6 Sync and designed tables
+
+Families of tables, built with the inverse-FFT builder of piano-voice
+[V.4](piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) and swept by the morph, so the wavetable position, its
+envelope, LFO 1 and the slots all move through a family.
+
+- `wave_family`: Classic (sine, triangle, square, saw; the default), Sync, Formant, Tilt. The morph's range 0 – 3 is spread
+  over the family's tables.
+- **Sync**: the waveform of a saw (or sine) reset at every cycle of the master, at ratios 1 to 8; its Fourier series is in
+  closed form. Sync tables keep their own phases (unlike V.4's shared phases), because the tearing edge is the sound; the
+  ratios are spaced so that crossfading neighbors stays within a stated tolerance of the exact table in between.
+- **Formant**: harmonics weighted by humps fixed in harmonic number (a vowel-like color that moves with the pitch; fixed in
+  hertz is the instruments track's filter bank). **Tilt**: spectra from −12 to +3 dB per octave.
+- **Budgets**: the table memory and startup build time of each family are measured and agreed with the owner; families are
+  built in the background like the kernel switch.
+
+### Acceptance
+
+- [ ] Properties: both Nyquist limits hold for every table of every family and every kernel; `wave_family` Classic is
+      today's output bit for bit; the sync series equals a brute-force DFT of the synced cycle within 1e-6.
+- [ ] The budgets are measured, agreed and recorded.
+
+## S.7 Glide and mono mode
+
+| Key | Range | Default |
+|---|---|---|
+| `voice_mode` | Poly, Mono, Legato | Poly |
+| `glide` | 5 ms – 2 s, logarithmic | 80 ms |
+
+- **Poly** is today's behavior. **Mono**: one note at a time per patch; a legato note changes the pitch at once without
+  retriggering the envelopes. **Legato**: the same, and a legato note glides to its pitch.
+- **Legato is decided per frame (decision 1).** For a mono patch, a note-off only marks its note; after every event of the
+  frame is applied, the patch either moves to the newest note still held (legato), or releases. So touching notes are legato
+  and a rest retriggers. Among notes starting on the same frame the highest wins.
+- A held-note stack per patch (fixed capacity, 8 notes) gives last-note priority: releasing the sounding note returns to the
+  most recent note still held.
+- The glide is linear in log frequency and takes `glide` seconds whatever the interval (constant time), so it arrives on time.
+  The band limit follows it (S.3).
+- **In the editor:** Mono and glide sit in the Unison and glide module; the glide knob is disabled unless the mode is Legato.
+
+### Acceptance
+
+- [ ] Properties: Poly patches are unchanged bit for bit; in Legato the glide reaches the target pitch in its time and is
+      monotone; touching notes do not retrigger and a rest does; the stack never loses a held note and never allocates;
+      a chord in one voice plays its highest note.
+- [ ] A chorale rendered with every voice in Legato: the alias-spectrum test holds and no voice steals another's line.
+
+## S.8 Analog drift
+
+- `drift`, 0 – 1, default 0: a slow, seeded, bounded wander per voice in pitch (each unison copy its own, up to ±6 cents at 1)
+  and cutoff (up to ±⅙ octave at 1). It is the note's generator through a one-pole low-pass of about 0.5 Hz, rescaled so its
+  bound holds.
+
+### Acceptance
+
+- [ ] Properties: amount 0 is today's output bit for bit; the wander stays within its bound; same seed, same wander; copies
+      wander independently.
+
+## S.9 Presets and the check by ear
+
+- **Presets**, designed by ear in the spirit of the classic instruments, not copied from any patch: a string pad (saw unison,
+  chorus), a bass (Mono, filter envelope), a lead (pulse with PWM, Legato glide, delay send), a bell (FM), brass (filter
+  envelope with a slow attack), and **"Switched-On"**: chorales on a 1970s modular, in the spirit of Wendy Carlos's
+  *Switched-On Bach* (1968) and Isao Tomita's Debussy albums (1974). Our corpus has both composers.
+- Each preset is a whole patch; every existing preset keeps today's sound because every new setting defaults to off.
+- docs/synth.md describes the filter, unison, modulation, noise seeding, the effects and the tempo events.
+
+### Acceptance
+
+- [ ] Every preset is inside every range (the existing preset test), and a golden file per new preset pins its sound.
+- [ ] Playwright: choosing a preset changes the sound sent to the synth and the download link.
+- [ ] The worst case and the WASM size are within budget, measured and recorded.
+- [ ] The owner listens to every preset, in the browser and in the download, and accepts them.

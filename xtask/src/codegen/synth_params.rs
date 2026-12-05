@@ -28,7 +28,7 @@ export interface ParamSpec {
   /** The synth's default. */
   readonly default: number;
   readonly scale: 'linear' | 'logarithmic';
-  readonly group: 'mix' | 'wave' | 'morph_envelope' | 'lfo' | 'amplitude';
+  readonly group: GroupKey;
 }
 
 /** A named sound: a value for every setting except gain and pan. */
@@ -45,14 +45,25 @@ const fn scale(scale: Scale) -> &'static str {
     }
 }
 
-const fn group(group: Group) -> &'static str {
-    match group {
-        Group::Mix => "mix",
-        Group::Wave => "wave",
-        Group::MorphEnvelope => "morph_envelope",
-        Group::Lfo => "lfo",
-        Group::Amplitude => "amplitude",
+/// The groups, in the editor's order, as the `GroupKey` type and the `PARAM_GROUPS` table.
+fn group_tables() -> String {
+    let keys: Vec<String> = Group::ALL.iter().map(|group| quoted(group.key())).collect();
+    let mut text = format!(
+        "\n/** The key of a group of settings (`mt_synth::Group`). */\nexport type GroupKey = {};\n",
+        keys.join(" | ")
+    );
+    text.push_str(
+        "\n/** A group of settings: one module of the sound editor. */\nexport interface ParamGroup {\n  readonly key: GroupKey;\n  readonly label: string;\n}\n\n/** Every group, in the order the editor shows its modules. */\nexport const PARAM_GROUPS: readonly ParamGroup[] = [\n",
+    );
+    for group in Group::ALL {
+        text.push_str(&group_line(group));
     }
+    text.push_str("];\n");
+    text
+}
+
+fn group_line(group: Group) -> String {
+    format!("  {{ key: {}, label: {} }},\n", quoted(group.key()), quoted(group.label()))
 }
 
 /// A string as a TypeScript single-quoted literal. The table's strings are plain ASCII words, so
@@ -72,7 +83,7 @@ fn param_line(spec: &ParamSpec, default: f32) -> String {
         spec.max,
         default,
         quoted(scale(spec.scale)),
-        quoted(group(spec.group)),
+        quoted(spec.group.key()),
     )
 }
 
@@ -93,6 +104,7 @@ fn constant(doc: &str, name: &str, value: impl core::fmt::Display) -> String {
 /// The text of the file.
 pub(super) fn typescript() -> String {
     let mut text = String::from(HEADER);
+    text.push_str(&group_tables());
     text.push_str(TYPES);
     text.push_str(&constant(
         "The C ABI version the page speaks (`mt_synth_wasm::engine::ABI_VERSION`).",
@@ -189,6 +201,12 @@ mod tests {
             assert!(text.contains(&format!("name: '{}'", preset.name)));
         }
         assert!(text.contains(&format!("SYNTH_ABI_VERSION = {ABI_VERSION};")));
+        for group in Group::ALL {
+            assert!(text.contains(&format!("{{ key: '{}', label: '{}' }}", group.key(), group.label())));
+        }
+        for spec in &PATCH_PARAMS {
+            assert!(Group::ALL.contains(&spec.group), "{}", spec.key);
+        }
         for kernel in Kernel::ALL {
             assert!(
                 text.contains(&format!("id: {}, key: '{}'", kernel.index(), kernel.key())),

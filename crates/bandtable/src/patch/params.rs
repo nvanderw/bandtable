@@ -31,6 +31,35 @@ pub enum Group {
     Amplitude,
 }
 
+impl Group {
+    /// Every group, in the order the editor shows its modules.
+    pub const ALL: [Self; 5] = [Self::Mix, Self::Wave, Self::Lfo, Self::Amplitude, Self::MorphEnvelope];
+
+    /// A stable name for code and storage.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Mix => "mix",
+            Self::Wave => "wave",
+            Self::MorphEnvelope => "morph_envelope",
+            Self::Lfo => "lfo",
+            Self::Amplitude => "amplitude",
+        }
+    }
+
+    /// What a person reads as the module's title.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Mix => "Output",
+            Self::Wave => "Wave",
+            Self::MorphEnvelope => "Wavetable envelope",
+            Self::Lfo => "LFO",
+            Self::Amplitude => "Loudness envelope",
+        }
+    }
+}
+
 /// One setting of a patch.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ParamSpec {
