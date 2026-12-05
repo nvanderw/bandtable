@@ -6,7 +6,9 @@
 The [Piano voice](piano-voice.md) track is the hard case: a piano string's overtones run sharp, and a wavetable can only play
 exact harmonics. This track records the instruments that do not have that problem, the order to try them in, and the one new
 piece of synth they need (a body-resonance filter). It is a **side track, not a roadmap phase**. Its steps are named here but
-not yet planned in detail; each gets acceptance items before work on it starts.
+not yet planned in detail; each gets acceptance items before work on it starts. The filter, unison, noise and modulation it
+uses are built once, in the synth sounds track; see
+[synth-sounds.md, "Shared building blocks"](synth-sounds.md#shared-building-blocks).
 
 ## Which instruments are easy, and why
 
@@ -70,11 +72,12 @@ wrong place. Unlike sharp overtones this is fixable, because it is a matter of o
 - [ ] **I.2 Harpsichord.** Frames over time per key zone, one dynamic layer, exponential decay, the plectrum's release thump,
   and the other choirs of strings (a second 8′, a 4′) as added spectra. Measure B on the recordings to confirm that harmonic
   frames suffice; if the bass needs it, take stretch tuning from the piano track.
-- [ ] **I.3 Body-resonance filter.** A per-patch bank of resonant filters, the same for every note, and a source-filter fit:
-  a note's log overtone levels split into a part that moves with the pitch (the tables) and a part fixed in hertz (the
-  filter), by least squares over all recorded notes of an instrument. Every patch can use it; off is today's sound bit for
-  bit.
+- [ ] **I.3 Body-resonance filter.** A per-patch bank of the shared resonant filters (synth-sounds S.1), the same for every
+      note, and a source-filter fit: a note's log overtone levels split into a part that moves with the pitch (the tables) and
+      a part fixed in hertz (the filter), by least squares over all recorded notes of an instrument. Every patch can use it;
+      off is today's sound bit for bit.
 - [ ] **I.4 Winds.** Flute, recorder, clarinet, oboe and bassoon on top of I.3: breath noise, vibrato, and brightness that
   rises with loudness.
-- [ ] **I.5 String ensemble.** On top of I.3: several detuned copies per note for a section's chorus, vibrato and bow noise.
+- [ ] **I.5 String ensemble.** On top of I.3: several detuned copies per note for a section's chorus (synth-sounds S.2),
+      vibrato and bow noise.
 - [ ] **I.6 Brass and choir.** Brightness by dynamics for brass; vowels as I.3 filters for a choir. The least certain step.

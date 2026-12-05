@@ -7,7 +7,9 @@ This track gives the synth a piano. It measures recordings of a real piano, buil
 scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
 wavetable cannot play: the stretched tuning of a piano and the sharp overtones of its strings. It is a **side track, not a
 roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sharp overtones, are recorded in
-[instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there.
+[instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there. Pieces shared with the other synth tracks
+(envelopes, filter, unison, noise, modulation) are each built once; see
+[synth-sounds.md, "Shared building blocks"](synth-sounds.md#shared-building-blocks).
 
 ## Decisions taken with the owner (2026-12-04)
 
@@ -267,9 +269,11 @@ large, the levers are fewer zones, fewer frames, and one velocity layer plus bri
 ## V.9 Hammer, unison strings and release
 
 - **Hammer noise**: a short burst of filtered noise at note-on whose level, decay and cutoff follow velocity and key. The
-  noise generator is seeded per note from a synth seed, so rendering stays deterministic (open question 5).
-- **Unison strings**: two or three copies of the note detuned by about ±1 cent, for the beating and two-stage decay of
-  coupled strings (Weinreich 1977). This multiplies the table reads of V.8, so it is costed against the same budget.
+  noise source and filter are the shared ones (synth-sounds S.3 and S.1), seeded per note from a synth seed so rendering
+  stays deterministic (open question 5).
+- **Unison strings**: two or three copies of the note detuned by about ±1 cent, for the beating and two-stage decay of coupled
+  strings (Weinreich 1977), using the shared unison of synth-sounds S.2. This multiplies the table reads of V.8, so it is
+  costed against the same budget.
 - **Release**: the damper's release time by register; the top strings of a piano have no dampers and ring on.
 - **The search.** The settings above, plus a small overall correction to B, are tuned on the fitted keys by a deterministic
   pattern search (Hooke & Jeeves 1961), which needs no random numbers. Its result and the held-out score are recorded.
