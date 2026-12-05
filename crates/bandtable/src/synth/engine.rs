@@ -6,9 +6,9 @@ use alloc::vec::Vec;
 use super::config::{InvalidSynthConfig, SynthConfig};
 use super::kernel_switch::KernelSwitch;
 use crate::cast::{frames_to_f64, index_to_f64, narrow, seconds_to_frames};
+use crate::effects::{EffectSettings, InvalidEffect, Rack, mix_into};
 use crate::event_queue::{EventKind, EventQueue, QueueFull, SynthEvent};
 use crate::limiter::Limiter;
-use crate::oscillator::morphed_sample;
 use crate::patch::{InvalidPatch, Patch, PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
 use crate::unison::HIGHEST_COPY_RATIO;
@@ -32,6 +32,8 @@ pub struct Synth {
     queue: EventQueue,
     limiter: Limiter,
     reverb: Reverb,
+    /// The chorus and the delay, with their buses and the tempo.
+    rack: Rack,
     patches: PatchTable,
     /// One voice's left and right samples for the segment being rendered.
     scratch: (Vec<f32>, Vec<f32>),
@@ -62,6 +64,7 @@ impl Synth {
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
             reverb: Reverb::new(sample_rate),
+            rack: Rack::new(sample_rate, MAX_SEGMENT),
             patches: PatchTable::new(initial),
             scratch: (vec![0.0; MAX_SEGMENT], vec![0.0; MAX_SEGMENT]),
             frame: 0,
@@ -123,6 +126,23 @@ impl Synth {
         self.reverb.set(settings)
     }
 
+    /// The chorus's and the delay's settings.
+    #[must_use]
+    pub const fn effects(&self) -> EffectSettings {
+        self.rack.settings()
+    }
+
+    /// Changes the chorus and the delay. Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidEffect`] for a setting out of range; nothing changes.
+    pub fn set_effects(&mut self, settings: EffectSettings) -> Result<(), InvalidEffect> {
+        settings.validate()?;
+        self.rack.set(settings);
+        Ok(())
+    }
+
     /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), with the square played
     /// as a pulse of `pulse_width`, as `out.len()` samples from phase 0: what a control panel
     /// draws. Allocates nothing.
@@ -130,14 +150,8 @@ impl Synth {
     /// It uses the table with up to 32 harmonics, enough to show each shape's corners without
     /// the ripple of hundreds of harmonics sampled at a few hundred points. (The table for a
     /// frequency of 1 at a sample rate of 64 is the largest whose harmonics stay at or below 32.)
-    pub fn wave_preview(&self, (morph, pulse_width): (f32, f32), out: &mut [f32]) {
-        let tables = self.kernels.tables();
-        let table = tables.table_index_for(1.0, 64.0).unwrap_or(0);
-        let count = index_to_f64(out.len().max(1));
-        for (step, sample) in (0_u32..).zip(out.iter_mut()) {
-            let phase = f64::from(step) / count;
-            *sample = morphed_sample(tables, table, (morph, pulse_width), phase);
-        }
+    pub fn wave_preview(&self, shape: (f32, f32), out: &mut [f32]) {
+        self.kernels.wave_preview(shape, out);
     }
 
     /// The sample rate in hertz.
@@ -213,6 +227,7 @@ impl Synth {
         self.pool.reset();
         self.limiter.reset();
         self.reverb.clear();
+        self.rack.clear();
         // Nothing sounds, so the gains may jump to their settings without a click.
         self.patches.settle_gains();
     }
@@ -266,12 +281,18 @@ impl Synth {
         };
         let step = 1.0 / narrow(index_to_f64(length));
         let tables = self.kernels.table_set();
+        self.rack.begin(length);
+        let rack = &mut self.rack;
         self.pool
             .render_each((scratch_left, scratch_right), (tables, &self.patches), |patch, samples| {
-                let (start, end) = ramps.get(patch.index()).copied().unwrap_or_default();
+                let bus_ramps = ramps.get(patch.index()).copied().unwrap_or_default();
+                let [(start, end), ..] = bus_ramps;
                 mix_into((&mut *left, &mut *right), samples, (start, end, step));
+                rack.send(samples, &bus_ramps, step);
             });
         self.kernels.advance_fade(length);
+        // The chorus and the delay return into the dry mix, before the master gain.
+        self.rack.add_returns(left, right);
         // Master gain, then the reverb, then the limiter, last (docs/synth.md).
         for (sample_left, sample_right) in left.iter_mut().zip(right.iter_mut()) {
             let wet = self
@@ -314,28 +335,13 @@ impl Synth {
                 self.pool.note_off(key);
             }
             EventKind::AllOff => self.pool.all_off(),
+            EventKind::Tempo { seconds_per_quarter } => {
+                // A host checks it at the boundary; this keeps a bad one from reaching the delay.
+                if seconds_per_quarter.is_finite() && seconds_per_quarter > 0.0 {
+                    self.rack.set_tempo(seconds_per_quarter);
+                }
+            }
         }
-    }
-}
-
-/// Adds one voice's left and right samples to the two channels, with its patch's gains ramped
-/// linearly from `start` to `end` across the segment (`step` is one over the segment's length).
-fn mix_into(
-    (left, right): (&mut [f32], &mut [f32]),
-    (voice_left, voice_right): (&[f32], &[f32]),
-    (start, end, step): ([f32; 2], [f32; 2], f32),
-) {
-    let mut ramp = 0.0_f32;
-    let [start_left, start_right] = start;
-    let [end_left, end_right] = end;
-    for (((out_left, out_right), sample_left), sample_right) in
-        left.iter_mut().zip(right.iter_mut()).zip(voice_left).zip(voice_right)
-    {
-        ramp += step;
-        let gain_left = start_left + (end_left - start_left) * ramp;
-        let gain_right = start_right + (end_right - start_right) * ramp;
-        *out_left += sample_left * gain_left;
-        *out_right += sample_right * gain_right;
     }
 }
 

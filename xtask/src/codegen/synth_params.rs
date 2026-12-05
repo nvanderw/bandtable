@@ -8,8 +8,8 @@
 //! `0.4` and the page reads exactly the value the synth holds.
 
 use mt_synth::{
-    Group, Kernel, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS, REVERB_PRESETS, ReverbSettings,
-    SLOT_COUNT, SOURCES, Scale, SourceInfo, TARGETS, TargetInfo,
+    EFFECT_PARAMS, EffectSettings, Group, Kernel, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, REVERB_PARAMS,
+    REVERB_PRESETS, ReverbSettings, SLOT_COUNT, SOURCES, Scale, SourceInfo, TARGETS, TargetInfo,
 };
 use mt_synth_wasm::engine::{ABI_VERSION, PREVIEW_MAX};
 
@@ -196,6 +196,7 @@ pub(super) fn typescript() -> String {
     text.push_str("];\n");
     text.push_str(&modulation_tables());
     text.push_str(&reverb_tables());
+    text.push_str(&effect_table());
     text.push_str(&kernel_table());
     text
 }
@@ -221,6 +222,19 @@ fn kernel_line(kernel: Kernel) -> String {
         quoted(kernel.name()),
         quoted(kernel.description()),
     )
+}
+
+/// The chorus's and the delay's settings (`synth_set_effect`), by number.
+fn effect_table() -> String {
+    let mut text = String::from(
+        "\n/** Every chorus and delay setting, by number (`synth_set_effect`). */\nexport const EFFECT_PARAMS: readonly ParamSpec[] = [\n",
+    );
+    for spec in &EFFECT_PARAMS {
+        let default = EffectSettings::default().get(spec.id).unwrap_or(spec.min);
+        text.push_str(&param_line(spec, default));
+    }
+    text.push_str("];\n");
+    text
 }
 
 /// The reverb's settings (`synth_set_reverb`) and its presets, every value included.

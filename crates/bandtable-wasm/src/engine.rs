@@ -4,7 +4,10 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PATCH_PARAMS, Patch, PatchId, Synth, SynthConfig, note_events};
+use mt_synth::{
+    EventKind, InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PATCH_PARAMS, Patch, PatchId, Synth, SynthConfig, SynthEvent,
+    note_events,
+};
 
 /// The number of the patch setting with this key.
 fn param_id(key: &str) -> Option<u32> {
@@ -24,8 +27,8 @@ pub const RENDER_QUANTUM: usize = 128;
 /// and the envelope curves (piano-voice V.3). Version 7: the filter's settings and
 /// `synth_filter_response` (synth sounds, S.1). Version 8: pulse width and unison, and the pulse
 /// width an argument of `synth_wave_preview` (S.2). Version 9: noise, the second LFO and the
-/// modulation slots (S.3).
-pub const ABI_VERSION: u32 = 9;
+/// modulation slots (S.3). Version 10: `synth_set_effect` and `synth_schedule_tempo` (S.4).
+pub const ABI_VERSION: u32 = 10;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -199,6 +202,36 @@ impl Engine {
         }
     }
 
+    /// Sets one setting of the chorus or the delay, by its number in `mt_synth::EFFECT_PARAMS`.
+    /// `InvalidArgument` for an unknown setting or a value out of range; nothing changes then.
+    pub fn set_effect(&mut self, param: u32, value: f32) -> Status {
+        let changed = self.synth.effects().with(param, value);
+        match changed.and_then(|settings| self.synth.set_effects(settings)) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::InvalidArgument,
+        }
+    }
+
+    /// Schedules a tempo change `start_seconds` from the next sample to render: from then on a
+    /// quarter note lasts `seconds_per_quarter` seconds, and the delay's note values follow.
+    /// `InvalidArgument` for a time that is negative or not finite, or a tempo that is not
+    /// positive and finite.
+    pub fn schedule_tempo(&mut self, start_seconds: f64, seconds_per_quarter: f32) -> Status {
+        let valid =
+            start_seconds.is_finite() && start_seconds >= 0.0 && seconds_per_quarter.is_finite() && seconds_per_quarter > 0.0;
+        if !valid {
+            return Status::InvalidArgument;
+        }
+        let event = SynthEvent {
+            frame: self.synth.frame_after(start_seconds),
+            kind: EventKind::Tempo { seconds_per_quarter },
+        };
+        match self.synth.schedule(event) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::QueueFull,
+        }
+    }
+
     /// Asks for the summation kernel with this number in `mt_synth::Kernel::ALL`. The synth
     /// builds its tables over the next render calls and crossfades to them; [`Engine::kernel`]
     /// reports the switch when it is done. `InvalidArgument` for an unknown number.
@@ -241,6 +274,8 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use mt_synth::EFFECT_PARAMS;
+
     use super::*;
 
     fn request(start: f64, end: f64) -> NoteRequest {
@@ -296,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 9);
+        assert_eq!(ABI_VERSION, 10);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 
@@ -323,6 +358,38 @@ mod tests {
             assert_eq!(engine.set_param(2, spec.id, spec.max), Status::Ok, "{}", spec.key);
             let beyond = spec.max + 1.0;
             assert_eq!(engine.set_param(2, spec.id, beyond), Status::InvalidArgument, "{}", spec.key);
+        }
+    }
+
+    #[test]
+    fn effects_and_tempo_are_set_by_number_and_refused_out_of_range() {
+        let mut engine = Engine::new(48_000.0).unwrap();
+        for spec in &EFFECT_PARAMS {
+            assert_eq!(engine.set_effect(spec.id, spec.min), Status::Ok, "{}", spec.key);
+            assert_eq!(engine.set_effect(spec.id, spec.max), Status::Ok, "{}", spec.key);
+            assert_eq!(
+                engine.set_effect(spec.id, spec.max + 1.0),
+                Status::InvalidArgument,
+                "{}",
+                spec.key
+            );
+        }
+        assert_eq!(engine.set_effect(99, 0.0), Status::InvalidArgument);
+        assert_eq!(engine.set_effect(3, 2.5), Status::InvalidArgument, "a note value is whole");
+        assert_eq!(engine.schedule_tempo(0.0, 0.5), Status::Ok);
+        for (seconds, tempo) in [
+            (-1.0, 0.5),
+            (f64::NAN, 0.5),
+            (0.0, 0.0),
+            (0.0, -1.0),
+            (0.0, f32::NAN),
+            (0.0, f32::INFINITY),
+        ] {
+            assert_eq!(
+                engine.schedule_tempo(seconds, tempo),
+                Status::InvalidArgument,
+                "{seconds} {tempo}"
+            );
         }
     }
 

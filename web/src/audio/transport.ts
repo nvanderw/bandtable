@@ -5,7 +5,7 @@
 // The graph is worklet (stereo) → gain (volume) → destination, and after the gain a splitter feeds
 // one analyser per channel, so the meter shows what is heard on each side.
 
-import { type PlaybackView } from "../generated/wire.ts";
+import { type PlaybackView, type TempoView } from "../generated/wire.ts";
 import { type SoundState } from "../sound/state.ts";
 import { volumeGain } from "./level.ts";
 import { synthModule } from "./module.ts";
@@ -41,11 +41,14 @@ export class Transport {
   private offset = 0;
   private requested = false;
   private notes: readonly PlaybackView[] = [];
+  private tempos: readonly TempoView[] = [];
   private volume = 0.8;
   /** Every patch parameter set so far, by patch and parameter, so a new worklet gets them too. */
   private readonly params = new Map<string, { patch: number; param: number; value: number }>();
   /** Every reverb setting set so far, by number, likewise. */
   private readonly reverb = new Map<number, number>();
+  /** Every chorus and delay setting set so far, by number, likewise. */
+  private readonly effects = new Map<number, number>();
   /** The summation kernel asked for last (its number), sent again to a new worklet. */
   private kernel: number | undefined;
   private changes = 0;
@@ -78,7 +81,7 @@ export class Transport {
     this.offset = Math.max(0, seconds);
     if (this.playing && this.running !== undefined) {
       this.startedAt = undefined;
-      this.post({ type: "play", notes: this.notes, offsetSeconds: this.offset });
+      this.postPlay();
     }
   }
 
@@ -86,8 +89,9 @@ export class Transport {
    * Swaps in a new performance of the same piece (another tempo) with the playhead at `seconds`
    * of it. While playing, playback carries on from there with the new notes.
    */
-  public replace(notes: readonly PlaybackView[], seconds: number): void {
+  public replace(notes: readonly PlaybackView[], tempos: readonly TempoView[], seconds: number): void {
     this.notes = notes;
+    this.tempos = tempos;
     if (this.playing) {
       this.seek(seconds);
     } else {
@@ -96,16 +100,21 @@ export class Transport {
   }
 
   /** Starts playing `notes` from the current start point. */
-  public async play(notes: readonly PlaybackView[]): Promise<void> {
+  public async play(notes: readonly PlaybackView[], tempos: readonly TempoView[]): Promise<void> {
     this.playGeneration += 1;
     const generation = this.playGeneration;
     this.requested = true;
     this.notes = notes;
+    this.tempos = tempos;
     await this.ensureRunning();
     if (!this.playing || generation !== this.playGeneration) {
       return; // stopped or superseded while the audio was loading
     }
-    this.post({ type: "play", notes: this.notes, offsetSeconds: this.offset });
+    this.postPlay();
+  }
+
+  private postPlay(): void {
+    this.post({ type: "play", notes: this.notes, tempos: this.tempos, offsetSeconds: this.offset });
   }
 
   /** Stops at once and keeps the playhead where it was, so `play` resumes from there. */
@@ -171,6 +180,13 @@ export class Transport {
     this.post({ type: "reverb", param, value });
   }
 
+  /** Sets one chorus or delay setting (`synth_set_effect`), kept and sent again to a new worklet. */
+  public setEffect(param: number, value: number): void {
+    this.effects.set(param, value);
+    this.changes += 1;
+    this.post({ type: "effect", param, value });
+  }
+
   /** Asks for a summation kernel (`synth_set_kernel`), kept and sent again to a new worklet. */
   public setKernel(kernel: number): void {
     this.kernel = kernel;
@@ -194,6 +210,7 @@ export class Transport {
     return {
       kernel: this.kernel,
       reverb: this.reverb,
+      effects: this.effects,
       params: this.params.values(),
       startingPans,
     };
@@ -249,6 +266,9 @@ export class Transport {
     }
     for (const [param, value] of this.reverb) {
       this.post({ type: "reverb", param, value });
+    }
+    for (const [param, value] of this.effects) {
+      this.post({ type: "effect", param, value });
     }
     if (this.kernel !== undefined) {
       this.post({ type: "kernel", kernel: this.kernel });

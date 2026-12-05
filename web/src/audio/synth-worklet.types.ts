@@ -1,4 +1,4 @@
-import { type PlaybackView } from "../generated/wire.ts";
+import { type PlaybackView, type TempoView } from "../generated/wire.ts";
 
 /** What the main thread passes in `processorOptions`. */
 export interface SynthProcessorOptions {
@@ -11,6 +11,7 @@ export type ToWorklet =
   | {
       readonly type: "play";
       readonly notes: readonly PlaybackView[];
+      readonly tempos: readonly TempoView[];
       readonly offsetSeconds: number;
     }
   | { readonly type: "stop" }
@@ -23,6 +24,8 @@ export type ToWorklet =
     }
   /** Sets one reverb setting (`synth_set_reverb`). */
   | { readonly type: "reverb"; readonly param: number; readonly value: number }
+  /** Sets one chorus or delay setting (`synth_set_effect`). */
+  | { readonly type: "effect"; readonly param: number; readonly value: number }
   /** Asks for a summation kernel (`synth_set_kernel`). */
   | { readonly type: "kernel"; readonly kernel: number };
 

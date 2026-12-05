@@ -2,6 +2,7 @@
 //! P.13).
 
 use crate::cast::{index_to_f64, narrow, seconds_to_frames};
+use crate::oscillator::morphed_sample;
 use crate::wavetable::{Fade, Kernel, TableBuilder, TableSet, Wavetables};
 
 /// The most rows of table building a [`super::Synth::render`] call does during a switch of kernel.
@@ -93,6 +94,17 @@ impl KernelSwitch {
         }
         if self.builder.step(&mut self.spare, BUILD_ROWS_PER_RENDER) {
             self.switch = Switch::Fading { frames: 0 };
+        }
+    }
+
+    /// Fills `out` with one cycle at `(morph, pulse_width)` from the tables in use, from phase 0.
+    pub(super) fn wave_preview(&self, (morph, pulse_width): (f32, f32), out: &mut [f32]) {
+        let tables = self.tables();
+        let table = tables.table_index_for(1.0, 64.0).unwrap_or(0);
+        let count = index_to_f64(out.len().max(1));
+        for (step, sample) in (0_u32..).zip(out.iter_mut()) {
+            let phase = f64::from(step) / count;
+            *sample = morphed_sample(tables, table, (morph, pulse_width), phase);
         }
     }
 

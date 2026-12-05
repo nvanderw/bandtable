@@ -33,6 +33,12 @@ pub enum EventKind {
     },
     /// Release every note.
     AllOff,
+    /// The tempo changes: the seconds one quarter note lasts from this frame on. The delay's note
+    /// values follow it. Before the first such event the tempo is 120 quarters a minute.
+    Tempo {
+        /// How long a quarter note lasts, in seconds.
+        seconds_per_quarter: f32,
+    },
 }
 
 /// An event at an exact sample frame, counted from the start of the synth.

@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2 and S.3 done; S.4 next) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3 and S.4 done; S.5 next) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -134,7 +134,7 @@ played without aliasing:
 - [x] [S.1 Resonant filter](#s1-resonant-filter)
 - [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
 - [x] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
-- [ ] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
+- [x] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
 - [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [ ] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
@@ -508,11 +508,22 @@ left and right, read with 4-point Hermite interpolation. Settings: rate, depth a
 
 ### Acceptance
 
-- [ ] Properties: with every send at 0 the output is unchanged bit for bit; with feedback below 1 the delay's impulse response
+- [x] Properties: with every send at 0 the output is unchanged bit for bit; with feedback below 1 the delay's impulse response
       always decays; a tempo event never makes a step in the output (bounded slope); muting a voice silences its sends.
-- [ ] A rendered test: echoes of a click land at the note value's time at two different tempos, within one sample.
-- [ ] Playwright: a delay send on one voice changes the download link; changing the page's tempo moves the echoes.
-- [ ] docs/synth.md's chain, the tempo event and the effects table are updated.
+- [x] A rendered test: echoes of a click land at the note value's time at two different tempos, within one sample.
+- [x] Playwright: a delay send on one voice changes the download link; changing the page's tempo moves the echoes (the
+      WAV the link points at changes length).
+- [x] docs/synth.md's chain, the tempo event and the effects table are updated.
+
+**Done as built** (departures from the sketch above): the two send sliders sit on each voice's mixer strip beside gain and pan,
+not in an Output module (the pane has none yet; `copySound` keeps a voice's own mixer settings, sends included). The delay
+shows its note value in a menu, not its time in ms (the time depends on the tempo, which only the synth knows). The Juno
+presets I and II are not built; the chorus has rate, depth and level. A document without effects stays version 1, so links
+made before this step keep their text; only one with `effects` is version 2. The player sends the tempo in force at the
+playhead at once and later tempos as they come into its four-second window. `mt-playback` runs the render on past the music
+for the echoes (at most ten seconds). Verified under WSL2 (fmt, clippy, test, arch, deny, meta, spell, codegen) and natively
+for wasm, web and e2e (75 of 75 Playwright tests); `tombi` and `rumdl` are not installed here, so the toml and docs checks
+did not run.
 
 ## S.5 Two-operator FM
 

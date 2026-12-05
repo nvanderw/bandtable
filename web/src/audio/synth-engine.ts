@@ -18,6 +18,8 @@ const EXPORTS = [
   "synth_schedule",
   "synth_set_param",
   "synth_set_reverb",
+  "synth_set_effect",
+  "synth_schedule_tempo",
   "synth_set_kernel",
   "synth_kernel",
   "synth_wave_preview",
@@ -82,6 +84,19 @@ export class SynthEngine {
   /** Sets one reverb setting (`REVERB_PARAMS`). Returns false if refused. */
   public setReverb(param: number, value: number): boolean {
     return this.exports.synth_set_reverb(this.handle, param, value) === STATUS_OK;
+  }
+
+  /** Sets one chorus or delay setting (`EFFECT_PARAMS`). Returns false if refused. */
+  public setEffect(param: number, value: number): boolean {
+    return this.exports.synth_set_effect(this.handle, param, value) === STATUS_OK;
+  }
+
+  /**
+   * Schedules a tempo change `startSeconds` from the next sample: the delay's note values follow
+   * it. Returns false if refused (a full queue or a bad argument).
+   */
+  public scheduleTempo(startSeconds: number, secondsPerQuarter: number): boolean {
+    return this.exports.synth_schedule_tempo(this.handle, startSeconds, secondsPerQuarter) === STATUS_OK;
   }
 
   /**

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type PlaybackView } from "../generated/wire.ts";
 import { check } from "../testing/seeded.ts";
-import { playbackNote } from "../testing/wire.api.ts";
+import { playbackNote, tempoChange } from "../testing/wire.api.ts";
 import { Player, WINDOW_SECONDS, type Synth } from "./player.ts";
 
 /** A synth that records what it was given, with each time made absolute (seconds of the piece). */
@@ -22,6 +22,13 @@ class Recorder implements Synth {
       end: this.now + endSeconds,
       at: this.now,
     });
+    return true;
+  }
+
+  public readonly tempos: { at: number; start: number; secondsPerQuarter: number }[] = [];
+
+  public scheduleTempo(startSeconds: number, secondsPerQuarter: number): boolean {
+    this.tempos.push({ at: this.now, start: this.now + startSeconds, secondsPerQuarter });
     return true;
   }
 
@@ -106,6 +113,33 @@ describe("the player", () => {
     player.play([note(1, 0, 1)], 0);
     expect(player.refused).toBe(0);
     expect(recorder.stops).toBe(2);
+  });
+
+  it("sends the tempo in force at the offset at once, and later tempos as they come due", () => {
+    const recorder = new Recorder();
+    const player = new Player(recorder, RATE);
+    const tempos = [tempoChange(0, 0.5), tempoChange(3, 0.4), tempoChange(20, 0.3)];
+    player.play([note(1, 0, 1)], 5, tempos);
+    expect(recorder.tempos).toEqual([{ at: 0, start: 0, secondsPerQuarter: 0.4 }]);
+    player.stop();
+    recorder.tempos.length = 0;
+    player.play([note(1, 0, 1), note(2, 30, 31)], 0, tempos);
+    // The window reaches 4 s at the start: the second tempo is in it, the third is not.
+    expect(recorder.tempos.map(entry => entry.secondsPerQuarter)).toEqual([0.5, 0.4]);
+    expect(recorder.tempos[1]?.start).toBe(3);
+  });
+
+  it("still sends a tempo that comes after the last note has been handed over", () => {
+    const recorder = new Recorder();
+    const player = new Player(recorder, RATE);
+    player.play([note(1, 0, 1)], 0, [tempoChange(10, 0.8)]);
+    expect(recorder.tempos).toEqual([]);
+    run(
+      player,
+      recorder,
+      Array.from({ length: 80 }, () => 128),
+    );
+    expect(recorder.tempos.map(entry => entry.start)).toEqual([10]);
   });
 
   it("schedules nothing after stop", () => {

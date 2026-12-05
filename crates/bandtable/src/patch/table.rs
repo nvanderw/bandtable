@@ -88,7 +88,7 @@ const fn slot_target(name: Name) -> ParamSpec {
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 54] = [
+pub const PATCH_PARAMS: [ParamSpec; 56] = [
     linear((0, "gain", "Gain"), "", (0.0, 2.0), Group::Mix),
     linear((1, "pan", "Pan"), "", (-1.0, 1.0), Group::Mix),
     linear((2, "morph", "Wavetable"), "", (0.0, 3.0), Group::Wave),
@@ -149,4 +149,6 @@ pub const PATCH_PARAMS: [ParamSpec; 54] = [
     slot_source((51, "mod6_source", "Source 6")),
     slot_amount((52, "mod6_amount", "Amount 6")),
     slot_target((53, "mod6_target", "Target 6")),
+    fraction((54, "chorus_send", "Chorus send"), Group::Mix),
+    fraction((55, "delay_send", "Delay send"), Group::Mix),
 ];

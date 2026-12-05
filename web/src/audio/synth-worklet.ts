@@ -43,13 +43,17 @@ class SynthProcessor extends AudioWorkletProcessor {
       this.engine.setReverb(message.param, message.value);
       return;
     }
+    if (message.type === "effect") {
+      this.engine.setEffect(message.param, message.value);
+      return;
+    }
     if (message.type === "kernel") {
       // The synth builds the tables a few rows per render call and crossfades; nothing here waits.
       this.engine.setKernel(message.kernel);
       return;
     }
     if (message.type === "play") {
-      this.player.play(message.notes, message.offsetSeconds);
+      this.player.play(message.notes, message.offsetSeconds, message.tempos);
       this.reported = 0;
       // Messages run between render quanta, so `currentTime` is when the first note's time zero
       // is rendered: the exact moment the playhead starts.

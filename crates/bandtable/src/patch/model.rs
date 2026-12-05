@@ -59,16 +59,22 @@ pub struct Patch {
     pub gain: f32,
     /// Its place in the stereo image, −1 (left) to 1 (right).
     pub pan: f32,
+    /// How much of its notes (after the gain and the pan) go to the chorus, 0 to 1.
+    pub chorus_send: f32,
+    /// How much of its notes (after the gain and the pan) go to the delay, 0 to 1.
+    pub delay_send: f32,
     /// The sound of its notes.
     pub voice: VoiceConfig,
 }
 
 impl Default for Patch {
-    /// Unity gain, centred, the default sound.
+    /// Unity gain, centred, no sends, the default sound.
     fn default() -> Self {
         Self {
             gain: 1.0,
             pan: 0.0,
+            chorus_send: 0.0,
+            delay_send: 0.0,
             voice: DEFAULT_VOICE,
         }
     }
@@ -93,6 +99,19 @@ impl Patch {
         let [left, right] = pan_gains(self.pan);
         [left * self.gain, right * self.gain]
     }
+
+    /// The channel gains of the three buses a voice is mixed into: the dry mix, and the sends to
+    /// the chorus and to the delay, which are taken after the gain and the pan (so muting a patch
+    /// silences its sends too).
+    #[must_use]
+    pub fn bus_gains(&self) -> [[f32; 2]; 3] {
+        let [left, right] = self.channel_gains();
+        [
+            [left, right],
+            [left * self.chorus_send, right * self.chorus_send],
+            [left * self.delay_send, right * self.delay_send],
+        ]
+    }
 }
 
 /// The constant-power pan law: `[cos θ, sin θ]` with θ = (p + 1)·π/4, `p` clamped to [−1, 1].
@@ -105,23 +124,34 @@ pub fn pan_gains(pan: f32) -> [f32; 2] {
 /// Start and end stereo channel gains for one patch across a rendered segment.
 pub(crate) type GainRamp = ([f32; 2], [f32; 2]);
 
+/// The ramps of a patch's three buses: the dry mix, the chorus send and the delay send.
+pub(crate) type BusRamps = [GainRamp; 3];
+
+/// The smoothed gains of a patch's three buses.
+type BusGains = [Smoothed; 3];
+
+/// A bus's smoothed gains at rest on these targets.
+fn at_rest(targets: [[f32; 2]; 3]) -> BusGains {
+    targets.map(Smoothed::at)
+}
+
 /// The patches, their versions (so a voice reconfigures its envelopes only when its patch
 /// actually changed; reconfiguring every block would bend a linear decay into a curve), and each
-/// patch's smoothed channel gains.
+/// patch's smoothed channel gains for its three buses.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PatchTable {
     patches: [Patch; PATCH_COUNT],
     versions: [u32; PATCH_COUNT],
-    gains: [Smoothed; PATCH_COUNT],
+    gains: [BusGains; PATCH_COUNT],
 }
 
 impl PatchTable {
-    /// Every patch set to `initial`, with gains settled at `initial.channel_gains()`.
+    /// Every patch set to `initial`, with gains settled at `initial.bus_gains()`.
     pub(crate) fn new(initial: Patch) -> Self {
         Self {
             patches: [initial; PATCH_COUNT],
             versions: [0; PATCH_COUNT],
-            gains: [Smoothed::at(initial.channel_gains()); PATCH_COUNT],
+            gains: [at_rest(initial.bus_gains()); PATCH_COUNT],
         }
     }
 
@@ -145,22 +175,29 @@ impl PatchTable {
         ) {
             *slot = patch;
             *version = version.wrapping_add(1);
-            gains.aim(patch.channel_gains());
+            for (bus, target) in gains.iter_mut().zip(patch.bus_gains()) {
+                bus.aim(target);
+            }
         }
     }
 
     /// Snaps every patch's smoothed gains to its current target (used on stop/clear).
     pub(crate) fn settle_gains(&mut self) {
         for gains in &mut self.gains {
-            gains.settle();
+            for bus in gains {
+                bus.settle();
+            }
         }
     }
 
-    /// Advances every patch's smoothed gains by `fraction` and returns `(start, end)` ramps.
-    pub(crate) fn advance_gains(&mut self, fraction: f32) -> [GainRamp; PATCH_COUNT] {
-        let mut ramps = [([0.0_f32; 2], [0.0_f32; 2]); PATCH_COUNT];
-        for (ramp, gains) in ramps.iter_mut().zip(self.gains.iter_mut()) {
-            *ramp = gains.advance(fraction);
+    /// Advances every patch's smoothed gains by `fraction` and returns `(start, end)` ramps, for
+    /// each bus of each patch.
+    pub(crate) fn advance_gains(&mut self, fraction: f32) -> [BusRamps; PATCH_COUNT] {
+        let mut ramps = [[([0.0_f32; 2], [0.0_f32; 2]); 3]; PATCH_COUNT];
+        for (patch_ramps, gains) in ramps.iter_mut().zip(self.gains.iter_mut()) {
+            for (ramp, bus) in patch_ramps.iter_mut().zip(gains.iter_mut()) {
+                *ramp = bus.advance(fraction);
+            }
         }
         ramps
     }

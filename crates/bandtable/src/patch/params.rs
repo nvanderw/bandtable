@@ -53,11 +53,15 @@ pub enum Group {
     Lfo,
     /// The loudness envelope.
     Amplitude,
+    /// The chorus (an effect, not a voice's setting).
+    Chorus,
+    /// The delay (an effect, not a voice's setting).
+    Delay,
 }
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Mix,
         Self::Wave,
         Self::Unison,
@@ -67,6 +71,8 @@ impl Group {
         Self::Modulation,
         Self::Amplitude,
         Self::MorphEnvelope,
+        Self::Chorus,
+        Self::Delay,
     ];
 
     /// A stable name for code and storage.
@@ -82,6 +88,8 @@ impl Group {
             Self::Unison => "unison",
             Self::Lfo2 => "lfo2",
             Self::Modulation => "modulation",
+            Self::Chorus => "chorus",
+            Self::Delay => "delay",
         }
     }
 
@@ -98,6 +106,8 @@ impl Group {
             Self::Unison => "Unison",
             Self::Lfo2 => "LFO 2",
             Self::Modulation => "Modulation",
+            Self::Chorus => "Chorus",
+            Self::Delay => "Delay",
         }
     }
 }

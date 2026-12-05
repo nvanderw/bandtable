@@ -61,6 +61,8 @@ impl Patch {
             31 => &mut voice.noise,
             33 => &mut voice.lfo2.rate_hz,
             35 => &mut voice.lfo2.fade_seconds,
+            54 => &mut self.chorus_send,
+            55 => &mut self.delay_send,
             _ => return None,
         })
     }

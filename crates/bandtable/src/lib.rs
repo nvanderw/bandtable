@@ -18,6 +18,7 @@ extern crate std;
 
 mod band;
 mod cast;
+mod effects;
 mod envelope;
 mod event_queue;
 mod filter;
@@ -40,6 +41,7 @@ mod voice_config;
 mod voice_pool;
 mod wavetable;
 
+pub use effects::{DELAY_NOTES, DelayNote, EFFECT_PARAMS, EffectSettings, InvalidEffect};
 pub use envelope::{Adsr, AdsrConfig, Curve};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use filter::{FilterConfig, FilterMode, response_curve as filter_response_curve};

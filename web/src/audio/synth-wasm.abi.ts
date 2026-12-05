@@ -14,6 +14,8 @@ export interface SynthExports {
   ): number;
   synth_set_param(handle: number, patch: number, param: number, value: number): number;
   synth_set_reverb(handle: number, param: number, value: number): number;
+  synth_set_effect(handle: number, param: number, value: number): number;
+  synth_schedule_tempo(handle: number, startSeconds: number, secondsPerQuarter: number): number;
   synth_set_kernel(handle: number, kernel: number): number;
   synth_kernel(handle: number): number;
   synth_wave_preview(handle: number, morph: number, pulseWidth: number, samples: number): number;

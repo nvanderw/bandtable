@@ -67,10 +67,20 @@ The rules for `mt-synth` and everything on the audio render path.
   a new sustain level. A voice re-reads its envelopes only when its patch's version changes, because re-reading every block
   would bend a linear decay into a curve.
 
-- **The chain is fixed: voices → patch gain and pan → master gain → reverb → limiter.** The reverb (`mt-synth/src/reverb`, a
-  feedback delay network) allocates its delay lines in `Synth::new`; with it off its output is its input, bit for bit, so
-  switching it off can never change a golden file. Its settings form a table like the patches' (`REVERB_PARAMS`), set through
-  `synth_set_reverb`.
+- **The chain is fixed: voices → patch gain and pan → (dry mix + chorus and delay returns) → master gain → reverb →
+  limiter.** The reverb (`mt-synth/src/reverb`, a feedback delay network) allocates its delay lines in `Synth::new`; with it
+  off its output is its input, bit for bit, so switching it off can never change a golden file. Its settings form a table like
+  the patches' (`REVERB_PARAMS`), set through `synth_set_reverb`.
+
+- **Chorus and delay are per-patch sends** (`mt-synth/src/effects`). Each patch has `chorus_send` and `delay_send`, taken after
+  its gain and pan and smoothed like them; the voices fill a dry bus and two send buses. The chorus (two swept Hermite-read
+  delays in opposite phase, Juno style) and the stereo delay (a note value times the seconds per quarter, a tone low-pass in
+  the loop, optional ping-pong, feedback at most 0.95) allocate their lines in `Synth::new`. A unit whose send bus has been
+  silent for longer than its tail is skipped, so with every send at 0 the output is the same bit for bit. Their settings are
+  a table (`EFFECT_PARAMS`, `synth_set_effect`). The delay's time follows `EventKind::Tempo` events
+  (`synth_schedule_tempo`; 120 quarters a minute until the first), and a new time is reached by sliding the read position at
+  most 0.2 samples per sample, a tape-like bend, never a jump. A host schedules the tempo of the performance as played:
+  the page from `RollView.tempos`, the WAV render from `PianoRoll::tempos`, so both put the echoes in the same places.
 
 - **The mix is never waveshaped.** A clamp or soft-clipping curve on a dense texture adds distortion that is heard as crackle.
   Loud passages are turned down by the look-ahead limiter in `mt-synth/src/limiter`, which changes only the level, and the
@@ -100,7 +110,7 @@ The rules for `mt-synth` and everything on the audio render path.
 
 - **The download sounds like the page.** The page's WAV link carries one `sound=` parameter (unpadded base64url of JSON, by
   setting name; `crates/mt-server/src/routes/sound.rs`), written from everything the transport has sent to the synth: the
-  kernel, the reverb and every patch setting, mute and solo included. A setting that reaches the synth through the transport
+  kernel, the reverb, the chorus and delay (`effects`, from version 2) and every patch setting, mute and solo included. A setting that reaches the synth through the transport
   therefore reaches the download. Never add a second path by which the page changes the sound.
 
 - **Band-limiting has two Nyquist limits.** Both are property-tested.
