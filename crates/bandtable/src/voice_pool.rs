@@ -9,7 +9,8 @@ use alloc::vec::Vec;
 
 use crate::event_queue::NoteKey;
 use crate::patch::{PatchId, PatchTable};
-use crate::voice::{NoteParams, Voice, VoiceConfig};
+use crate::voice::{NoteParams, Voice};
+use crate::voice_config::VoiceConfig;
 use crate::wavetable::TableSet;
 
 /// What a voice holds, for observation and tests.

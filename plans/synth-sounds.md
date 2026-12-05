@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0 and piano-voice V.3 done; S.1 next) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0, piano-voice V.3 and S.1 done; S.2 next) · **Last updated:** 2026-12-04
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -131,7 +131,7 @@ played without aliasing:
 - [x] [S.0 The sound editor](#s0-the-sound-editor)
 - [x] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
       ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
-- [ ] [S.1 Resonant filter](#s1-resonant-filter)
+- [x] [S.1 Resonant filter](#s1-resonant-filter)
 - [ ] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
 - [ ] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
 - [ ] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
@@ -279,11 +279,26 @@ after the oscillator.
 
 ### Acceptance
 
-- [ ] Properties: `filter_mode` Off is today's output bit for bit; the low-pass response at DC is 1 and the high-pass's is 0
+- [x] Properties: `filter_mode` Off is today's output bit for bit; the low-pass response at DC is 1 and the high-pass's is 0
       at every resonance; for random cutoff and resonance sequences changing every sample, the output stays bounded and
       finite (stable at any rate of change); cutoff changes are smoothed (no step larger than the smoothing allows).
-- [ ] The drawn response matches the measured response of the rendered filter within 0.5 dB.
-- [ ] Render cost recorded; golden audio unchanged.
+- [x] The drawn response matches the measured response of the rendered filter within 0.5 dB.
+- [x] Render cost recorded; golden audio unchanged.
+
+**Done as built:**
+
+- **Settings** are the table above, numbers 16 to 26 (`filter_mode` 16 … `filter_env_depth` 26); `filter_resonance` maps to
+  the damping k = √2·(1 − r) + 0.04, so 1 is a quality factor of 25, short of self-oscillation. `ABI_VERSION` is 7.
+- **Coefficients are computed per sample** with a tangent and a power of two (not every 16 samples): the cost is small enough
+  (below) that the interpolation was not worth its extra state. The cutoff and resonance glide through the voice's `Live` state.
+- **Render cost** (native release, `examples/render_budget.rs`, 24 voices and the church reverb): 45.9 µs a block without the
+  filter, 72.8 µs with a resonant low-pass and its envelope on every voice, 2.7 % of the 2,667 µs budget. The WASM module grew
+  from 73 KB to 114 KB (the libm functions the filter links), within the 200 KiB budget.
+- **Code layout:** `filter.rs` (the SVF and the analytic response), `patch/access.rs` (reading and writing a setting by its
+  number, with one id-to-field mapping), `voice_config.rs` (`VoiceConfig` moved out of `voice.rs`, which reached its line cap).
+  `Group::Filter` comes after Wave in the editor. The editor's Filter module is the generic group module: the mode as a
+  segmented control, the knobs, the filter's ADSR editor with its Lin/Exp switch, and the drawn response.
+- Verified under WSL2: fmt, clippy, test, spell, arch, wasm, codegen, web and e2e (68 of 68).
 
 ## S.2 Pulse, PWM and unison
 

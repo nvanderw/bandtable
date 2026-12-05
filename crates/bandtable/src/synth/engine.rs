@@ -325,7 +325,7 @@ mod tests {
     use crate::envelope::{AdsrConfig, Curve};
     use crate::event_queue::NoteKey;
     use crate::limiter::THRESHOLD;
-    use crate::voice::VoiceConfig;
+    use crate::voice_config::VoiceConfig;
     use crate::wavetable::Wavetables;
 
     const RATE: f32 = 8000.0;

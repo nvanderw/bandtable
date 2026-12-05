@@ -21,6 +21,7 @@ const EXPORTS = [
   "synth_set_kernel",
   "synth_kernel",
   "synth_wave_preview",
+  "synth_filter_response",
   "synth_clear",
   "synth_render",
 ];
@@ -120,7 +121,21 @@ export class SynthEngine {
    */
   public wavePreview(morph: number, samples: number): Float32Array {
     const count = Math.min(Math.max(0, Math.floor(samples)), PREVIEW_MAX);
-    const pointer = this.exports.synth_wave_preview(this.handle, morph, count);
+    return this.copyFrom(this.exports.synth_wave_preview(this.handle, morph, count), count);
+  }
+
+  /**
+   * The filter's response in decibels at `samples` frequencies spaced evenly on a log scale from
+   * 20 Hz to 20 kHz, computed by the synth. Empty if refused (a setting out of range).
+   */
+  public filterResponse(setting: { mode: number; cutoffHz: number; resonance: number }, samples: number): Float32Array {
+    const count = Math.min(Math.max(0, Math.floor(samples)), PREVIEW_MAX);
+    const pointer = this.exports.synth_filter_response(this.handle, setting.mode, setting.cutoffHz, setting.resonance, count);
+    return this.copyFrom(pointer, count);
+  }
+
+  /** `count` samples at `pointer` in the WASM memory, copied; empty for a null pointer. */
+  private copyFrom(pointer: number, count: number): Float32Array {
     if (pointer === 0) {
       return new Float32Array(0);
     }

@@ -143,6 +143,35 @@ pub unsafe extern "C" fn synth_wave_preview(handle: *mut Engine, morph: f32, sam
     }
 }
 
+/// Draws the filter's response in decibels at `samples` log-spaced frequencies from 20 Hz to
+/// 20 kHz (at most 512) and returns a pointer to them, valid until the next call.
+///
+/// Returns null for a null handle, too many samples, or a setting outside the filter's ranges.
+///
+/// # Safety
+///
+/// As for [`synth_schedule`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn synth_filter_response(
+    handle: *mut Engine,
+    mode: f32,
+    cutoff_hz: f32,
+    resonance: f32,
+    samples: u32,
+) -> *const f32 {
+    // SAFETY: the caller upholds this function's contract; null is handled by `as_mut`.
+    let Some(engine) = (unsafe { handle.as_mut() }) else {
+        return core::ptr::null();
+    };
+    let Ok(samples) = usize::try_from(samples) else {
+        return core::ptr::null();
+    };
+    match engine.filter_response(mode, cutoff_hz, resonance, samples) {
+        Some(_) => engine.preview_pointer(),
+        None => core::ptr::null(),
+    }
+}
+
 /// Renders `frames` (at most 128) stereo frames and returns a pointer to them.
 ///
 /// The pointer is valid until the next call. It points at the left channel's `frames` samples,

@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::voice::{DEFAULT_VOICE, VoiceConfig};
+use crate::voice_config::{DEFAULT_VOICE, VoiceConfig};
 
 /// How many patches the synth holds.
 pub const PATCH_COUNT: usize = 16;

@@ -7,7 +7,9 @@
 
 use std::time::Instant;
 
-use mt_synth::{EventKind, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent};
+use mt_synth::{
+    EventKind, FilterMode, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent,
+};
 
 const RATE: f32 = 48_000.0;
 const BLOCKS: u32 = 20_000;
@@ -43,8 +45,34 @@ fn main() -> Result<(), InvalidSynthConfig> {
         100.0 * per_block / budget,
         budget * 1e6
     );
+    filter_cost(&mut synth, budget);
     switch_cost(&mut synth, budget);
     Ok(())
+}
+
+/// The same block with a resonant low-pass on every patch: the filter's cost in every voice.
+fn filter_cost(synth: &mut Synth, budget: f64) {
+    for index in 0..4 {
+        let id = PatchId::new(index).unwrap_or(PatchId::FIRST);
+        let mut patch = synth.patch(id);
+        patch.voice.filter.mode = FilterMode::LowPass;
+        patch.voice.filter.cutoff_hz = 1_200.0;
+        patch.voice.filter.resonance = 0.6;
+        patch.voice.filter.envelope_octaves = 3.0;
+        synth.set_patch(id, patch).ok();
+    }
+    let mut left = [0.0_f32; 128];
+    let mut right = [0.0_f32; 128];
+    let start = Instant::now();
+    for _ in 0..BLOCKS {
+        synth.render(&mut left, &mut right);
+    }
+    let per_block = start.elapsed().as_secs_f64() / f64::from(BLOCKS);
+    println!(
+        "  with a resonant low-pass and its envelope on every voice: {:.1} µs per block, {:.1}% of the budget",
+        per_block * 1e6,
+        100.0 * per_block / budget
+    );
 }
 
 /// The worst block while the tables of every tapered kernel are built and crossfaded in, and how

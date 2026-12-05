@@ -12,6 +12,7 @@
 //! gains it is currently playing at and moves them toward the new target over about
 //! [`SMOOTHING_SECONDS`], ramping linearly within each rendered block (docs/synth.md).
 
+mod access;
 mod model;
 mod params;
 mod presets;

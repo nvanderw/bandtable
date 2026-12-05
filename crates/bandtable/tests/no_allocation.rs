@@ -71,6 +71,11 @@ mod tests {
         }
         .with(2, 1.0 + pan)
         .and_then(|patch| patch.with(13, 0.3 + pan / 2.0))
+        // A resonant low-pass whose cutoff and envelope move (settings 16, 17, 18 and 26).
+        .and_then(|patch| patch.with(16, 1.0))
+        .and_then(|patch| patch.with(17, pan.mul_add(600.0, 900.0)))
+        .and_then(|patch| patch.with(18, 0.7))
+        .and_then(|patch| patch.with(26, 3.0))
         .unwrap();
         synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
     }

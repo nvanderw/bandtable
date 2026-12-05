@@ -4,7 +4,12 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PatchId, Synth, SynthConfig, note_events};
+use mt_synth::{InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PATCH_PARAMS, Patch, PatchId, Synth, SynthConfig, note_events};
+
+/// The number of the patch setting with this key.
+fn param_id(key: &str) -> Option<u32> {
+    PATCH_PARAMS.iter().find(|spec| spec.key == key).map(|spec| spec.id)
+}
 
 /// The frames per `AudioWorklet` render quantum, fixed by the Web Audio specification.
 pub const RENDER_QUANTUM: usize = 128;
@@ -15,8 +20,10 @@ pub const RENDER_QUANTUM: usize = 128;
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
 /// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
 /// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8). Version 5:
-/// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13).
-pub const ABI_VERSION: u32 = 6;
+/// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13). Version 6: choice settings
+/// and the envelope curves (piano-voice V.3). Version 7: the filter's settings and
+/// `synth_filter_response` (synth sounds, S.1).
+pub const ABI_VERSION: u32 = 7;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -98,6 +105,28 @@ impl Engine {
     pub fn wave_preview(&mut self, morph: f32, samples: usize) -> Option<&[f32]> {
         let out = self.preview.get_mut(..samples)?;
         self.synth.wave_preview(morph, out);
+        self.preview.get(..samples)
+    }
+
+    /// Draws the filter's response in decibels at `samples` log-spaced frequencies from 20 Hz to
+    /// 20 kHz into the preview buffer and returns it. `None` for more than [`PREVIEW_MAX`]
+    /// samples, or a setting outside the filter's ranges.
+    pub fn filter_response(&mut self, mode: f32, cutoff_hz: f32, resonance: f32, samples: usize) -> Option<&[f32]> {
+        let patch = Patch::default()
+            .with(param_id("filter_mode")?, mode)
+            .ok()?
+            .with(param_id("filter_cutoff")?, cutoff_hz)
+            .ok()?
+            .with(param_id("filter_resonance")?, resonance)
+            .ok()?;
+        let filter = patch.voice.filter;
+        let out = self.preview.get_mut(..samples)?;
+        mt_synth::filter_response_curve(
+            filter.mode,
+            (filter.cutoff_hz, filter.resonance),
+            self.synth.sample_rate(),
+            out,
+        );
         self.preview.get(..samples)
     }
 
@@ -240,7 +269,7 @@ mod tests {
 
     /// Parameter numbers from the table, by key.
     fn param(key: &str) -> u32 {
-        mt_synth::PATCH_PARAMS.iter().find(|spec| spec.key == key).unwrap().id
+        param_id(key).unwrap()
     }
 
     const PARAM_GAIN: &str = "gain";
@@ -264,7 +293,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 6);
+        assert_eq!(ABI_VERSION, 7);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 
@@ -286,12 +315,30 @@ mod tests {
     #[test]
     fn every_setting_of_the_table_can_be_set_at_its_ends_and_not_beyond() {
         let mut engine = Engine::new(8000.0).unwrap();
-        for spec in &mt_synth::PATCH_PARAMS {
+        for spec in &PATCH_PARAMS {
             assert_eq!(engine.set_param(2, spec.id, spec.min), Status::Ok, "{}", spec.key);
             assert_eq!(engine.set_param(2, spec.id, spec.max), Status::Ok, "{}", spec.key);
             let beyond = spec.max + 1.0;
             assert_eq!(engine.set_param(2, spec.id, beyond), Status::InvalidArgument, "{}", spec.key);
         }
+    }
+
+    #[test]
+    fn the_filter_response_is_drawn_for_a_valid_setting_and_refused_otherwise() {
+        let mut engine = Engine::new(48_000.0).unwrap();
+        let low_pass = engine.filter_response(1.0, 1000.0, 0.0, 128).unwrap().to_vec();
+        assert!(low_pass[0].abs() < 0.1, "unity gain far below the cutoff");
+        assert!(low_pass[127] < -40.0, "well down far above it");
+        let off = engine.filter_response(0.0, 1000.0, 0.0, 128).unwrap().to_vec();
+        assert!(off.iter().all(|db| *db == 0.0));
+        assert!(engine.filter_response(1.0, 1000.0, 0.0, PREVIEW_MAX + 1).is_none());
+        assert!(
+            engine.filter_response(1.5, 1000.0, 0.0, 16).is_none(),
+            "a mode is a whole number"
+        );
+        assert!(engine.filter_response(1.0, 10.0, 0.0, 16).is_none(), "below 20 Hz");
+        assert!(engine.filter_response(1.0, 1000.0, 2.0, 16).is_none());
+        assert!(engine.filter_response(1.0, f32::NAN, 0.0, 16).is_none());
     }
 
     #[test]

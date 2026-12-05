@@ -5,9 +5,6 @@
 //! it to `web/src/generated/synth_params.ts`, so the page builds its controls from it and never
 //! hand-writes a copy (docs/workspace.md).
 
-use super::{InvalidPatch, Patch};
-use crate::envelope::Curve;
-
 /// How a control should move through a range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scale {
@@ -33,6 +30,9 @@ impl Scale {
 /// The names of a curve setting's options, in the order of [`crate::Curve::index`].
 const CURVES: &[&str] = &["Linear", "Exponential"];
 
+/// The names of the filter's modes, in the order of [`crate::FilterMode::value`].
+const FILTER_MODES: &[&str] = &["Off", "Low-pass", "Band-pass", "High-pass"];
+
 /// Which part of the sound a setting shapes, for grouping controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -42,6 +42,8 @@ pub enum Group {
     Wave,
     /// The envelope that moves the wavetable position.
     MorphEnvelope,
+    /// The resonant filter and the envelope that moves its cutoff.
+    Filter,
     /// The low-frequency oscillator on the wavetable position.
     Lfo,
     /// The loudness envelope.
@@ -50,7 +52,14 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 5] = [Self::Mix, Self::Wave, Self::Lfo, Self::Amplitude, Self::MorphEnvelope];
+    pub const ALL: [Self; 6] = [
+        Self::Mix,
+        Self::Wave,
+        Self::Filter,
+        Self::Lfo,
+        Self::Amplitude,
+        Self::MorphEnvelope,
+    ];
 
     /// A stable name for code and storage.
     #[must_use]
@@ -61,6 +70,7 @@ impl Group {
             Self::MorphEnvelope => "morph_envelope",
             Self::Lfo => "lfo",
             Self::Amplitude => "amplitude",
+            Self::Filter => "filter",
         }
     }
 
@@ -73,6 +83,7 @@ impl Group {
             Self::MorphEnvelope => "Wavetable envelope",
             Self::Lfo => "LFO",
             Self::Amplitude => "Loudness envelope",
+            Self::Filter => "Filter",
         }
     }
 }
@@ -118,7 +129,7 @@ const fn spec(
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 16] = [
+pub const PATCH_PARAMS: [ParamSpec; 27] = [
     spec((0, "gain", "Gain"), "", (0.0, 2.0), Scale::Linear, Group::Mix),
     spec((1, "pan", "Pan"), "", (-1.0, 1.0), Scale::Linear, Group::Mix),
     spec((2, "morph", "Wavetable"), "", (0.0, 3.0), Scale::Linear, Group::Wave),
@@ -201,6 +212,83 @@ pub const PATCH_PARAMS: [ParamSpec; 16] = [
         Scale::Choice(CURVES),
         Group::MorphEnvelope,
     ),
+    spec(
+        (16, "filter_mode", "Mode"),
+        "",
+        (0.0, 3.0),
+        Scale::Choice(FILTER_MODES),
+        Group::Filter,
+    ),
+    spec(
+        (17, "filter_cutoff", "Cutoff"),
+        "Hz",
+        (20.0, 20_000.0),
+        Scale::Logarithmic,
+        Group::Filter,
+    ),
+    spec(
+        (18, "filter_resonance", "Resonance"),
+        "",
+        (0.0, 1.0),
+        Scale::Linear,
+        Group::Filter,
+    ),
+    spec(
+        (19, "filter_key_track", "Key tracking"),
+        "",
+        (0.0, 1.0),
+        Scale::Linear,
+        Group::Filter,
+    ),
+    spec(
+        (20, "filter_velocity", "Velocity"),
+        "oct",
+        (-4.0, 4.0),
+        Scale::Linear,
+        Group::Filter,
+    ),
+    spec(
+        (21, "filter_attack", "Attack"),
+        "s",
+        (0.001, 2.0),
+        Scale::Logarithmic,
+        Group::Filter,
+    ),
+    spec(
+        (22, "filter_decay", "Decay"),
+        "s",
+        (0.001, 5.0),
+        Scale::Logarithmic,
+        Group::Filter,
+    ),
+    spec(
+        (23, "filter_sustain", "Sustain"),
+        "",
+        (0.0, 1.0),
+        Scale::Linear,
+        Group::Filter,
+    ),
+    spec(
+        (24, "filter_release", "Release"),
+        "s",
+        (0.005, 5.0),
+        Scale::Logarithmic,
+        Group::Filter,
+    ),
+    spec(
+        (25, "filter_curve", "Curve"),
+        "",
+        (0.0, 1.0),
+        Scale::Choice(CURVES),
+        Group::Filter,
+    ),
+    spec(
+        (26, "filter_env_depth", "Envelope depth"),
+        "oct",
+        (-8.0, 8.0),
+        Scale::Linear,
+        Group::Filter,
+    ),
 ];
 
 impl ParamSpec {
@@ -219,96 +307,10 @@ pub fn param(id: u32) -> Option<&'static ParamSpec> {
     PATCH_PARAMS.iter().find(|spec| spec.id == id)
 }
 
-impl Patch {
-    /// The value of setting `id`, or `None` for an unknown number.
-    #[must_use]
-    pub const fn get(&self, id: u32) -> Option<f32> {
-        let voice = &self.voice;
-        Some(match id {
-            0 => self.gain,
-            1 => self.pan,
-            2 => voice.morph,
-            3 => voice.morph_depth,
-            4 => voice.morph_envelope.attack_seconds,
-            5 => voice.morph_envelope.decay_seconds,
-            6 => voice.morph_envelope.sustain,
-            7 => voice.morph_envelope.release_seconds,
-            8 => voice.lfo_rate_hz,
-            9 => voice.lfo_depth,
-            10 => voice.amplitude.attack_seconds,
-            11 => voice.amplitude.decay_seconds,
-            12 => voice.amplitude.sustain,
-            13 => voice.amplitude.release_seconds,
-            14 => voice.amplitude.curve.value(),
-            15 => voice.morph_envelope.curve.value(),
-            _ => return None,
-        })
-    }
-
-    /// This patch with setting `id` set to `value`.
-    ///
-    /// # Errors
-    ///
-    /// [`InvalidPatch`] for an unknown number, or a value that is not finite or is outside the
-    /// setting's range.
-    pub fn with(mut self, id: u32, value: f32) -> Result<Self, InvalidPatch> {
-        let spec = param(id).ok_or(InvalidPatch)?;
-        if !spec.accepts(value) {
-            return Err(InvalidPatch);
-        }
-        let voice = &mut self.voice;
-        let slot = match id {
-            14 => {
-                voice.amplitude.curve = Curve::from_value(value);
-                return Ok(self);
-            }
-            15 => {
-                voice.morph_envelope.curve = Curve::from_value(value);
-                return Ok(self);
-            }
-            0 => &mut self.gain,
-            1 => &mut self.pan,
-            2 => &mut voice.morph,
-            3 => &mut voice.morph_depth,
-            4 => &mut voice.morph_envelope.attack_seconds,
-            5 => &mut voice.morph_envelope.decay_seconds,
-            6 => &mut voice.morph_envelope.sustain,
-            7 => &mut voice.morph_envelope.release_seconds,
-            8 => &mut voice.lfo_rate_hz,
-            9 => &mut voice.lfo_depth,
-            10 => &mut voice.amplitude.attack_seconds,
-            11 => &mut voice.amplitude.decay_seconds,
-            12 => &mut voice.amplitude.sustain,
-            13 => &mut voice.amplitude.release_seconds,
-            _ => return Err(InvalidPatch),
-        };
-        *slot = value;
-        Ok(self)
-    }
-}
-
-/// Upper bound on voice-steal crossfade duration in seconds.
-const MAX_STEAL_FADE_SECONDS: f32 = 1.0;
-
-impl Patch {
-    /// `Ok` if every setting (including `voice.steal_fade_seconds`) is finite and in range.
-    ///
-    /// # Errors
-    ///
-    /// [`InvalidPatch`] otherwise.
-    pub fn validate(&self) -> Result<(), InvalidPatch> {
-        let params_ok = PATCH_PARAMS
-            .iter()
-            .all(|spec| self.get(spec.id).is_some_and(|value| spec.accepts(value)));
-        let steal = self.voice.steal_fade_seconds;
-        let steal_ok = steal.is_finite() && (0.0..=MAX_STEAL_FADE_SECONDS).contains(&steal);
-        if params_ok && steal_ok { Ok(()) } else { Err(InvalidPatch) }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::patch::{InvalidPatch, Patch};
 
     #[test]
     fn numbers_are_unique_and_in_order_and_ranges_are_sound() {
@@ -343,10 +345,11 @@ mod tests {
         }) {
             assert_eq!(f32::from(u8::try_from(labels.len()).unwrap()) - 1.0, spec.max, "{}", spec.key);
             assert_eq!(spec.min, 0.0, "{}", spec.key);
-            for bad in [-1.0, 0.5, 0.999, 1.5, 2.0, f32::NAN, f32::INFINITY] {
+            for bad in [-1.0, 0.5, 0.999, spec.max + 0.5, spec.max + 1.0, f32::NAN, f32::INFINITY] {
                 assert!(Patch::default().with(spec.id, bad).is_err(), "{} = {bad}", spec.key);
             }
-            for whole in [0.0, 1.0] {
+            for index in 0..labels.len() {
+                let whole = f32::from(u8::try_from(index).unwrap());
                 assert_eq!(Patch::default().with(spec.id, whole).unwrap().get(spec.id), Some(whole));
             }
         }

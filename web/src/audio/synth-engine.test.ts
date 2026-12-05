@@ -121,6 +121,21 @@ describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
     expect([...saw]).not.toEqual([...sine]);
   });
 
+  it("draws the filter's response: flat when off, falling above a low-pass's cutoff, refused out of range", () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    const off = synth.filterResponse({ mode: 0, cutoffHz: 1000, resonance: 0 }, 64);
+    expect(off).toHaveLength(64);
+    expect(off.every(db => db === 0)).toBe(true);
+    const lowPass = synth.filterResponse({ mode: 1, cutoffHz: 1000, resonance: 0 }, 64);
+    expect(lowPass[0]).toBeCloseTo(0, 1);
+    expect(lowPass[63]).toBeLessThan(-40);
+    // Higher resonance lifts the response near the cutoff.
+    const resonant = synth.filterResponse({ mode: 1, cutoffHz: 1000, resonance: 0.9 }, 64);
+    expect(Math.max(...resonant)).toBeGreaterThan(Math.max(...lowPass) + 6);
+    expect(synth.filterResponse({ mode: 1, cutoffHz: 5, resonance: 0 }, 64)).toHaveLength(0);
+    expect(synth.filterResponse({ mode: 1.5, cutoffHz: 1000, resonance: 0 }, 64)).toHaveLength(0);
+  });
+
   it("switches the summation kernel over render calls, and a preview then shows it", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     expect(synth.kernel()).toBe(0);

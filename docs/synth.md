@@ -19,6 +19,15 @@ The rules for `mt-synth` and everything on the audio render path.
   bit. Exponential falls by equal decibels per sample (a string's decay) and ends at the −80 dB floor: the decay at the
   sustain level, the release at silence. The attack stays linear, and a retrigger starts from the current level either way.
 
+- **The filter** (`filter_*`, `mt-synth/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin, *The Art
+  of VA Filter Design*, ch. 4; Simper's arrangement): low-pass, band-pass or high-pass, one per voice, after the oscillator
+  and before the loudness envelope. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
+  setting, key tracking from the frequency the synth receives relative to middle C, velocity, the filter's own envelope)
+  and converted to hertz once per sample, clamped to [20 Hz, 0.45 × the sample rate]. The cutoff and resonance glide over
+  the smoothing time like the wavetable position. The trapezoidal form is the analog filter at a pre-warped cutoff, so the
+  response the editor draws (`synth_filter_response`, the same code path as the page's other previews) is the analytic one,
+  and a test holds it to the rendered filter within 0.5 dB.
+
 - **Every live parameter change is smoothed.** A patch setting changed while notes sound moves to its new value over a few
   milliseconds, never in one step (zipper noise and clicks): gain and pan are ramped within each rendered block, and the
   wavetable position and depths glide per sample. Envelope times apply from the next envelope stage, and a held note glides to

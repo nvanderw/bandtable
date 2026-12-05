@@ -11,60 +11,18 @@
 //! - the envelopes take new times from their next stage, and a held note glides to a new
 //!   sustain level (`Adsr::configure`).
 
-use crate::envelope::{Adsr, AdsrConfig, Curve};
+use libm::{exp2f, log2f};
+
+use crate::envelope::Adsr;
 use crate::event_queue::NoteKey;
+use crate::filter::{Coefficients, FilterConfig, FilterMode, MIN_CUTOFF_HZ, Svf};
 use crate::oscillator::{MAX_MORPH, Oscillator, lookup};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
+use crate::voice_config::VoiceConfig;
 use crate::wavetable::{Fade, TableSet, Wavetables};
 
-/// The sound of a voice.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VoiceConfig {
-    /// The morph position when the morph envelope is at zero: 0 sine, 1 triangle, 2 square, 3 saw.
-    pub morph: f32,
-    /// How far the morph envelope (0 to 1) moves the position.
-    pub morph_depth: f32,
-    /// The shape of the morph envelope.
-    pub morph_envelope: AdsrConfig,
-    /// The morph LFO's rate in hertz.
-    pub lfo_rate_hz: f32,
-    /// How far the LFO (−1 to 1) moves the position.
-    pub lfo_depth: f32,
-    /// The loudness envelope.
-    pub amplitude: AdsrConfig,
-    /// The fade-out of a voice that is stolen, in seconds (2 ms avoids a click).
-    pub steal_fade_seconds: f32,
-}
-
-/// A gently bright organ-like tone: sine to triangle, brighter at the attack.
-pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
-    morph: 0.4,
-    morph_depth: 1.2,
-    morph_envelope: AdsrConfig {
-        curve: Curve::Linear,
-        attack_seconds: 0.005,
-        decay_seconds: 0.35,
-        sustain: 0.15,
-        release_seconds: 0.2,
-    },
-    lfo_rate_hz: 5.0,
-    lfo_depth: 0.0,
-    amplitude: AdsrConfig {
-        curve: Curve::Linear,
-        attack_seconds: 0.012,
-        decay_seconds: 0.15,
-        sustain: 0.75,
-        release_seconds: 0.25,
-    },
-    steal_fade_seconds: 0.002,
-};
-
-impl Default for VoiceConfig {
-    /// [`DEFAULT_VOICE`].
-    fn default() -> Self {
-        DEFAULT_VOICE
-    }
-}
+/// The frequency key tracking is measured from: middle C, in hertz.
+const MIDDLE_C_HZ: f32 = 261.625_56;
 
 /// What a voice needs to start a note.
 #[derive(Clone, Copy, Debug)]
@@ -90,6 +48,8 @@ struct Live {
     morph: f32,
     morph_depth: f32,
     lfo_depth: f32,
+    filter_cutoff_hz: f32,
+    filter_resonance: f32,
 }
 
 /// One voice of the pool.
@@ -99,6 +59,10 @@ pub(crate) struct Voice {
     oscillator: Oscillator,
     amplitude: Adsr,
     morph_envelope: Adsr,
+    filter_envelope: Adsr,
+    filter: Svf,
+    /// The note's distance from middle C in octaves, for key tracking.
+    key_octaves: f32,
     lfo_phase: f64,
     lfo_increment: f64,
     table_index: usize,
@@ -123,6 +87,9 @@ impl Voice {
             oscillator: Oscillator::new(),
             amplitude: Adsr::new(config.amplitude, sample_rate),
             morph_envelope: Adsr::new(config.morph_envelope, sample_rate),
+            filter_envelope: Adsr::new(config.filter.envelope, sample_rate),
+            filter: Svf::default(),
+            key_octaves: 0.0,
             lfo_phase: 0.0,
             lfo_increment: f64::from(config.lfo_rate_hz) / f64::from(sample_rate),
             table_index: 0,
@@ -164,6 +131,7 @@ impl Voice {
     fn adopt(&mut self, config: &VoiceConfig, version: u32) {
         self.amplitude.configure(config.amplitude, self.sample_rate);
         self.morph_envelope.configure(config.morph_envelope, self.sample_rate);
+        self.filter_envelope.configure(config.filter.envelope, self.sample_rate);
         self.lfo_increment = f64::from(config.lfo_rate_hz) / f64::from(self.sample_rate);
         self.version = version;
     }
@@ -185,6 +153,8 @@ impl Voice {
             morph: config.morph,
             morph_depth: config.morph_depth,
             lfo_depth: config.lfo_depth,
+            filter_cutoff_hz: config.filter.cutoff_hz,
+            filter_resonance: config.filter.resonance,
         };
         self.oscillator.reset();
         self.oscillator.set_frequency(params.frequency_hz, self.sample_rate);
@@ -192,6 +162,10 @@ impl Voice {
         self.amplitude.note_on();
         self.morph_envelope.reset();
         self.morph_envelope.note_on();
+        self.filter_envelope.reset();
+        self.filter_envelope.note_on();
+        self.filter.reset();
+        self.key_octaves = log2f(params.frequency_hz.max(MIN_CUTOFF_HZ) / MIDDLE_C_HZ);
     }
 
     /// Takes the voice for a new note: the sounding note fades out over its patch's steal fade,
@@ -217,6 +191,7 @@ impl Voice {
         } else {
             self.amplitude.note_off();
             self.morph_envelope.note_off();
+            self.filter_envelope.note_off();
         }
     }
 
@@ -227,6 +202,7 @@ impl Voice {
         self.pending = None;
         self.amplitude.reset();
         self.morph_envelope.reset();
+        self.filter_envelope.reset();
     }
 
     /// Adds this voice's next `out.len()` samples to `out`, with its patch's current settings.
@@ -275,8 +251,11 @@ impl Voice {
         live.morph += (config.morph - live.morph) * self.smoothing;
         live.morph_depth += (config.morph_depth - live.morph_depth) * self.smoothing;
         live.lfo_depth += (config.lfo_depth - live.lfo_depth) * self.smoothing;
+        live.filter_cutoff_hz += (config.filter.cutoff_hz - live.filter_cutoff_hz) * self.smoothing;
+        live.filter_resonance += (config.filter.resonance - live.filter_resonance) * self.smoothing;
         let level = self.amplitude.next_sample();
         let morph_level = self.morph_envelope.next_sample();
+        let filter_level = self.filter_envelope.next_sample();
         let lfo = lookup(tables.sine(), self.lfo_phase) * live.lfo_depth;
         self.lfo_phase += self.lfo_increment;
         if self.lfo_phase >= 1.0 {
@@ -287,7 +266,25 @@ impl Voice {
             Some(fade) => self.oscillator.next_sample_fading(tables, fade, (self.table_index, morph)),
             None => self.oscillator.next_sample(tables, self.table_index, morph),
         };
+        let sample = if config.filter.mode == FilterMode::Off {
+            // Cleared, so a filter switched on during the note starts without stale ringing.
+            self.filter.reset();
+            sample
+        } else {
+            self.filtered(sample, filter_level, &config.filter)
+        };
         sample * level * self.velocity
+    }
+
+    /// `sample` through the filter. The cutoff is summed in octaves (its setting, then the key,
+    /// the velocity and the envelope) and converted to hertz once per sample.
+    fn filtered(&mut self, sample: f32, envelope_level: f32, filter: &FilterConfig) -> f32 {
+        let octaves = filter.key_track * self.key_octaves
+            + filter.velocity_octaves * self.velocity
+            + filter.envelope_octaves * envelope_level;
+        let cutoff_hz = self.live.filter_cutoff_hz * exp2f(octaves);
+        let coefficients = Coefficients::new(cutoff_hz, self.live.filter_resonance, self.sample_rate);
+        self.filter.process(sample, &coefficients, filter.mode)
     }
 
     /// Starts the note that stole this voice, if there is one. `true` if one started.
@@ -308,6 +305,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::envelope::AdsrConfig;
     use crate::patch::Patch;
 
     const RATE: f32 = 8000.0;
@@ -345,6 +343,90 @@ mod tests {
         let mut out = vec![0.0; count];
         voice.render_add(&mut out, tables, table);
         out
+    }
+
+    /// A patch table whose patch has a filter of this mode and cutoff, on a bright saw wave.
+    fn filtered(mode: FilterMode, cutoff_hz: f32) -> PatchTable {
+        let mut base = VoiceConfig {
+            morph: 3.0,
+            morph_depth: 0.0,
+            lfo_depth: 0.0,
+            ..VoiceConfig::default()
+        };
+        base.filter.mode = mode;
+        base.filter.cutoff_hz = cutoff_hz;
+        PatchTable::new(Patch {
+            voice: base,
+            ..Patch::default()
+        })
+    }
+
+    /// The root-mean-square of a note's first half second through a filter.
+    fn rms_through(table: &PatchTable, frequency_hz: f32) -> f32 {
+        let tables = Wavetables::default();
+        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        voice.start(params(1, frequency_hz, &tables), 0, table);
+        let out = render(&mut voice, &tables, table, 4000);
+        let energy: f32 = out.iter().skip(1000).map(|sample| sample * sample).sum();
+        libm::sqrtf(energy / 3000.0)
+    }
+
+    #[test]
+    fn a_low_pass_darkens_a_note_and_a_high_pass_thins_it() {
+        let open = rms_through(&filtered(FilterMode::Off, 20_000.0), 200.0);
+        let low_pass = rms_through(&filtered(FilterMode::LowPass, 150.0), 1000.0);
+        let high_pass = rms_through(&filtered(FilterMode::HighPass, 3000.0), 200.0);
+        assert!(open > 0.05);
+        assert!(
+            low_pass < open * 0.2,
+            "a 1 kHz saw through a 150 Hz low-pass: {low_pass} vs {open}"
+        );
+        assert!(
+            high_pass < open * 0.5,
+            "a 200 Hz saw through a 3 kHz high-pass: {high_pass} vs {open}"
+        );
+    }
+
+    #[test]
+    fn a_cutoff_moved_while_a_note_sounds_glides_there() {
+        let tables = Wavetables::default();
+        let mut table = filtered(FilterMode::LowPass, 3000.0);
+        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        voice.start(params(1, 220.0, &tables), 0, &table);
+        render(&mut voice, &tables, &table, 100);
+        let mut moved = table.get(PatchId::FIRST);
+        moved.voice.filter.cutoff_hz = 300.0;
+        table.set(PatchId::FIRST, moved);
+        render(&mut voice, &tables, &table, 1);
+        let step = 3000.0 + (300.0 - 3000.0) * voice.smoothing;
+        assert!(
+            (voice.live.filter_cutoff_hz - step).abs() < 1.0,
+            "{}",
+            voice.live.filter_cutoff_hz
+        );
+        render(&mut voice, &tables, &table, 1000);
+        assert!((voice.live.filter_cutoff_hz - 300.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn key_tracking_moves_the_cutoff_with_the_note_and_velocity_with_the_velocity() {
+        let tables = Wavetables::default();
+        let mut table = filtered(FilterMode::LowPass, 500.0);
+        let mut patch = table.get(PatchId::FIRST);
+        patch.voice.filter.key_track = 1.0;
+        patch.voice.filter.velocity_octaves = 2.0;
+        table.set(PatchId::FIRST, patch);
+        let mut voice = Voice::new(patch.voice, RATE);
+        voice.start(params(1, 523.251_13, &tables), 0, &table);
+        assert!(
+            (voice.key_octaves - 1.0).abs() < 1e-4,
+            "an octave above middle C: {}",
+            voice.key_octaves
+        );
+        // The cutoff is 500 Hz, plus one octave of key tracking and two of velocity 1: 4 kHz.
+        let config = patch.voice.filter;
+        let octaves = config.key_track * voice.key_octaves + config.velocity_octaves * voice.velocity;
+        assert!((exp2f(octaves) * 500.0 - 4000.0).abs() < 1.0);
     }
 
     #[test]

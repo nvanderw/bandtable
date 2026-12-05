@@ -5,7 +5,7 @@
 //! suggest a flute or a reed, not imitate one.
 
 use crate::envelope::{AdsrConfig, Curve};
-use crate::voice::{DEFAULT_VOICE, VoiceConfig};
+use crate::voice_config::{DEFAULT_VOICE, VoiceConfig};
 
 /// A named sound.
 #[derive(Clone, Copy, Debug, PartialEq)]

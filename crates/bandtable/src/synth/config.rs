@@ -4,7 +4,7 @@ use core::fmt;
 
 use crate::event_queue::{EventKind, NoteKey, SynthEvent};
 use crate::patch::{Patch, PatchId};
-use crate::voice::VoiceConfig;
+use crate::voice_config::VoiceConfig;
 use crate::wavetable::Kernel;
 
 /// Lowest supported audio sample rate in hertz. Keeps reverb delay lines and damping filters well
