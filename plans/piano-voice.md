@@ -6,7 +6,8 @@
 This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and
 scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
 wavetable cannot play: the stretched tuning of a piano and the sharp overtones of its strings. It is a **side track, not a
-roadmap phase**, and runs next to Phase 1.
+roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sharp overtones, are recorded in
+[instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there.
 
 ## Decisions taken with the owner (2026-12-04)
 
