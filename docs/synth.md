@@ -6,7 +6,7 @@ The rules for `mt-synth` and everything on the audio render path.
 
 - **Stereo, with patches.** Each note names one of 16 patches (`mt-synth/src/patch`), and the synth mixes each voice into left
   and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ, so a
-  centred voice is −3 dB on each side. A host gives each musical voice its own patch (`mt_playback::playback::patch_of`).
+  centred voice is −3 dB on each side. A host gives each part (staff or instrument) its own patch, shared by the voices on it (`mt_playback::playback::PartLayout`).
 
 - **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (wavetable position, envelope depth, LFO, both
   envelopes). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
