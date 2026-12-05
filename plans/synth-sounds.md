@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0 done; piano-voice V.3 next, then S.1) · **Last updated:** 2026-12-04
+> **Status:** In progress (S.0 and piano-voice V.3 done; S.1 next) · **Last updated:** 2026-12-04
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -128,7 +128,7 @@ played without aliasing:
 ## Steps
 
 - [x] [S.0 The sound editor](#s0-the-sound-editor)
-- [ ] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
+- [x] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
       ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
 - [ ] [S.1 Resonant filter](#s1-resonant-filter)
 - [ ] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
@@ -239,8 +239,13 @@ wrong without it. Its acceptance items are in its own plan. This track adds what
 
 ### Acceptance
 
-- [ ] Properties: a choice or integer setting refuses non-whole and out-of-range values; codegen writes every label.
-- [ ] Playwright: switching a curve changes the drawing and the download link.
+- [x] Properties: a choice or integer setting refuses non-whole and out-of-range values; codegen writes every label.
+- [x] Playwright: switching a curve changes the drawing and the download link.
+
+**Done as built:** `Scale` gained `Integer` and `Choice(&[&str])` and `ParamSpec::accepts` (finite, in range, whole where the
+scale says so); codegen writes `labels` for every setting (empty unless a choice). The choice is the segmented control in
+`web/src/editor/choice.ts`; the page draws the curve with `stagePoints` (`timbre/adsr.ts`). `ABI_VERSION` is 6. Verified
+under WSL2: fmt, clippy, test, codegen, spell, arch, wasm (73 KB), web and e2e (67 of 67).
 
 ## S.1 Resonant filter
 

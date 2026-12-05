@@ -322,7 +322,7 @@ mod tests {
 
     use super::super::config::{NoteSpec, note_events};
     use super::*;
-    use crate::envelope::AdsrConfig;
+    use crate::envelope::{AdsrConfig, Curve};
     use crate::event_queue::NoteKey;
     use crate::limiter::THRESHOLD;
     use crate::voice::VoiceConfig;
@@ -591,6 +591,7 @@ mod tests {
 
     fn steady_saw(kernel: Kernel) -> Synth {
         let flat = AdsrConfig {
+            curve: Curve::Linear,
             attack_seconds: 0.001,
             decay_seconds: 0.001,
             sustain: 1.0,

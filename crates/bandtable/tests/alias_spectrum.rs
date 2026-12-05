@@ -12,7 +12,7 @@
 mod tests {
     use core::f64::consts::PI;
 
-    use mt_synth::{AdsrConfig, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig};
+    use mt_synth::{AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig};
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
 
@@ -31,6 +31,7 @@ mod tests {
     /// A flat, full-level tone of one fixed shape (`morph`: 2 square, 3 saw).
     fn steady_voice(morph: f32) -> VoiceConfig {
         let flat = AdsrConfig {
+            curve: Curve::Linear,
             attack_seconds: 0.001,
             decay_seconds: 0.001,
             sustain: 1.0,

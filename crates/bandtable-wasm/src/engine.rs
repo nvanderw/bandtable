@@ -16,7 +16,7 @@ pub const RENDER_QUANTUM: usize = 128;
 /// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
 /// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8). Version 5:
 /// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13).
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 5);
+        assert_eq!(ABI_VERSION, 6);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 

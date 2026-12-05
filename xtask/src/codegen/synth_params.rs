@@ -27,7 +27,10 @@ export interface ParamSpec {
   readonly max: number;
   /** The synth's default. */
   readonly default: number;
-  readonly scale: 'linear' | 'logarithmic';
+  /** `integer` and `choice` take whole numbers only; a `choice`'s value is the number of one of its labels. */
+  readonly scale: 'linear' | 'logarithmic' | 'integer' | 'choice';
+  /** The names of a `choice`'s options, in order of value; empty for every other scale. */
+  readonly labels: readonly string[];
   readonly group: GroupKey;
 }
 
@@ -42,7 +45,18 @@ const fn scale(scale: Scale) -> &'static str {
     match scale {
         Scale::Linear => "linear",
         Scale::Logarithmic => "logarithmic",
+        Scale::Integer => "integer",
+        Scale::Choice(_) => "choice",
     }
+}
+
+/// The labels of a choice as a TypeScript array literal; empty for every other scale.
+fn labels(scale: Scale) -> String {
+    let Scale::Choice(names) = scale else {
+        return String::from("[]");
+    };
+    let quoted_names: Vec<String> = names.iter().map(|name| quoted(name)).collect();
+    format!("[{}]", quoted_names.join(", "))
 }
 
 /// The groups, in the editor's order, as the `GroupKey` type and the `PARAM_GROUPS` table.
@@ -74,7 +88,7 @@ fn quoted(text: &str) -> String {
 
 fn param_line(spec: &ParamSpec, default: f32) -> String {
     format!(
-        "  {{ id: {}, key: {}, label: {}, unit: {}, min: {}, max: {}, default: {}, scale: {}, group: {} }},\n",
+        "  {{ id: {}, key: {}, label: {}, unit: {}, min: {}, max: {}, default: {}, scale: {}, labels: {}, group: {} }},\n",
         spec.id,
         quoted(spec.key),
         quoted(spec.label),
@@ -83,6 +97,7 @@ fn param_line(spec: &ParamSpec, default: f32) -> String {
         spec.max,
         default,
         quoted(scale(spec.scale)),
+        labels(spec.scale),
         quoted(spec.group.key()),
     )
 }
@@ -206,6 +221,7 @@ mod tests {
         }
         for spec in &PATCH_PARAMS {
             assert!(Group::ALL.contains(&spec.group), "{}", spec.key);
+            assert!(labels_written(&text, spec.scale), "{}", spec.key);
         }
         for kernel in Kernel::ALL {
             assert!(
@@ -216,6 +232,14 @@ mod tests {
         }
         // Shortest round-tripping f32: the default wavetable position is 0.4, not 0.4000000059604645.
         assert!(text.contains("key: 'morph'") && text.contains("default: 0.4,"));
+    }
+
+    /// Every label of a choice appears in the text; any other scale has none to find.
+    fn labels_written(text: &str, scale: Scale) -> bool {
+        let Scale::Choice(names) = scale else {
+            return true;
+        };
+        names.iter().all(|name| text.contains(&format!("'{name}'")))
     }
 
     #[test]

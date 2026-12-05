@@ -11,7 +11,7 @@
 //! - the envelopes take new times from their next stage, and a held note glides to a new
 //!   sustain level (`Adsr::configure`).
 
-use crate::envelope::{Adsr, AdsrConfig};
+use crate::envelope::{Adsr, AdsrConfig, Curve};
 use crate::event_queue::NoteKey;
 use crate::oscillator::{MAX_MORPH, Oscillator, lookup};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
@@ -41,6 +41,7 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     morph: 0.4,
     morph_depth: 1.2,
     morph_envelope: AdsrConfig {
+        curve: Curve::Linear,
         attack_seconds: 0.005,
         decay_seconds: 0.35,
         sustain: 0.15,
@@ -49,6 +50,7 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     lfo_rate_hz: 5.0,
     lfo_depth: 0.0,
     amplitude: AdsrConfig {
+        curve: Curve::Linear,
         attack_seconds: 0.012,
         decay_seconds: 0.15,
         sustain: 0.75,

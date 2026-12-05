@@ -4,7 +4,7 @@
 //! They are named after the family of sound they resemble: a single wavetable voice can only
 //! suggest a flute or a reed, not imitate one.
 
-use crate::envelope::AdsrConfig;
+use crate::envelope::{AdsrConfig, Curve};
 use crate::voice::{DEFAULT_VOICE, VoiceConfig};
 
 /// A named sound.
@@ -18,6 +18,7 @@ pub struct Preset {
 
 const fn adsr(attack_seconds: f32, decay_seconds: f32, sustain: f32, release_seconds: f32) -> AdsrConfig {
     AdsrConfig {
+        curve: Curve::Linear,
         attack_seconds,
         decay_seconds,
         sustain,

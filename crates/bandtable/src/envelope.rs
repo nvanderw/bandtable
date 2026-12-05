@@ -1,12 +1,52 @@
-//! A per-sample linear ADSR envelope.
+//! A per-sample ADSR envelope, with a linear or an exponential decay and release.
 //!
 //! Retriggering during the release, and releasing during the attack, both start from the
 //! *current level*, never from zero or one, so the output has no click (the behavior of the TS
 //! version this replaces).
+//!
+//! An exponential stage falls by the same number of decibels in every sample, as a struck string
+//! does (plans/piano-voice.md, V.3), and ends at the −80 dB floor: a decay stops at the sustain
+//! level, a release at silence. The attack is always linear.
+
+use libm::powf;
+
+/// −80 dB as a factor: where an exponential release ends and an exponential decay stops if the
+/// sustain is lower.
+const FLOOR: f32 = 1.0e-4;
+
+/// How the decay and the release fall.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Curve {
+    /// A straight line in amplitude.
+    #[default]
+    Linear,
+    /// A straight line in decibels.
+    Exponential,
+}
+
+impl Curve {
+    /// The curve a patch-table value names: 0 is linear, 1 exponential. The table accepts only
+    /// those two whole numbers; the value is read at its midpoint, so nothing else is possible.
+    #[must_use]
+    pub const fn from_value(value: f32) -> Self {
+        if value < 0.5 { Self::Linear } else { Self::Exponential }
+    }
+
+    /// Its value in the patch table.
+    #[must_use]
+    pub const fn value(self) -> f32 {
+        match self {
+            Self::Linear => 0.0,
+            Self::Exponential => 1.0,
+        }
+    }
+}
 
 /// The shape of an envelope in seconds and level.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AdsrConfig {
+    /// How the decay and the release fall.
+    pub curve: Curve,
     /// Time to rise from the level at note-on to 1.
     pub attack_seconds: f32,
     /// Time to fall from 1 to the sustain level.
@@ -20,6 +60,7 @@ pub struct AdsrConfig {
 impl AdsrConfig {
     /// An envelope that is on at once, holds at 1 and stops at once.
     pub const GATE: Self = Self {
+        curve: Curve::Linear,
         attack_seconds: 0.0,
         decay_seconds: 0.0,
         sustain: 1.0,
@@ -44,9 +85,15 @@ pub struct Adsr {
     decay_samples: f32,
     sustain: f32,
     release_samples: f32,
+    curve: Curve,
     stage: Stage,
     level: f32,
+    /// The change per sample of a linear stage.
     step: f32,
+    /// `true` while the running decay or release falls exponentially.
+    exponential: bool,
+    /// The factor per sample of an exponential stage.
+    ratio: f32,
 }
 
 /// The number of samples in `seconds`, at least one so that a slope is always defined.
@@ -63,9 +110,24 @@ impl Adsr {
             decay_samples: samples(config.decay_seconds, sample_rate),
             sustain: config.sustain.clamp(0.0, 1.0),
             release_samples: samples(config.release_seconds, sample_rate),
+            curve: config.curve,
             stage: Stage::Idle,
             level: 0.0,
             step: 0.0,
+            exponential: false,
+            ratio: 1.0,
+        }
+    }
+
+    /// Starts the decay from the current level to the sustain.
+    fn begin_decay(&mut self) {
+        self.stage = Stage::Decay;
+        if self.curve == Curve::Exponential {
+            self.exponential = true;
+            self.ratio = powf(self.sustain.max(FLOOR) / self.level, 1.0 / self.decay_samples);
+        } else {
+            self.exponential = false;
+            self.step = (self.sustain - 1.0) / self.decay_samples;
         }
     }
 
@@ -78,11 +140,14 @@ impl Adsr {
         self.attack_samples = samples(config.attack_seconds, sample_rate);
         self.decay_samples = samples(config.decay_seconds, sample_rate);
         self.release_samples = samples(config.release_seconds, sample_rate);
+        self.curve = config.curve;
         let sustain = config.sustain.clamp(0.0, 1.0);
         let changed = (sustain - self.sustain).abs() > f32::EPSILON;
         self.sustain = sustain;
         if changed && matches!(self.stage, Stage::Decay | Stage::Sustain) {
+            // The glide to a new sustain level is linear whichever way the level moves.
             self.stage = Stage::Decay;
+            self.exponential = false;
             self.step = (self.sustain - self.level) / self.decay_samples;
         }
     }
@@ -90,6 +155,7 @@ impl Adsr {
     /// Starts (or restarts) the attack from the current level.
     pub fn note_on(&mut self) {
         self.stage = Stage::Attack;
+        self.exponential = false;
         self.step = (1.0 - self.level) / self.attack_samples;
     }
 
@@ -104,7 +170,19 @@ impl Adsr {
             return;
         }
         self.stage = Stage::Release;
-        self.step = -self.level / samples_to_zero.max(1.0);
+        let samples_to_zero = samples_to_zero.max(1.0);
+        if self.curve == Curve::Exponential {
+            self.exponential = true;
+            // A level already at the floor falls to silence in one sample.
+            self.ratio = if self.level > FLOOR {
+                powf(FLOOR / self.level, 1.0 / samples_to_zero)
+            } else {
+                0.0
+            };
+        } else {
+            self.exponential = false;
+            self.step = -self.level / samples_to_zero;
+        }
     }
 
     /// Stops at once and silently.
@@ -140,32 +218,48 @@ impl Adsr {
                 self.level += self.step;
                 if self.level >= 1.0 {
                     self.level = 1.0;
-                    self.stage = Stage::Decay;
-                    self.step = (self.sustain - 1.0) / self.decay_samples;
+                    self.begin_decay();
                 }
             }
             Stage::Decay => {
-                self.level += self.step;
-                // A decay usually falls to the sustain level; after a raised sustain it rises.
-                let arrived = if self.step > 0.0 {
-                    self.level >= self.sustain
-                } else {
-                    self.level <= self.sustain
-                };
-                if arrived {
+                if self.decay_arrived() {
                     self.level = self.sustain;
                     self.stage = Stage::Sustain;
                 }
             }
             Stage::Release => {
-                self.level += self.step;
-                if self.level <= 0.0 {
+                if self.release_ended() {
                     self.level = 0.0;
                     self.stage = Stage::Idle;
                 }
             }
         }
         self.level
+    }
+
+    /// Takes one decay step; `true` once the level has reached the sustain.
+    fn decay_arrived(&mut self) -> bool {
+        if self.exponential {
+            self.level *= self.ratio;
+            return self.level <= self.sustain.max(FLOOR);
+        }
+        self.level += self.step;
+        // A decay usually falls to the sustain level; after a raised sustain it rises.
+        if self.step > 0.0 {
+            self.level >= self.sustain
+        } else {
+            self.level <= self.sustain
+        }
+    }
+
+    /// Takes one release step; `true` once the level has reached silence.
+    fn release_ended(&mut self) -> bool {
+        if self.exponential {
+            self.level *= self.ratio;
+            return self.level <= FLOOR;
+        }
+        self.level += self.step;
+        self.level <= 0.0
     }
 }
 
@@ -178,6 +272,7 @@ mod tests {
 
     fn config() -> AdsrConfig {
         AdsrConfig {
+            curve: Curve::Linear,
             attack_seconds: 0.1,
             decay_seconds: 0.2,
             sustain: 0.5,
@@ -300,6 +395,7 @@ mod tests {
     fn sustain_at(percent: usize) -> AdsrConfig {
         let fraction = f32::from(u8::try_from(percent).unwrap_or(0)) / 100.0;
         AdsrConfig {
+            curve: Curve::Linear,
             attack_seconds: 0.01 + fraction * 0.2,
             decay_seconds: 0.05 + fraction * 0.3,
             sustain: fraction,
@@ -322,6 +418,96 @@ mod tests {
         let falling = run(&mut envelope, 60);
         assert!(falling.windows(2).all(|pair| pair[1] <= pair[0] + 1e-7));
         assert!((falling.last().unwrap() - 0.1).abs() < 1e-5);
+    }
+
+    fn exponential() -> AdsrConfig {
+        AdsrConfig {
+            curve: Curve::Exponential,
+            ..config()
+        }
+    }
+
+    /// The decibels between consecutive samples of a falling run.
+    fn db_steps(levels: &[f32]) -> alloc::vec::Vec<f32> {
+        levels.windows(2).map(|pair| 20.0 * libm::log10f(pair[1] / pair[0])).collect()
+    }
+
+    #[test]
+    fn an_exponential_decay_falls_equal_decibels_in_equal_times_to_the_sustain() {
+        let mut envelope = Adsr::new(exponential(), RATE);
+        envelope.note_on();
+        run(&mut envelope, 10);
+        let decay = run(&mut envelope, 20);
+        assert!(decay.windows(2).all(|pair| pair[1] < pair[0]), "monotone");
+        let steps = db_steps(&decay[..19]);
+        assert!(steps.iter().all(|step| (step - steps[0]).abs() < 1e-3), "{steps:?}");
+        assert!((decay[19] - 0.5).abs() < 1e-6, "arrives at the sustain");
+        assert!(run(&mut envelope, 30).iter().all(|level| (level - 0.5).abs() < 1e-6));
+    }
+
+    #[test]
+    fn an_exponential_release_falls_80_db_in_the_release_time_and_ends() {
+        let mut envelope = Adsr::new(exponential(), RATE);
+        envelope.note_on();
+        run(&mut envelope, 30);
+        let at_release = envelope.level();
+        envelope.note_off();
+        let release = run(&mut envelope, 41);
+        assert!(release.windows(2).all(|pair| pair[1] <= pair[0]), "monotone");
+        let steps = db_steps(&release[..38]);
+        assert!(steps.iter().all(|step| (step - steps[0]).abs() < 1e-2), "{steps:?}");
+        let total_db = 20.0 * libm::log10f(1.0e-4 / at_release);
+        assert!((steps[0] * 40.0 - total_db).abs() < 0.5, "the fall spans the release time");
+        // Rounding may leave the last sample of the 40 a hair above the floor; the next ends it.
+        assert_eq!(release[40], 0.0);
+        assert!(envelope.is_idle());
+    }
+
+    #[test]
+    fn an_exponential_envelope_retriggers_from_its_level_and_always_reaches_idle() {
+        mt_proptest::check!(
+            "envelope_exponential_levels_and_idle",
+            |source| source.vec_of(0, 60, |s| (s.usize_in(0, 4), s.usize_in(1, 30), s.usize_in(0, 100))),
+            |steps| {
+                let mut envelope = Adsr::new(exponential(), RATE);
+                let kept_in_range = steps.iter().all(|(action, count, percent)| {
+                    let before = envelope.level();
+                    match action {
+                        0 => envelope.note_on(),
+                        1 => envelope.note_off(),
+                        2 => envelope.release_over(3.0),
+                        3 => envelope.configure(
+                            AdsrConfig {
+                                curve: Curve::Exponential,
+                                ..sustain_at(*percent)
+                            },
+                            RATE,
+                        ),
+                        _ => envelope.reset(),
+                    }
+                    // No event moves the level; only the samples do.
+                    let unmoved = *action == 4 || (envelope.level() - before).abs() < f32::EPSILON;
+                    unmoved && (0..*count).all(|_| (0.0..=1.0).contains(&envelope.next_sample()))
+                });
+                envelope.note_off();
+                let fell = (0..2000).any(|_| {
+                    envelope.next_sample();
+                    envelope.is_idle()
+                });
+                kept_in_range && fell
+            }
+        );
+    }
+
+    #[test]
+    fn an_exponential_attack_is_still_linear() {
+        let mut envelope = Adsr::new(exponential(), RATE);
+        envelope.note_on();
+        let levels = run(&mut envelope, 10);
+        for (index, level) in levels.iter().enumerate() {
+            let expected = f32::from(u8::try_from(index).unwrap() + 1) / 10.0;
+            assert!((level - expected).abs() < 1e-5, "{index}: {level}");
+        }
     }
 
     #[test]

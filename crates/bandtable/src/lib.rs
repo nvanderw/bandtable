@@ -28,7 +28,7 @@ mod voice;
 mod voice_pool;
 mod wavetable;
 
-pub use envelope::{Adsr, AdsrConfig};
+pub use envelope::{Adsr, AdsrConfig, Curve};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use oscillator::Oscillator;
 pub use patch::{

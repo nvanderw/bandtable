@@ -6,6 +6,7 @@
 //! hand-writes a copy (docs/workspace.md).
 
 use super::{InvalidPatch, Patch};
+use crate::envelope::Curve;
 
 /// How a control should move through a range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,7 +15,23 @@ pub enum Scale {
     Linear,
     /// By ratios, for times and rates that span decades.
     Logarithmic,
+    /// In whole steps, such as a count of copies. Only whole numbers are accepted.
+    Integer,
+    /// One of a list of named options; the value is the option's number, and only whole numbers
+    /// in range are accepted. The range is `0..labels.len() - 1`.
+    Choice(&'static [&'static str]),
 }
+
+impl Scale {
+    /// `true` if only whole numbers are accepted.
+    #[must_use]
+    pub const fn is_whole(self) -> bool {
+        matches!(self, Self::Integer | Self::Choice(_))
+    }
+}
+
+/// The names of a curve setting's options, in the order of [`crate::Curve::index`].
+const CURVES: &[&str] = &["Linear", "Exponential"];
 
 /// Which part of the sound a setting shapes, for grouping controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +118,7 @@ const fn spec(
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 14] = [
+pub const PATCH_PARAMS: [ParamSpec; 16] = [
     spec((0, "gain", "Gain"), "", (0.0, 2.0), Scale::Linear, Group::Mix),
     spec((1, "pan", "Pan"), "", (-1.0, 1.0), Scale::Linear, Group::Mix),
     spec((2, "morph", "Wavetable"), "", (0.0, 3.0), Scale::Linear, Group::Wave),
@@ -170,7 +187,31 @@ pub const PATCH_PARAMS: [ParamSpec; 14] = [
         Scale::Logarithmic,
         Group::Amplitude,
     ),
+    spec(
+        (14, "amp_curve", "Curve"),
+        "",
+        (0.0, 1.0),
+        Scale::Choice(CURVES),
+        Group::Amplitude,
+    ),
+    spec(
+        (15, "morph_curve", "Curve"),
+        "",
+        (0.0, 1.0),
+        Scale::Choice(CURVES),
+        Group::MorphEnvelope,
+    ),
 ];
+
+impl ParamSpec {
+    /// `true` if `value` is finite, inside the range, and whole if the setting takes only whole numbers.
+    #[must_use]
+    pub fn accepts(&self, value: f32) -> bool {
+        value.is_finite()
+            && (self.min..=self.max).contains(&value)
+            && (!self.scale.is_whole() || libm::floorf(value).to_bits() == value.to_bits())
+    }
+}
 
 /// The setting with number `id`, if there is one.
 #[must_use]
@@ -198,6 +239,8 @@ impl Patch {
             11 => voice.amplitude.decay_seconds,
             12 => voice.amplitude.sustain,
             13 => voice.amplitude.release_seconds,
+            14 => voice.amplitude.curve.value(),
+            15 => voice.morph_envelope.curve.value(),
             _ => return None,
         })
     }
@@ -210,11 +253,19 @@ impl Patch {
     /// setting's range.
     pub fn with(mut self, id: u32, value: f32) -> Result<Self, InvalidPatch> {
         let spec = param(id).ok_or(InvalidPatch)?;
-        if !value.is_finite() || value < spec.min || value > spec.max {
+        if !spec.accepts(value) {
             return Err(InvalidPatch);
         }
         let voice = &mut self.voice;
         let slot = match id {
+            14 => {
+                voice.amplitude.curve = Curve::from_value(value);
+                return Ok(self);
+            }
+            15 => {
+                voice.morph_envelope.curve = Curve::from_value(value);
+                return Ok(self);
+            }
             0 => &mut self.gain,
             1 => &mut self.pan,
             2 => &mut voice.morph,
@@ -246,10 +297,9 @@ impl Patch {
     ///
     /// [`InvalidPatch`] otherwise.
     pub fn validate(&self) -> Result<(), InvalidPatch> {
-        let params_ok = PATCH_PARAMS.iter().all(|spec| {
-            self.get(spec.id)
-                .is_some_and(|value| value.is_finite() && (spec.min..=spec.max).contains(&value))
-        });
+        let params_ok = PATCH_PARAMS
+            .iter()
+            .all(|spec| self.get(spec.id).is_some_and(|value| spec.accepts(value)));
         let steal = self.voice.steal_fade_seconds;
         let steal_ok = steal.is_finite() && (0.0..=MAX_STEAL_FADE_SECONDS).contains(&steal);
         if params_ok && steal_ok { Ok(()) } else { Err(InvalidPatch) }
@@ -286,6 +336,23 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_takes_only_whole_numbers_in_range_and_names_every_option() {
+        for (spec, labels) in PATCH_PARAMS.iter().filter_map(|spec| match spec.scale {
+            Scale::Choice(labels) => Some((spec, labels)),
+            Scale::Linear | Scale::Logarithmic | Scale::Integer => None,
+        }) {
+            assert_eq!(f32::from(u8::try_from(labels.len()).unwrap()) - 1.0, spec.max, "{}", spec.key);
+            assert_eq!(spec.min, 0.0, "{}", spec.key);
+            for bad in [-1.0, 0.5, 0.999, 1.5, 2.0, f32::NAN, f32::INFINITY] {
+                assert!(Patch::default().with(spec.id, bad).is_err(), "{} = {bad}", spec.key);
+            }
+            for whole in [0.0, 1.0] {
+                assert_eq!(Patch::default().with(spec.id, whole).unwrap().get(spec.id), Some(whole));
+            }
+        }
+    }
+
+    #[test]
     fn steal_fade_seconds_is_validated() {
         for bad in [-0.001, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1.5] {
             let mut patch = Patch::default();
@@ -314,7 +381,7 @@ mod tests {
                     1002 => f32::NEG_INFINITY,
                     _ => f32::from(u16::try_from(*pick).unwrap_or(0)) / 100.0 - 5.0,
                 };
-                let accepted = param(*id).is_some_and(|spec| value.is_finite() && (spec.min..=spec.max).contains(&value));
+                let accepted = param(*id).is_some_and(|spec| spec.accepts(value));
                 match Patch::default().with(*id, value) {
                     Ok(patch) => accepted && patch.get(*id) == Some(value),
                     Err(InvalidPatch) => !accepted,

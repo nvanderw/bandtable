@@ -1,7 +1,7 @@
 # Piano voice track: a piano fitted from recordings, in the wavetable synth
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-04
+> **Status:** In progress (V.3 done by the synth sounds track; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-04
 
 This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and
 scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
@@ -85,7 +85,7 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
 
 - [ ] [V.1 Recordings and the held-out split](#v1-recordings-and-the-held-out-split)
 - [ ] [V.2 The comparison tool and a baseline](#v2-the-comparison-tool-and-a-baseline)
-- [ ] [V.3 Exponential envelopes](#v3-exponential-envelopes)
+- [x] [V.3 Exponential envelopes](#v3-exponential-envelopes) (done by the synth sounds track, 2026-12-05)
 - [ ] [V.4 Tables from any spectrum, by inverse FFT](#v4-tables-from-any-spectrum-by-inverse-fft)
 - [ ] [V.5 Piano frames: a harmonic piano](#v5-piano-frames-a-harmonic-piano)
 - [ ] [V.6 The inharmonicity curve](#v6-the-inharmonicity-curve)
@@ -160,9 +160,15 @@ that plan also adds the choice settings the curve is the first of
 
 ### Acceptance
 
-- [ ] Properties: linear output is unchanged bit for bit; an exponential stage is monotone and falls by equal dB in equal
+- [x] Properties: linear output is unchanged bit for bit; an exponential stage is monotone and falls by equal dB in equal
       times; retriggering from any level starts from that level (no click); every note reaches idle.
-- [ ] Golden audio unchanged.
+- [x] Golden audio unchanged.
+
+**Done as built:** `Curve` and `AdsrConfig::curve` in `mt-synth/src/envelope.rs`; `amp_curve` (14) and `morph_curve` (15) in the
+patch table; `ABI_VERSION` 6. An exponential release takes `release_seconds` to fall from the level at note-off to the −80 dB
+floor, as the linear one takes it to fall to zero, so the time is the same in both curves and the dB per second is lower
+when released from a lower level. A sustain slider moved on a held note still glides linearly. Rounding can leave the
+last sample of the release a hair above the floor, so the release ends within one sample of its time.
 
 ## V.4 Tables from any spectrum, by inverse FFT
 

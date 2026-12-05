@@ -11,7 +11,13 @@ The rules for `mt-synth` and everything on the audio render path.
 - **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (wavetable position, envelope depth, LFO, both
   envelopes). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
   addresses settings by its numbers and `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is
-  never added anywhere else first.
+  never added anywhere else first. A setting's scale is linear, logarithmic, integer or a choice; the last two take whole
+  numbers only (`Patch::with` refuses any other), and a choice's labels are written by codegen, so the page shows it as a
+  segmented control without hard-coding a label.
+
+- **An envelope's decay and release are linear or exponential** (`amp_curve`, `morph_curve`). Linear is today's sound bit for
+  bit. Exponential falls by equal decibels per sample (a string's decay) and ends at the −80 dB floor: the decay at the
+  sustain level, the release at silence. The attack stays linear, and a retrigger starts from the current level either way.
 
 - **Every live parameter change is smoothed.** A patch setting changed while notes sound moves to its new value over a few
   milliseconds, never in one step (zipper noise and clicks): gain and pan are ramped within each rendered block, and the
