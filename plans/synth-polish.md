@@ -1,0 +1,80 @@
+# Synth polish
+
+> **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
+> **Status:** In progress (P.1: the cause in the synth is found and fixed; the page-path check and the owner's listening are
+> open) · **Last updated:** 2026-12-06
+
+Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
+
+## What the owner heard
+
+- A single note sometimes sticks on during playback, **a steady tone**, in various presets, tied to no voice; **Stop** clears it.
+- **Clicking** in the "Marimba I" part with the Bell preset near 9 s of
+  `#score=pdmx-classical/mozart/QmeMbPwtPPiSG2atikqZG4vCxPyuuR9bWGmjt5J9rpmv4W&t=12.848&kernel=fejer`.
+- Sine waves sound much quieter than the other shapes (Flute, Pure).
+- Reed is harsh and buzzing; Strings take a long time to "fill up"; Bass is too low-pass filtered.
+- String pad, Lead, Bell and Switched-On are liked as they are; more pads are wanted.
+
+## P.1 The stuck note
+
+A steady tone that is not any voice's note is not an envelope tail (that would fade): a note-off was lost, or a voice's gate
+never closed.
+
+- [x] Reproduce it in the synth: `tests/no_stuck_notes.rs` plays random notes on the presets through the real queue (with
+      few voices, so voices are stolen) and, in a second property, edits random settings while they sound, as the editor
+      does; after the last note and the longest release it asserts that every voice is free and the output silent. The
+      first property passes; the second found the cause below within 40 cases.
+- [x] Find the cause: a patch switched from Mono or Legato to Poly while a note was held (the Voices choice in the editor).
+      `Mono::note_off` removed the note from the patch's stack and so never released its voice, and the settle of a poly
+      patch drops its stack without releasing, so the voice sounded a steady tone until Stop. The queue was ruled out (a
+      note's on and off are scheduled as one atomic pair).
+- [x] Fix it at the cause: `Mono::note_off` releases the voice too when the patch is no longer mono. Regression tests:
+      `a_note_held_when_its_patch_is_switched_from_mono_to_poly_still_ends_with_its_note_off` (`tests/mono.rs`) and the
+      shrunk case kept in `tests/regressions/`.
+- [x] Property: for any sequence of notes (random pitches, patches, frames, voice counts) and edits, once the notes are
+      off and the releases have run, the synth is silent and every voice is free. 3,000 cases per property pass at two
+      other seeds. (Delay and chorus sends are left out of the edits: their echoes are the effect's tail, not a voice.)
+- [ ] The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop while
+      notes sound leave nothing sounding. Not done yet; the owner's stuck note may come from there or from a cause the
+      property cannot reach, so the owner listens again before this step is called done.
+
+Also fixed on the way: an envelope switched off while it released started its release again at every edit of the patch
+(`Movers::adopt`), so a knob dragged during a long release kept it going; it now keeps its slope.
+
+## P.2 The clicks in Marimba I
+
+- [ ] Reproduce in a test: render that score's Marimba I part with the Bell preset (and download it as a WAV) and find the
+      sample of the click; say whether it is live-only or also in the download.
+- [ ] Find the cause (candidates: voice stealing in a dense passage; the FM index cap moving in steps with the pitch; a
+      kernel switch; a very short note whose release starts at once).
+- [ ] Fix it, and add a regression test (a discontinuity detector over a render of the case).
+
+## P.3 Equal loudness across the wavetable
+
+A sine peaks at 1 as every shape does, but sounds much quieter than a square or a saw.
+
+- [ ] Decide the rule with the owner (equal RMS across the shapes, or a loudness curve by position) and write it in
+      docs/synth.md.
+- [ ] Apply it so that moving the Wavetable knob does not change the volume, for the classic shapes and the families.
+- [ ] Test: the RMS (or the chosen loudness) of every shape is within 1 dB of the others; the golden audio is regenerated, with
+      the reason in the commit.
+
+## P.4 Preset tuning
+
+- [ ] **Bass:** raise the base cutoff and send more of the filter envelope to it.
+- [ ] **Reed:** add a gentle low-pass to tame the buzz.
+- [ ] **Strings:** shorten the attack and let a little filter opening carry the swell.
+- [ ] Regenerate `tests/fixtures/audio/presets.f32` only for presets that changed, saying so in the commit.
+- [ ] The owner listens again to Bass, Reed and Strings.
+
+## P.5 More pads
+
+- [ ] Agree with the owner what pads to add (for example a warm saw pad, a glassy Sync pad, a Formant "choir" pad).
+- [ ] Build them as presets (the table in `patch/presets.rs`), pinned in the golden file `presets.f32`, with alias checks.
+- [ ] The owner listens to them.
+
+## Acceptance
+
+- [ ] No stuck notes: the property in P.1 holds and the owner no longer hears one over a long listening session.
+- [ ] The Bell on Marimba I plays without clicks, live and in the download.
+- [ ] `cargo xtask check` and `cargo xtask e2e` pass; docs/synth.md describes the loudness rule; the plan index is updated.

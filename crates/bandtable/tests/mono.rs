@@ -208,6 +208,22 @@ mod tests {
     }
 
     #[test]
+    fn a_note_held_when_its_patch_is_switched_from_mono_to_poly_still_ends_with_its_note_off() {
+        // The editor's Voices choice changed while the note was held used to leave its voice sounding forever.
+        let mut synth = synth(1.0, 0.08);
+        play(&mut synth, &[on(0, 1, 220.0)], 1_000);
+        let poly = synth.patch(PatchId::FIRST).with(setting("voice_mode"), 0.0).unwrap();
+        synth.set_patch(PatchId::FIRST, poly).unwrap();
+        let samples = play(&mut synth, &[off(1_100, 1)], 48_000);
+        assert!(sounding(&synth).is_empty(), "{:?}", sounding(&synth));
+        assert!(
+            samples[samples.len() - 1_000..].iter().all(|sample| sample.abs() < 1e-6),
+            "still sounding"
+        );
+        assert_eq!(synth.pool().active(), 0);
+    }
+
+    #[test]
     fn a_mono_note_changes_pitch_at_once() {
         let mut synth = synth(1.0, 0.1);
         let samples = play(&mut synth, &[on(0, 1, 200.0), on(4_800, 2, 400.0)], 9_600);

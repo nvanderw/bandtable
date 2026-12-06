@@ -197,9 +197,17 @@ impl Mono {
         }
     }
 
-    /// A note-off: ends the note of `key` on a mono patch's stack, or else its voice.
-    pub(crate) fn note_off(&mut self, pool: &mut VoicePool, key: NoteKey) {
-        if !self.remove(key) {
+    /// A note-off: ends the note of `key` on a mono patch's stack, or else its voice. A note that
+    /// the stack still holds on a patch since switched to poly has no settle to release its voice
+    /// (the patch's stack is dropped, not played), so its voice is released here.
+    pub(crate) fn note_off(&mut self, pool: &mut VoicePool, patches: &PatchTable, key: NoteKey) {
+        let Some(patch) = self.remove(key) else {
+            pool.note_off(key);
+            return;
+        };
+        let still_mono = PatchId::new(u32::try_from(patch).unwrap_or(u32::MAX))
+            .is_some_and(|patch| patches.get(patch).voice.mode != VoiceMode::Poly);
+        if !still_mono {
             pool.note_off(key);
         }
     }
@@ -217,13 +225,13 @@ impl Mono {
         }
     }
 
-    /// `true` if some mono patch was holding `key`, which is forgotten.
-    fn remove(&mut self, key: NoteKey) -> bool {
+    /// The patch whose stack was holding `key`, which is forgotten.
+    fn remove(&mut self, key: NoteKey) -> Option<usize> {
         let found = self.stacks.iter_mut().position(|stack| stack.remove(key));
         if let Some(patch) = found {
             self.mark(patch);
         }
-        found.is_some()
+        found
     }
 
     /// Whether some patch had an event since it was settled.

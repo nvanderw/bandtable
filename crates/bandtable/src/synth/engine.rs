@@ -341,7 +341,7 @@ impl Synth {
                 let context = (self.kernels.tables(), self.sample_rate, self.seed);
                 self.mono.note_on(&mut self.pool, &self.patches, context, (patch, held));
             }
-            EventKind::NoteOff { key } => self.mono.note_off(&mut self.pool, key),
+            EventKind::NoteOff { key } => self.mono.note_off(&mut self.pool, &self.patches, key),
             EventKind::AllOff => self.mono.all_off(&mut self.pool),
             EventKind::Tempo { seconds_per_quarter } => self.rack.set_tempo(seconds_per_quarter),
         }

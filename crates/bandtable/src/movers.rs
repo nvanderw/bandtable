@@ -50,6 +50,18 @@ pub(crate) struct Movers {
     age_seconds: f32,
 }
 
+/// An envelope follows its on/off switch. One switched on while the note is held starts; one switched
+/// off is released, not cut (its routes are fading out, and a step would click). One that already
+/// releases keeps its slope: every edit of the patch comes through here, and a release started again
+/// each time would never end while a knob is dragged.
+fn follow_switch(envelope: &mut Adsr, on: bool, released: bool) {
+    if on && envelope.is_idle() && !released {
+        envelope.note_on();
+    } else if !on && !envelope.is_releasing() {
+        envelope.note_off();
+    }
+}
+
 impl Movers {
     pub(crate) fn new(sample_rate: f32) -> Self {
         Self {
@@ -90,12 +102,7 @@ impl Movers {
     pub(crate) fn adopt(&mut self, config: &VoiceConfig, released: bool) {
         for (envelope, setting) in self.envelopes.iter_mut().zip(&config.envelopes) {
             envelope.configure(setting.adsr, self.sample_rate);
-            if !setting.on {
-                // Released, not cut: its routes are fading out, and a step would click.
-                envelope.note_off();
-            } else if envelope.is_idle() && !released {
-                envelope.note_on();
-            }
+            follow_switch(envelope, setting.on, released);
         }
         for (lfo, setting) in self.lfos.iter_mut().zip(&config.lfos) {
             lfo.set_rate(setting.lfo.rate_hz, self.sample_rate);
