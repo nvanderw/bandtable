@@ -34,6 +34,8 @@ never closed.
 - [x] Property: for any sequence of notes (random pitches, patches, frames, voice counts) and edits, once the notes are
       off and the releases have run, the synth is silent and every voice is free. 3,000 cases per property pass at two
       other seeds. (Delay and chorus sends are left out of the edits: their echoes are the effect's tail, not a voice.)
+- [x] The owner was changing presets when it happened, which can switch Voices between Poly and Mono or Legato. A third
+      property chooses whole presets while notes sound: it fails without the fix (case 33 of 1,500) and passes with it.
 - [ ] The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop while
       notes sound leave nothing sounding. Not done yet; the owner's stuck note may come from there or from a cause the
       property cannot reach, so the owner listens again before this step is called done.

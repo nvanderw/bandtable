@@ -4,17 +4,18 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_proptest::Source;
+    use mt_proptest::{Config, Source};
     use mt_synth::{NoteKey, NoteSpec, PATCH_PARAMS, PRESETS, Patch, PatchId, Synth, SynthConfig, note_events};
 
-    const RATE: f32 = 48_000.0;
+    /// A low rate keeps the properties fast in a debug build; what they check does not depend on it.
+    const RATE: f32 = 8_000.0;
     const BLOCK: usize = 128;
     /// Frames in a millisecond.
-    const FRAMES_PER_MS: u64 = 48;
+    const FRAMES_PER_MS: u64 = 8;
     /// Long enough for the longest release of any preset to finish: six seconds.
-    const SETTLE_FRAMES: usize = 288_000;
+    const SETTLE_FRAMES: usize = 48_000;
     /// The last blocks, about a tenth of a second, are listened to for any sound that remains.
-    const TAIL_BLOCKS: usize = 38;
+    const TAIL_BLOCKS: usize = 7;
 
     /// One note: where it starts and how long it lasts (milliseconds), its pitch in tenths of a hertz, its
     /// patch (an index into the presets) and its loudness in percent.
@@ -59,6 +60,12 @@ mod tests {
     /// Moves one setting of one patch to `percent` of its range, as the editor does.
     fn edit(synth: &mut Synth, (which, setting, percent): (usize, usize, u8)) {
         let id = patch_id(which);
+        if setting == PATCH_PARAMS.len() {
+            // Choosing a preset: a whole new voice at once, whatever the notes were doing.
+            let preset = &PRESETS[usize::from(percent).rem_euclid(PRESETS.len())];
+            synth.set_patch(id, Patch::with_voice(preset.voice)).unwrap();
+            return;
+        }
         let spec = &PATCH_PARAMS[setting.rem_euclid(PATCH_PARAMS.len())];
         // The delay and chorus sends feed an echo tail that is the effect's, not a voice's, to end.
         if spec.key.ends_with("_send") {
@@ -134,8 +141,8 @@ mod tests {
         (
             u32::try_from(s.below(3_000)).unwrap(),
             duration,
-            // From 20 Hz to 6.5 kHz.
-            u16::try_from(s.below(64_800)).unwrap().saturating_add(200),
+            // From 20 Hz to 3.5 kHz, under the Nyquist of the low rate.
+            u16::try_from(s.below(34_800)).unwrap().saturating_add(200),
             s.usize_in(0, 3),
             u8::try_from(s.usize_in(1, 100)).unwrap(),
         )
@@ -150,6 +157,26 @@ mod tests {
         )
     }
 
+    /// Choosing a preset for a patch.
+    fn preset_choice(s: &mut Source) -> Edit {
+        (
+            u32::try_from(s.below(4_000)).unwrap(),
+            s.usize_in(0, 3),
+            PATCH_PARAMS.len(),
+            u8::try_from(s.usize_in(0, 100)).unwrap(),
+        )
+    }
+
+    /// The usual configuration, but with few cases in a debug build (each case renders seconds of
+    /// audio); release builds and `MT_PROP_CASES` run the full count.
+    fn config() -> Config {
+        let usual = Config::for_crate(env!("CARGO_MANIFEST_DIR"));
+        if cfg!(debug_assertions) && std::env::var_os("MT_PROP_CASES").is_none() {
+            return Config { cases: 24, ..usual };
+        }
+        usual
+    }
+
     fn nothing_is_left(scenario: &Scenario) -> bool {
         let (tail, held) = play(scenario);
         tail < 1.0e-4 && held == 0
@@ -157,27 +184,43 @@ mod tests {
 
     #[test]
     fn once_every_note_has_ended_and_released_nothing_sounds_and_no_voice_is_held() {
-        mt_proptest::check!(
+        mt_proptest::check_with(
+            &config(),
             "no_stuck_notes",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
                 notes: source.vec_of(1, 30, note),
                 edits: Vec::new(),
             },
-            nothing_is_left
+            nothing_is_left,
+        );
+    }
+
+    #[test]
+    fn the_same_holds_when_presets_are_chosen_while_notes_sound() {
+        mt_proptest::check_with(
+            &config(),
+            "no_stuck_notes_with_preset_choices",
+            |source| Scenario {
+                voices: source.usize_in(1, 8),
+                notes: source.vec_of(1, 20, note),
+                edits: source.vec_of(1, 12, preset_choice),
+            },
+            nothing_is_left,
         );
     }
 
     #[test]
     fn the_same_holds_when_settings_are_edited_while_notes_sound() {
-        mt_proptest::check!(
+        mt_proptest::check_with(
+            &config(),
             "no_stuck_notes_with_edits",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
                 notes: source.vec_of(1, 20, note),
                 edits: source.vec_of(1, 120, edit_of),
             },
-            nothing_is_left
+            nothing_is_left,
         );
     }
 }
