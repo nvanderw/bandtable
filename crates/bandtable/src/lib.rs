@@ -18,6 +18,7 @@ extern crate std;
 
 mod band;
 mod cast;
+mod drift;
 mod effects;
 mod envelope;
 mod event_queue;

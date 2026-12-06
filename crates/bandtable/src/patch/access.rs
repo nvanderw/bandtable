@@ -97,6 +97,7 @@ impl Patch {
             105 => &mut voice.fm.ratio,
             106 => &mut voice.fm.index,
             108 => &mut voice.glide_seconds,
+            109 => &mut voice.drift,
             _ => return None,
         })
     }

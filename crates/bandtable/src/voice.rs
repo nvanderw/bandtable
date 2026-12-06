@@ -277,7 +277,7 @@ impl Voice {
     /// between the two tables, reading both, as the kernel switch does.
     fn follow_band(&mut self, tables: &Wavetables, config: &VoiceConfig) {
         let copies = if self.bank.is_unison() { HIGHEST_COPY_RATIO } else { 1.0 };
-        let reach_hz = self.base_hz * copies * exp2f(self.movers.pitch_reach(&config.slots) / 12.0);
+        let reach_hz = self.base_hz * copies * exp2f(self.movers.pitch_reach(config) / 12.0);
         self.band.follow(tables, reach_hz, self.sample_rate);
     }
 
@@ -289,6 +289,7 @@ impl Voice {
         let live = self.live;
         if self.ticks & PITCH_PERIOD_MASK == 0 {
             self.bank.set_pitch(offsets.pitch_semitones);
+            self.bank.set_drift(self.movers.drift_cents());
             let pitch = (self.base_hz, offsets.pitch_semitones);
             self.fm
                 .retune(pitch, (live.fm_level, live.fm_ratio), live.fm_index + offsets.fm_index);
@@ -794,6 +795,50 @@ mod tests {
         voice.release();
         render(&mut voice, &tables, &table, 100);
         assert!(voice.is_free());
+    }
+
+    #[test]
+    fn drift_is_off_at_zero_and_wanders_every_copy_and_the_cutoff_otherwise() {
+        let tables = Wavetables::default();
+        let play_drift = |drift: f32| {
+            let mut config = VoiceConfig {
+                drift,
+                morph: 3.0,
+                ..steady()
+            };
+            config.unison.copies = 3;
+            config.unison.detune_cents = 10.0;
+            config.filter.mode = FilterMode::LowPass;
+            config.filter.cutoff_hz = 1500.0;
+            let table = table_of(&config);
+            let mut voice = Voice::new(RATE);
+            voice.start(params(1, 220.0, &tables), 0, &table);
+            render(&mut voice, &tables, &table, 24_000)
+        };
+        let still = play_drift(0.0);
+        assert_eq!(still, play_drift(0.0), "deterministic");
+        let drifting = play_drift(1.0);
+        assert_eq!(drifting, play_drift(1.0), "the same wander for the same note");
+        assert_ne!(still, drifting);
+        assert!(drifting.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn the_table_allows_for_the_drift_of_the_highest_copy() {
+        let tables = Wavetables::default();
+        let mut config = steady();
+        config.unison.copies = 2;
+        config.unison.detune_cents = 50.0;
+        config.drift = 1.0;
+        let table = table_of(&config);
+        let mut voice = Voice::new(RATE);
+        // At 8 kHz, find a note where the copy 50 cents up plus 6 cents of drift needs a poorer table
+        // than the copy alone (the ratio 1.03 only allows for the detune): the band must be the poorer.
+        let frequency_hz = 1_300.0;
+        voice.start(params(1, frequency_hz, &tables), 0, &table);
+        render(&mut voice, &tables, &table, 10);
+        let reach = frequency_hz * 2.0_f32.powf((50.0 + 6.0) / 1200.0);
+        assert_eq!(Some(voice.band.index()), tables.table_index_for(reach, RATE));
     }
 
     #[test]

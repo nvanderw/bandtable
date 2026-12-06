@@ -28,7 +28,7 @@ pub const RENDER_QUANTUM: usize = 128;
 /// `synth_filter_response` (synth sounds, S.1). Version 8: pulse width and unison, and the pulse
 /// width an argument of `synth_wave_preview` (S.2). Version 9: noise, the second LFO and the
 /// modulation slots (S.3). Version 10: `synth_set_effect` and `synth_schedule_tempo` (S.4).
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 13);
+        assert_eq!(ABI_VERSION, 14);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 

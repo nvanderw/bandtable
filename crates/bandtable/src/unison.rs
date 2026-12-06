@@ -95,6 +95,8 @@ pub(crate) struct Bank {
     spread: f32,
     /// How far the modulation slots have raised the pitch, in semitones.
     pitch_semitones: f32,
+    /// How far each copy's drift has moved its pitch, in cents.
+    drift_cents: [f32; MAX_COPIES],
 }
 
 /// One copy's sample from table `index`, or while the voice moves to another table, from the
@@ -124,6 +126,19 @@ impl Bank {
             detune_cents: 0.0,
             spread: 0.0,
             pitch_semitones: 0.0,
+            drift_cents: [0.0; MAX_COPIES],
+        }
+    }
+
+    /// Follows the drift of each copy's pitch, in cents: only a change retunes the copies.
+    pub(crate) fn set_drift(&mut self, cents: [f32; MAX_COPIES]) {
+        if cents
+            .iter()
+            .zip(&self.drift_cents)
+            .any(|(new, old)| new.to_bits() != old.to_bits())
+        {
+            self.drift_cents = cents;
+            self.tune();
         }
     }
 
@@ -150,6 +165,7 @@ impl Bank {
         self.detune_cents = config.detune_cents;
         self.spread = config.spread;
         self.pitch_semitones = 0.0;
+        self.drift_cents = [0.0; MAX_COPIES];
         self.place();
         self.tune();
     }
@@ -175,8 +191,14 @@ impl Bank {
     }
 
     fn tune(&mut self) {
-        for (index, oscillator) in self.oscillators.iter_mut().take(self.copies).enumerate() {
-            let cents = copy_position(self.copies, index) * self.detune_cents + self.pitch_semitones * 100.0;
+        for (index, (oscillator, drift)) in self
+            .oscillators
+            .iter_mut()
+            .zip(&self.drift_cents)
+            .take(self.copies)
+            .enumerate()
+        {
+            let cents = copy_position(self.copies, index) * self.detune_cents + self.pitch_semitones * 100.0 + drift;
             oscillator.set_frequency(self.frequency_hz * exp2f(cents / 1200.0), self.sample_rate);
         }
     }

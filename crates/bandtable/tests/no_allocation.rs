@@ -93,6 +93,8 @@ mod tests {
         .and_then(|patch| patch.with(66, 1.0))
         .and_then(|patch| patch.with(67, 0.3))
         .and_then(|patch| patch.with(68, 8.0))
+        // Drift at full amount (setting 109): a wander of every copy's pitch and of the cutoff.
+        .and_then(|patch| patch.with(109, 1.0))
         // A legato patch with a glide (settings 107 and 108): its notes move one voice, held in a stack.
         .and_then(|patch| patch.with(107, 2.0))
         .and_then(|patch| patch.with(108, 0.05))

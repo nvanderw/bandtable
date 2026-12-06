@@ -57,6 +57,8 @@ pub struct VoiceConfig {
     pub mode: VoiceMode,
     /// How long a legato note takes to glide to its pitch, in seconds.
     pub glide_seconds: f32,
+    /// How far each unison copy's pitch and the filter's cutoff wander, 0 to 1 (0 is none).
+    pub drift: f32,
     /// The resonant filter after the oscillator; off by default.
     pub filter: FilterConfig,
     /// The fade-out of a voice that is stolen, in seconds (2 ms avoids a click).
@@ -125,6 +127,7 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     unison: UnisonConfig::SINGLE,
     mode: VoiceMode::Poly,
     glide_seconds: 0.08,
+    drift: 0.0,
     filter: FilterConfig {
         mode: FilterMode::Off,
         cutoff_hz: 20_000.0,

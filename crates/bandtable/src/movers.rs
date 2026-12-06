@@ -3,12 +3,14 @@
 
 use libm::log2f;
 
+use crate::drift::Drift;
 use crate::envelope::{Adsr, AdsrConfig};
 use crate::glide::Glide;
 use crate::lfo::Lfo;
-use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SOURCE_COUNT, SlotConfig, Source, Target};
+use crate::modulation::{EG_COUNT, LFO_COUNT, SOURCE_COUNT, Source, Target};
 use crate::noise::Noise;
 use crate::router::{Offsets, Router, Sources};
+use crate::unison::MAX_COPIES;
 use crate::voice_config::VoiceConfig;
 
 /// How much of a uniform noise sample is mixed in at a noise amount of 1: its peak is 0.5.
@@ -35,6 +37,8 @@ pub(crate) struct Movers {
     router: Router,
     /// How far a legato note has moved the pitch from the note's own.
     glide: Glide,
+    /// The slow wander of each copy's pitch and of the cutoff.
+    drift: Drift,
     /// The envelopes that feed the level, as of the last [`Movers::refresh_feeds`].
     level_feeds: [bool; EG_COUNT],
     sample_rate: f32,
@@ -54,6 +58,7 @@ impl Movers {
             noise: Noise::unseeded(),
             router: Router::new(),
             glide: Glide::default(),
+            drift: Drift::new(sample_rate),
             level_feeds: [false; EG_COUNT],
             sample_rate,
             key: 0.0,
@@ -67,6 +72,7 @@ impl Movers {
     /// if the voice still rings), and the slots take their settings.
     pub(crate) fn start(&mut self, (seed, key): (u32, u32), config: &VoiceConfig, key_octaves: f32) {
         self.noise = Noise::new(seed, key);
+        self.drift.start((seed, key), config.drift);
         for lfo in &mut self.lfos {
             lfo.start(&mut self.noise);
         }
@@ -140,9 +146,14 @@ impl Movers {
         self.noise.next()
     }
 
-    /// The most the slots and the glide can raise the pitch, in semitones.
-    pub(crate) fn pitch_reach(&self, slots: &[SlotConfig; SLOT_COUNT]) -> f32 {
-        self.router.pitch_reach(slots) + self.glide.reach()
+    /// The most the slots, the glide and the drift can raise the pitch, in semitones.
+    pub(crate) fn pitch_reach(&self, config: &VoiceConfig) -> f32 {
+        self.router.pitch_reach(&config.slots) + self.glide.reach() + self.drift.reach(config.drift)
+    }
+
+    /// How far the drift has moved each copy's pitch, in cents.
+    pub(crate) const fn drift_cents(&self) -> [f32; MAX_COPIES] {
+        self.drift.cents()
     }
 
     /// Moves the pitch from the note's own frequency (`from_hz`) to `to_hz`, at once or over
@@ -183,6 +194,8 @@ impl Movers {
         set(&mut values, Source::Random, self.random);
         let mut offsets = self.router.step(&config.slots, rate, &Sources { values });
         offsets.pitch_semitones += self.glide.next();
+        self.drift.step(config.drift, rate);
+        offsets.cutoff_octaves += self.drift.cutoff();
         offsets
     }
 }

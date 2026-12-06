@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5 and S.7 done; S.8 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -139,7 +139,7 @@ played without aliasing:
 - [x] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [x] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
-- [ ] [S.8 Analog drift](#s8-analog-drift)
+- [x] [S.8 Analog drift](#s8-analog-drift)
 - [ ] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
 
 S.0 comes first and V.3 second. S.1 needs V.3. S.2 needs S.0. S.3 needs S.1 and S.2. S.4 needs S.0. S.5 and S.7 need S.3.
@@ -677,8 +677,15 @@ patch leaves a voice alone while another patch's note is stealing it, and holds 
 
 ### Acceptance
 
-- [ ] Properties: amount 0 is today's output bit for bit; the wander stays within its bound; same seed, same wander; copies
-      wander independently.
+- [x] Properties: amount 0 is today's output bit for bit (the golden audio is unchanged); the wander stays within its bound
+      (40 s of eight seeds); same seed, same wander; copies wander independently.
+
+**Done as built:** `drift.rs`; setting 109 (`drift`, in the Unison and glide module; appended), `ABI_VERSION` 14. The wander is
+moved every fourth sample, as the pitch is applied, so each step is at most about 0.16 cents, and its low-pass is 0.5 Hz at
+that rate. Its generator is its own (the synth's seed and the note's key, salted), so a note's noise and LFO draws are the
+same with drift on or off. The table for a note allows for the drift of its highest copy (a test: 1,300 Hz with a 50-cent
+unison and full drift takes the table of the copy 56 cents up). Not done: the cutoff's wander shares no part with a copy's
+(it has a channel of its own, as designed), so a one-copy voice drifts in pitch by its one channel.
 
 ## S.9 Presets and the check by ear
 

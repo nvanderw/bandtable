@@ -81,6 +81,12 @@ The rules for `mt-synth` and everything on the audio render path.
   semitones from the note's own frequency, added to the pitch the routes give: at once in Mono, linearly in log frequency
   over `glide` seconds in Legato, so it arrives on time whatever the interval. The band limit, the FM carrier and the
   unison all follow it; the filter's key tracking keeps the pitch the note started at. Poly patches never touch this.
+- **Analog drift** (`drift.rs`, `drift`): a slow, bounded wander of each unison copy's pitch (up to ±6 cents at 1) and of the
+  filter's cutoff (up to ⅙ octave). Each copy and the cutoff has a channel of white noise through a one-pole low-pass of
+  about 0.5 Hz, scaled so three standard deviations reach the bound and clamped to it, so the bound always holds. Its own
+  generator is seeded from the synth's seed and the note's key with a salt, so the wander is the same in the page and in
+  the download and never moves the noise or the LFOs' draws. At 0 nothing runs and the output is bit for bit what it was.
+  The table for the note allows for the drift of its highest copy.
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a
