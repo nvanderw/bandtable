@@ -1,25 +1,30 @@
-//! One voice: an oscillator, an amplitude envelope, a morph envelope with depth, and an LFO on
-//! the morph position.
+//! One voice: an oscillator, a filter, and the movers (envelopes, LFOs, modulation slots) that
+//! shape its sound.
 //!
 //! A voice plays its note with the settings of the note's patch, read from the synth's patch
 //! table while it renders, so a patch changed while the note sounds is heard at once
 //! (plans/player.md, P.7):
 //!
-//! - the wavetable position, the envelope depth and the LFO depth glide to their new values over
-//!   about [`SMOOTHING_SECONDS`], so a slider never clicks;
-//! - the LFO rate changes at once (its phase is continuous, so nothing jumps);
+//! - the wavetable position, the level and the other plain settings glide to their new values
+//!   over about [`SMOOTHING_SECONDS`], so a slider never clicks;
+//! - the LFO rates change at once (their phase is continuous, so nothing jumps);
 //! - the envelopes take new times from their next stage, and a held note glides to a new
 //!   sustain level (`Adsr::configure`).
+//!
+//! **What keeps a voice sounding.** The level is the sum of the level setting and what the slots
+//! add to it, so the envelopes routed to the level are the voice's amplitude: it sounds until
+//! the last of them has finished its release. With none routed, a note-off fades the voice out
+//! over a few milliseconds instead (`fades.rs`). A stolen voice fades out over its patch's steal fade.
 
 use libm::{exp2f, log2f};
 
 use crate::band::Band;
-use crate::envelope::Adsr;
 use crate::event_queue::NoteKey;
+use crate::fades::Fades;
 use crate::filter::{Coefficients, FilterConfig, FilterMode, MIN_CUTOFF_HZ, StereoFilter};
 use crate::finish::{level_and_balance, mix_noise};
 use crate::live::Live;
-use crate::movers::{Inputs, Movers};
+use crate::movers::{LevelFeed, Movers};
 pub(crate) use crate::note::NoteParams;
 use crate::note::Pending;
 use crate::oscillator::MAX_MORPH;
@@ -40,14 +45,13 @@ pub(crate) struct Voice {
     sample_rate: f32,
     /// The note's oscillators: one, or the copies of a unison.
     bank: Bank,
-    amplitude: Adsr,
-    morph_envelope: Adsr,
-    filter_envelope: Adsr,
     filter: StereoFilter,
     /// The note's distance from middle C in octaves, for key tracking.
     key_octaves: f32,
-    /// The LFOs, the noise and the modulation slots.
+    /// The envelopes, the LFOs, the noise and the modulation slots.
     movers: Movers,
+    /// The gate and the steal fades.
+    fades: Fades,
     /// The note's own frequency in hertz.
     base_hz: f32,
     /// The wavetable the note reads, and the switch to another while one runs.
@@ -71,16 +75,14 @@ pub(crate) struct Voice {
 }
 
 impl Voice {
-    pub(crate) fn new(config: VoiceConfig, sample_rate: f32) -> Self {
+    pub(crate) fn new(sample_rate: f32) -> Self {
         Self {
             sample_rate,
             bank: Bank::new(sample_rate),
-            amplitude: Adsr::new(config.amplitude, sample_rate),
-            morph_envelope: Adsr::new(config.morph_envelope, sample_rate),
-            filter_envelope: Adsr::new(config.filter.envelope, sample_rate),
             filter: StereoFilter::default(),
             key_octaves: 0.0,
             movers: Movers::new(sample_rate),
+            fades: Fades::new(sample_rate),
             base_hz: 0.0,
             band: Band::at(0),
             ticks: 0,
@@ -119,17 +121,15 @@ impl Voice {
         self.patch
     }
 
-    /// Takes the envelopes' times and the LFO rate from `config`, as of `version`.
+    /// Takes the envelopes' times and the LFO rates from `config`, as of `version`.
     fn adopt(&mut self, config: &VoiceConfig, version: u32) {
-        self.amplitude.configure(config.amplitude, self.sample_rate);
-        self.morph_envelope.configure(config.morph_envelope, self.sample_rate);
-        self.filter_envelope.configure(config.filter.envelope, self.sample_rate);
-        self.movers.set_rates(config);
+        self.movers.adopt(config, self.released);
+        self.movers.refresh_feeds(config);
         self.version = version;
     }
 
-    /// Starts a note on this voice with its patch's sound, from the current envelope level (no
-    /// click if it still rings).
+    /// Starts a note on this voice with its patch's sound. The envelopes start from zero: a
+    /// voice that was stolen has faded out, so nothing steps.
     pub(crate) fn start(&mut self, params: NoteParams, age: u64, patches: &PatchTable) {
         let config = patches.get(params.patch).voice;
         self.key = Some(params.key);
@@ -153,11 +153,8 @@ impl Voice {
         self.starts = self.starts.wrapping_add(1);
         self.key_octaves = log2f(params.frequency_hz.max(MIN_CUTOFF_HZ) / MIDDLE_C_HZ);
         self.movers.start((params.seed, params.key.0), &config, self.key_octaves);
-        self.amplitude.note_on();
-        self.morph_envelope.reset();
-        self.morph_envelope.note_on();
-        self.filter_envelope.reset();
-        self.filter_envelope.note_on();
+        self.movers.refresh_feeds(&config);
+        self.fades.restart();
         self.filter.reset();
     }
 
@@ -173,7 +170,7 @@ impl Voice {
             age,
             released: false,
         });
-        self.amplitude.release_over(fade * self.sample_rate);
+        self.fades.start_steal(fade * self.sample_rate);
     }
 
     /// Releases the note (or the pending note, if the voice is still fading out another).
@@ -182,20 +179,17 @@ impl Voice {
         if let Some(pending) = self.pending.as_mut() {
             pending.released = true;
         } else {
-            self.amplitude.note_off();
-            self.morph_envelope.note_off();
-            self.filter_envelope.note_off();
+            self.movers.release();
         }
     }
 
     /// Stops at once.
-    pub(crate) const fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.key = None;
         self.released = false;
         self.pending = None;
-        self.amplitude.reset();
-        self.morph_envelope.reset();
-        self.filter_envelope.reset();
+        self.fades.restart();
+        self.movers.reset();
     }
 
     /// Adds this voice's next samples to `left` and `right` (of the same length), with its patch's
@@ -209,6 +203,7 @@ impl Voice {
         let tables = tables.into();
         let mut fade = tables.leaving;
         let mut config = patches.get(self.patch).voice;
+        self.movers.refresh_feeds(&config);
         self.follow_band(tables.current, &config);
         for (out_left, out_right) in left.iter_mut().zip(right.iter_mut()) {
             let starts = self.starts;
@@ -236,7 +231,7 @@ impl Voice {
         if self.key.is_none() {
             return false;
         }
-        if !self.amplitude.is_idle() {
+        if !self.finished(config) {
             return true;
         }
         if self.begin_pending(patches) {
@@ -247,7 +242,19 @@ impl Voice {
         false
     }
 
-    /// Takes the patch's new envelope times and LFO rate, if it changed since they were taken.
+    /// Whether the note has faded out: a stolen voice when its fade is done, otherwise when the
+    /// envelopes on the level have all finished (or, with none, once a note-off has faded it).
+    fn finished(&self, config: &VoiceConfig) -> bool {
+        if self.fades.is_stealing() {
+            return self.fades.steal_done();
+        }
+        match self.movers.level_feed(config) {
+            LevelFeed::Envelopes { running } => !running,
+            LevelFeed::Gate => self.released && self.fades.gate_done(),
+        }
+    }
+
+    /// Takes the patch's new envelope times and LFO rates, if it changed since they were taken.
     fn follow(&mut self, patches: &PatchTable, config: &VoiceConfig) {
         let version = patches.version(self.patch);
         if version != self.version {
@@ -270,23 +277,13 @@ impl Voice {
     fn next_sample(&mut self, tables: &Wavetables, fade: Option<&Fade<'_>>, config: &VoiceConfig) -> [f32; 2] {
         self.live.glide(config, self.smoothing);
         self.bank.follow(self.live.unison_detune_cents, self.live.unison_spread);
-        let levels = [
-            self.amplitude.next_sample(),
-            self.morph_envelope.next_sample(),
-            self.filter_envelope.next_sample(),
-        ];
-        let inputs = Inputs {
-            envelopes: levels,
-            velocity: self.velocity,
-        };
-        let moved = self.movers.step(config, inputs, (tables.sine(), self.smoothing));
-        let (offsets, live) = (moved.offsets, self.live);
+        let offsets = self.movers.step(config, self.velocity, (tables.sine(), self.smoothing));
+        let live = self.live;
         if self.ticks & PITCH_PERIOD_MASK == 0 {
             self.bank.set_pitch(offsets.pitch_semitones);
         }
         self.ticks = self.ticks.wrapping_add(1);
-        let lfo = moved.lfo1 * live.lfo_depth;
-        let morph = (live.morph + live.morph_depth * levels[1] + lfo + offsets.wavetable).clamp(0.0, MAX_MORPH);
+        let morph = (live.morph + offsets.wavetable).clamp(0.0, MAX_MORPH);
         let shape = (morph, (live.pulse_width + offsets.pulse_width).clamp(0.05, 0.95));
         let [left, right] = self.bank.next((tables, fade), self.band.read(), shape);
         self.band.advance();
@@ -301,27 +298,21 @@ impl Voice {
             self.filter.reset();
             [left, right]
         } else {
-            self.filtered(
-                [left, right],
-                (levels[2], offsets.cutoff_octaves, offsets.resonance),
-                &config.filter,
-            )
+            self.filtered([left, right], (offsets.cutoff_octaves, offsets.resonance), &config.filter)
         };
-        let gain = self.velocity * (1.0 + offsets.level).clamp(0.0, 1.0);
-        level_and_balance([left, right], levels[0], gain, offsets.pan)
+        let level = (live.level + offsets.level).clamp(0.0, 1.0);
+        let gated = self.movers.level_feed(config) == LevelFeed::Gate;
+        let gain = self.velocity * self.fades.next(gated, self.released);
+        level_and_balance([left, right], level, gain, offsets.pan)
     }
 
     /// The two channels through the filter. The cutoff is summed in octaves (its setting, then
-    /// the key, the velocity, the envelope and the modulation slots) and converted to hertz once
-    /// per sample, and both channels use the one set of coefficients. A voice with one copy has
-    /// one signal: it is filtered once. `moved` is the envelope's level and what the slots add to
-    /// the cutoff, in octaves, and to the resonance.
-    fn filtered(&mut self, [left, right]: [f32; 2], moved: (f32, f32, f32), filter: &FilterConfig) -> [f32; 2] {
-        let (envelope_level, cutoff_octaves, resonance) = moved;
-        let octaves = filter.key_track * self.key_octaves
-            + filter.velocity_octaves * self.velocity
-            + filter.envelope_octaves * envelope_level
-            + cutoff_octaves;
+    /// the key, the velocity and the modulation slots) and converted to hertz once per sample, and
+    /// both channels use the one set of coefficients. A voice with one copy has one signal: it is
+    /// filtered once. `moved` is what the slots add to the cutoff, in octaves, and to the resonance.
+    fn filtered(&mut self, [left, right]: [f32; 2], moved: (f32, f32), filter: &FilterConfig) -> [f32; 2] {
+        let (cutoff_octaves, resonance) = moved;
+        let octaves = filter.key_track * self.key_octaves + filter.velocity_octaves * self.velocity + cutoff_octaves;
         let cutoff_hz = self.live.filter_cutoff_hz * exp2f(octaves);
         let coefficients = Coefficients::new(cutoff_hz, self.live.filter_resonance + resonance, self.sample_rate);
         self.filter
@@ -352,23 +343,20 @@ mod tests {
 
     const RATE: f32 = 8000.0;
 
+    /// The default voice with its wavetable position still: only the envelope on the level.
+    fn steady() -> VoiceConfig {
+        VoiceConfig::plain(VoiceConfig::default().envelopes[0].adsr)
+    }
+
     fn patches() -> PatchTable {
         PatchTable::new(Patch {
-            voice: VoiceConfig {
-                lfo_depth: 0.0,
-                ..VoiceConfig::default()
-            },
+            voice: VoiceConfig::default(),
             ..Patch::default()
         })
     }
 
     fn voice() -> (Voice, Wavetables, PatchTable) {
-        let table = patches();
-        (
-            Voice::new(table.get(PatchId::FIRST).voice, RATE),
-            Wavetables::default(),
-            table,
-        )
+        (Voice::new(RATE), Wavetables::default(), patches())
     }
 
     fn params(key: u32, frequency_hz: f32, tables: &Wavetables) -> NoteParams {
@@ -396,12 +384,7 @@ mod tests {
 
     /// A patch table whose patch has a filter of this mode and cutoff, on a bright saw wave.
     fn filtered(mode: FilterMode, cutoff_hz: f32) -> PatchTable {
-        let mut base = VoiceConfig {
-            morph: 3.0,
-            morph_depth: 0.0,
-            lfo_depth: 0.0,
-            ..VoiceConfig::default()
-        };
+        let mut base = VoiceConfig { morph: 3.0, ..steady() };
         base.filter.mode = mode;
         base.filter.cutoff_hz = cutoff_hz;
         PatchTable::new(Patch {
@@ -413,7 +396,7 @@ mod tests {
     /// The root-mean-square of a note's first half second through a filter.
     fn rms_through(table: &PatchTable, frequency_hz: f32) -> f32 {
         let tables = Wavetables::default();
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, frequency_hz, &tables), 0, table);
         let out = render(&mut voice, &tables, table, 4000);
         let energy: f32 = out.iter().skip(1000).map(|sample| sample * sample).sum();
@@ -440,7 +423,7 @@ mod tests {
     fn a_cutoff_moved_while_a_note_sounds_glides_there() {
         let tables = Wavetables::default();
         let mut table = filtered(FilterMode::LowPass, 3000.0);
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, 220.0, &tables), 0, &table);
         render(&mut voice, &tables, &table, 100);
         let mut moved = table.get(PatchId::FIRST);
@@ -465,7 +448,7 @@ mod tests {
         patch.voice.filter.key_track = 1.0;
         patch.voice.filter.velocity_octaves = 2.0;
         table.set(PatchId::FIRST, patch);
-        let mut voice = Voice::new(patch.voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, 523.251_13, &tables), 0, &table);
         assert!(
             (voice.key_octaves - 1.0).abs() < 1e-4,
@@ -482,7 +465,7 @@ mod tests {
     fn a_stolen_note_takes_the_table_for_its_copies_as_the_patch_is_when_it_starts() {
         let tables = Wavetables::default();
         let mut table = patches();
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, 440.0, &tables), 0, &table);
         // At 8 kHz, 1300 Hz still has three harmonics under Nyquist and a copy 3 % above has two.
         let stolen = params(2, 1300.0, &tables);
@@ -511,17 +494,12 @@ mod tests {
     fn routed(routes: &[(Source, f32, Target)], noise: f32) -> PatchTable {
         let mut voice = VoiceConfig {
             morph: 3.0,
-            morph_depth: 0.0,
-            lfo_depth: 0.0,
             noise,
-            ..VoiceConfig::default()
+            ..steady()
         };
-        for (slot, (source, amount, target)) in voice.slots.iter_mut().zip(routes) {
-            *slot = SlotConfig {
-                source: *source,
-                amount: *amount,
-                target: *target,
-            };
+        // Slot 0 keeps the envelope on the level; the routes under test take the others.
+        for (slot, (source, amount, target)) in voice.slots.iter_mut().skip(1).zip(routes) {
+            *slot = SlotConfig::new(*source, *amount, *target);
         }
         PatchTable::new(Patch {
             voice,
@@ -532,7 +510,7 @@ mod tests {
     /// A note's first stretch under a patch table, with the noise seed `seed`.
     fn play(table: &PatchTable, (key, seed): (u32, u32), frequency_hz: f32, count: usize) -> Vec<f32> {
         let tables = Wavetables::default();
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(
             NoteParams {
                 seed,
@@ -561,7 +539,7 @@ mod tests {
         for route in [
             (Source::None, 0.9, Target::Cutoff),
             (Source::Lfo1, 0.0, Target::Pitch),
-            (Source::FilterEnvelope, 0.0, Target::Level),
+            (Source::Eg2, 0.0, Target::Level),
         ] {
             let with = play(&routed(&[route], 0.0), (1, 1), 330.0, 1500);
             assert_eq!(
@@ -576,7 +554,7 @@ mod tests {
         mt_proptest::check!(
             "voice_routes_bounded",
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
-                s.usize_in(0, 8),
+                s.usize_in(0, 11),
                 s.i32_in(-1000, 1000),
                 s.usize_in(0, 7)
             )),
@@ -601,7 +579,7 @@ mod tests {
     fn the_table_follows_the_pitch_a_route_can_reach() {
         let tables = Wavetables::default();
         let table = routed(&[(Source::Velocity, 0.5, Target::Pitch)], 0.0);
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         let note = params(1, 1000.0, &tables);
         voice.start(note, 0, &table);
         assert_eq!(voice.band.index(), note.table_index);
@@ -617,7 +595,7 @@ mod tests {
         let tables = Wavetables::default();
         // 1.5 kHz at 8 kHz, raised by 24 semitones (a factor of four), is 6 kHz: past Nyquist (4 kHz).
         let table = routed(&[(Source::Velocity, 1.0, Target::Pitch)], 0.0);
-        let mut voice = Voice::new(table.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, 1500.0, &tables), 0, &table);
         render(&mut voice, &tables, &table, 10);
         assert_eq!(voice.band.index(), 0);
@@ -648,15 +626,11 @@ mod tests {
         let tables = Wavetables::default();
         let plain = routed(&[], 0.0);
         let mut table = plain;
-        let mut voice = Voice::new(plain.get(PatchId::FIRST).voice, RATE);
+        let mut voice = Voice::new(RATE);
         voice.start(params(1, 200.0, &tables), 0, &plain);
         let before = render(&mut voice, &tables, &table, 600);
         let mut patch = table.get(PatchId::FIRST);
-        patch.voice.slots[0] = SlotConfig {
-            source: Source::Velocity,
-            amount: 1.0,
-            target: Target::Pitch,
-        };
+        patch.voice.slots[1] = SlotConfig::new(Source::Velocity, 1.0, Target::Pitch);
         table.set(PatchId::FIRST, patch);
         let during = render(&mut voice, &tables, &table, 600);
         let step = |samples: &[f32]| {
@@ -688,6 +662,125 @@ mod tests {
         render(&mut voice, &tables, &table, 4000);
         assert!(voice.is_free());
         assert!(render(&mut voice, &tables, &table, 100).iter().all(|s| *s == 0.0));
+    }
+
+    /// A patch table for a voice playing `config`.
+    fn table_of(config: &VoiceConfig) -> PatchTable {
+        PatchTable::new(Patch {
+            voice: *config,
+            ..Patch::default()
+        })
+    }
+
+    #[test]
+    fn a_voice_with_no_envelope_on_its_level_is_gated_off_in_a_few_milliseconds() {
+        let mut config = VoiceConfig { level: 1.0, ..steady() };
+        config.slots[0] = SlotConfig::EMPTY;
+        let table = table_of(&config);
+        let (mut voice, tables) = (Voice::new(RATE), Wavetables::default());
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        // Held for as long as it is wanted: nothing moves its level.
+        let held = render(&mut voice, &tables, &table, 8000);
+        assert!(held.iter().skip(7000).any(|sample| sample.abs() > 0.05));
+        assert!(!voice.is_free());
+        voice.release();
+        // 5 ms at 8 kHz is 40 samples.
+        render(&mut voice, &tables, &table, 60);
+        assert!(voice.is_free());
+    }
+
+    #[test]
+    fn a_voice_whose_level_is_zero_with_nothing_routed_to_it_is_silent() {
+        let mut config = steady();
+        config.slots[0] = SlotConfig::EMPTY;
+        let table = table_of(&config);
+        let (mut voice, tables) = (Voice::new(RATE), Wavetables::default());
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        assert!(render(&mut voice, &tables, &table, 2000).iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn a_voice_lasts_until_the_longest_envelope_on_its_level_has_finished() {
+        let mut config = steady();
+        config.envelopes[1].on = true;
+        config.envelopes[1].adsr.release_seconds = 0.4;
+        config.slots[2] = SlotConfig::new(Source::Eg2, 0.5, Target::Level);
+        let table = table_of(&config);
+        let (mut voice, tables) = (Voice::new(RATE), Wavetables::default());
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        render(&mut voice, &tables, &table, 4000);
+        voice.release();
+        // Envelope 1 releases in 0.25 s (2000 samples), envelope 2 in 0.4 s (3200).
+        render(&mut voice, &tables, &table, 2400);
+        assert!(!voice.is_free(), "envelope 2 still runs");
+        render(&mut voice, &tables, &table, 1200);
+        assert!(voice.is_free());
+    }
+
+    #[test]
+    fn a_fifth_of_an_envelope_moves_the_wavetable_a_fifth_as_far() {
+        let mut full = steady();
+        full.slots[1] = SlotConfig::new(Source::Eg1, 1.0, Target::Wavetable);
+        let mut fifth = steady();
+        fifth.slots[1] = SlotConfig::new(Source::Eg1, 0.2, Target::Wavetable);
+        let tables = Wavetables::default();
+        let positions = |config: VoiceConfig| {
+            let table = table_of(&config);
+            let mut voice = Voice::new(RATE);
+            voice.start(params(1, 220.0, &tables), 0, &table);
+            render(&mut voice, &tables, &table, 600);
+            // The position the oscillator reads: the setting plus what the slot adds.
+            let offsets = voice.movers.step(&config, 1.0, (tables.sine(), voice.smoothing));
+            offsets.wavetable
+        };
+        let (big, small) = (positions(full), positions(fifth));
+        assert!(big > 0.1 && (small - big * 0.2).abs() < 1e-4, "{big} vs {small}");
+    }
+
+    #[test]
+    fn an_envelope_switched_on_while_a_note_is_held_starts_and_one_switched_off_stops() {
+        let mut table = table_of(&steady());
+        let (mut voice, tables) = (Voice::new(RATE), Wavetables::default());
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        render(&mut voice, &tables, &table, 1000);
+        let mut patch = table.get(PatchId::FIRST);
+        patch.voice.envelopes[1].on = true;
+        patch.voice.slots[2] = SlotConfig::new(Source::Eg2, 1.0, Target::Noise);
+        table.set(PatchId::FIRST, patch);
+        render(&mut voice, &tables, &table, 2000);
+        let rate = voice.smoothing;
+        let held = voice.movers.step(&patch.voice, 1.0, (tables.sine(), rate)).noise;
+        // Envelope 2 started when it was switched on: it is partway down its decay to one half.
+        assert!(held > 0.5 && held < 1.0, "{held}");
+        patch.voice.envelopes[1].on = false;
+        table.set(PatchId::FIRST, patch);
+        // It releases rather than stepping to zero, and is gone once the release has run (0.2 s).
+        render(&mut voice, &tables, &table, 10);
+        let falling = voice.movers.step(&patch.voice, 1.0, (tables.sine(), rate)).noise;
+        assert!(falling > 0.0 && falling < held, "{falling}");
+        render(&mut voice, &tables, &table, 3000);
+        let off = voice.movers.step(&patch.voice, 1.0, (tables.sine(), rate)).noise;
+        assert!(off.abs() < f32::EPSILON, "{off}");
+        assert!(!voice.is_free());
+    }
+
+    #[test]
+    fn an_envelope_that_is_off_does_not_hold_the_level_so_the_voice_is_gated_instead() {
+        let mut config = VoiceConfig { level: 1.0, ..steady() };
+        config.envelopes[0].on = false;
+        config.envelopes[1].on = false;
+        config.slots[0] = SlotConfig::new(Source::Eg2, 1.0, Target::Level);
+        let table = table_of(&config);
+        let (mut voice, tables) = (Voice::new(RATE), Wavetables::default());
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        assert!(
+            render(&mut voice, &tables, &table, 2000)
+                .iter()
+                .any(|sample| sample.abs() > 0.05)
+        );
+        voice.release();
+        render(&mut voice, &tables, &table, 100);
+        assert!(voice.is_free());
     }
 
     #[test]
@@ -738,9 +831,8 @@ mod tests {
         let (mut voice, tables, mut table) = voice();
         let steady = Patch {
             voice: VoiceConfig {
-                morph_depth: 0.0,
-                amplitude: AdsrConfig::GATE,
-                ..table.get(PatchId::FIRST).voice
+                morph: 0.4,
+                ..VoiceConfig::plain(AdsrConfig::GATE)
             },
             ..table.get(PatchId::FIRST)
         };
@@ -784,7 +876,7 @@ mod tests {
         render(&mut short, &tables, &quick, 1000);
         // While the note is held, its patch's release becomes 10 ms.
         let mut fast = quick.get(PatchId::FIRST);
-        fast.voice.amplitude.release_seconds = 0.01;
+        fast.voice.envelopes[0].adsr.release_seconds = 0.01;
         quick.set(PatchId::FIRST, fast);
         render(&mut short, &tables, &quick, 10);
         long.release();

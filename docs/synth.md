@@ -8,22 +8,22 @@ The rules for `mt-synth` and everything on the audio render path.
   and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ, so a
   centred voice is −3 dB on each side. A host gives each musical voice its own patch, so the two hands of a piano piece can differ; only a score with more voices than patches (a symphony) is gathered by part (staff or instrument), the voices of one part sharing a patch (`mt_playback::playback::PatchLayout`).
 
-- **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (wavetable position, envelope depth, LFO, both
-  envelopes). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
+- **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (the wavetable position, level, noise, pulse
+  width, filter and unison, up to four envelopes and four LFOs, and sixteen modulation slots). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
   addresses settings by its numbers and `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is
   never added anywhere else first. A setting's scale is linear, logarithmic, integer or a choice; the last two take whole
   numbers only (`Patch::with` refuses any other), and a choice's labels are written by codegen, so the page shows it as a
   segmented control without hard-coding a label.
 
-- **An envelope's decay and release are linear or exponential** (`amp_curve`, `morph_curve`). Linear is today's sound bit for
+- **An envelope's decay and release are linear or exponential** (`eg1_curve` … `eg4_curve`). Linear is today's sound bit for
   bit. Exponential falls by equal decibels per sample (a string's decay) and ends at the −80 dB floor: the decay at the
   sustain level, the release at silence. The attack stays linear, and a retrigger starts from the current level either way.
 
 - **The filter** (`filter_*`, `mt-synth/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin, *The Art
   of VA Filter Design*, ch. 4; Simper's arrangement): low-pass, band-pass or high-pass, one per voice, after the oscillator
-  and before the loudness envelope. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
-  setting, key tracking from the frequency the synth receives relative to middle C, velocity, the filter's own envelope)
-  and converted to hertz once per sample, clamped to [20 Hz, 0.45 × the sample rate]. The cutoff and resonance glide over
+  and before the level. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
+  setting, key tracking from the frequency the synth receives relative to middle C, velocity, what the modulation slots add;
+  a filter envelope is an envelope routed to the cutoff) and converted to hertz once per sample, clamped to [20 Hz, 0.45 × the sample rate]. The cutoff and resonance glide over
   the smoothing time like the wavetable position. The trapezoidal form is the analog filter at a pre-warped cutoff, so the
   response the editor draws (`synth_filter_response`, the same code path as the page's other previews) is the analytic one,
   and a test holds it to the rendered filter within 0.5 dB.
@@ -47,14 +47,24 @@ The rules for `mt-synth` and everything on the audio render path.
 - **Noise and modulation** (`noise.rs`, `lfo.rs`, `modulation.rs`, `router.rs`, `movers.rs`). `noise` mixes white noise (xoshiro128**,
   Blackman & Vigna 2018) with the oscillator before the filter. A note's generator is seeded from `SynthConfig::seed` and the
   note's key alone, never from the pool voice it lands in or the frame it is scheduled at, so a score has the same noise in
-  the page, in the download and under a smaller pool. LFO 1 has a shape (sine, triangle, square, saw, sample and hold, which
-  draws from the note's generator); LFO 2 has a rate, a shape and a fade-in.
-  Six slots route a source (an envelope, an LFO, velocity, the key, a value drawn once per note) to a target (pitch,
-  wavetable, pulse width, cutoff, resonance, noise, level, pan) by a signed amount; `SOURCES` and `TARGETS` are tables in Rust,
+  the page, in the download and under a smaller pool. **Nothing is wired in.** A patch has up to four envelopes
+  (`eg1_*` … `eg4_*`: attack, decay, sustain, release, curve) and four LFOs (`lfo1_*` … `lfo4_*`: rate, shape, fade-in), each
+  with an `_on` switch; one that is off is 0 and costs nothing. An LFO's shape is sine, triangle, square, saw, or sample and
+  hold, which draws from the note's generator.
+  Sixteen slots route a source (an envelope, an LFO, velocity, the key, a value drawn once per note) to a target (pitch,
+  wavetable, pulse width, cutoff, resonance, noise, level, pan) by a signed amount, so any source can feed any target by any
+  share (a fifth of an envelope is an amount of 0.2). The default patch is one envelope routed to the level and, a little, to
+  the wavetable position. `SOURCES` and `TARGETS` are tables in Rust,
   written by codegen with their labels, units and full scales. Each source is computed once per sample and each target is a
   sum, clamped into range after it. A slot with no source or an amount of zero adds nothing, bit for bit. An amount glides;
   when a slot's source or target changes while a note sounds, the amount ramps to zero, the routing switches and it ramps
   back, so a change never steps. The routing has one level: sources move settings, never other sources.
+- **The level is the amplitude, and what keeps a voice sounding.** The output level is the `level` setting plus what the slots
+  add to it (clamped to 0 – 1), times the velocity. The default `level` is 0, so a voice is silent unless something raises
+  it: envelope 1 is routed to it. A voice sounds, after a note-off, until every envelope routed to the level has finished its
+  release. With none routed, the note-off fades the voice out over 5 ms instead (`fades.rs`), so a drone patch ends without a
+  click. A voice that a new note steals fades out over its patch's steal fade (2 ms), and the new note's envelopes start from
+  zero.
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a

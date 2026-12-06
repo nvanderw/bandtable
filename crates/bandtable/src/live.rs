@@ -7,8 +7,7 @@ use crate::voice_config::VoiceConfig;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Live {
     pub(crate) morph: f32,
-    pub(crate) morph_depth: f32,
-    pub(crate) lfo_depth: f32,
+    pub(crate) level: f32,
     pub(crate) filter_cutoff_hz: f32,
     pub(crate) filter_resonance: f32,
     pub(crate) pulse_width: f32,
@@ -22,8 +21,7 @@ impl Live {
     pub(crate) const fn at(config: &VoiceConfig) -> Self {
         Self {
             morph: config.morph,
-            morph_depth: config.morph_depth,
-            lfo_depth: config.lfo_depth,
+            level: config.level,
             filter_cutoff_hz: config.filter.cutoff_hz,
             filter_resonance: config.filter.resonance,
             pulse_width: config.pulse_width,
@@ -36,8 +34,7 @@ impl Live {
     /// Moves every value `rate` of the way to `config`'s.
     pub(crate) fn glide(&mut self, config: &VoiceConfig, rate: f32) {
         self.morph += (config.morph - self.morph) * rate;
-        self.morph_depth += (config.morph_depth - self.morph_depth) * rate;
-        self.lfo_depth += (config.lfo_depth - self.lfo_depth) * rate;
+        self.level += (config.level - self.level) * rate;
         self.filter_cutoff_hz += (config.filter.cutoff_hz - self.filter_cutoff_hz) * rate;
         self.filter_resonance += (config.filter.resonance - self.filter_resonance) * rate;
         self.pulse_width += (config.pulse_width - self.pulse_width) * rate;

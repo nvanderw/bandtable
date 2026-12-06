@@ -10,7 +10,6 @@ use alloc::vec::Vec;
 use crate::event_queue::NoteKey;
 use crate::patch::{PatchId, PatchTable};
 use crate::voice::{NoteParams, Voice};
-use crate::voice_config::VoiceConfig;
 use crate::wavetable::TableSet;
 
 /// What a voice holds, for observation and tests.
@@ -42,10 +41,10 @@ pub struct VoicePool {
 }
 
 impl VoicePool {
-    /// `count` free voices with this sound. This allocates.
+    /// `count` free voices. This allocates.
     #[must_use]
-    pub fn new(count: usize, config: VoiceConfig, sample_rate: f32) -> Self {
-        let voices = (0..count).map(|_| Voice::new(config, sample_rate)).collect();
+    pub fn new(count: usize, sample_rate: f32) -> Self {
+        let voices = (0..count).map(|_| Voice::new(sample_rate)).collect();
         Self { voices, next_age: 0 }
     }
 
@@ -169,7 +168,7 @@ mod tests {
     const RATE: f32 = 8000.0;
 
     fn pool(count: usize) -> (VoicePool, Wavetables) {
-        (VoicePool::new(count, VoiceConfig::default(), RATE), Wavetables::default())
+        (VoicePool::new(count, RATE), Wavetables::default())
     }
 
     fn params(key: u32, tables: &Wavetables) -> NoteParams {

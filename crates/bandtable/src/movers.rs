@@ -1,8 +1,9 @@
-//! What moves a voice's settings besides its envelopes: two LFOs, the note's noise, and the
-//! modulation slots that route sources to targets (`modulation.rs`).
+//! What moves a voice's settings: its envelopes, its LFOs, the note's noise, and the modulation
+//! slots that route all of them to targets (`modulation.rs`).
 
+use crate::envelope::{Adsr, AdsrConfig};
 use crate::lfo::Lfo;
-use crate::modulation::{SLOT_COUNT, SlotConfig};
+use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SOURCE_COUNT, SlotConfig, Source, Target};
 use crate::noise::Noise;
 use crate::router::{Offsets, Router, Sources};
 use crate::voice_config::VoiceConfig;
@@ -10,47 +11,44 @@ use crate::voice_config::VoiceConfig;
 /// How much of a uniform noise sample is mixed in at a noise amount of 1: its peak is 0.5.
 pub(crate) const NOISE_GAIN: f32 = 0.5;
 
-/// What one sample of the movers gives the voice.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Moved {
-    /// What the slots add to each target.
-    pub(crate) offsets: Offsets,
-    /// LFO 1, −1 to 1, for its built-in route to the wavetable position.
-    pub(crate) lfo1: f32,
+/// Whether envelopes keep the voice sounding.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LevelFeed {
+    /// No envelope feeds the level: the voice sounds until a note-off fades it out.
+    Gate,
+    /// Some envelope feeds the level, and the voice sounds while one of them runs.
+    Envelopes {
+        /// Whether one of them is still running.
+        running: bool,
+    },
 }
 
-/// The envelope levels and the note's own values the sources are made from.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Inputs {
-    /// The loudness, wavetable and filter envelopes, 0 to 1.
-    pub(crate) envelopes: [f32; 3],
-    /// The velocity, 0 to 1.
-    pub(crate) velocity: f32,
-}
-
-/// The LFOs, noise and routing of one voice.
+/// The envelopes, LFOs, noise and routing of one voice.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Movers {
-    lfo1: Lfo,
-    lfo2: Lfo,
+    envelopes: [Adsr; EG_COUNT],
+    lfos: [Lfo; LFO_COUNT],
     noise: Noise,
     router: Router,
+    /// The envelopes that feed the level, as of the last [`Movers::refresh_feeds`].
+    level_feeds: [bool; EG_COUNT],
     sample_rate: f32,
     /// The key source: octaves from middle C divided by 4, from −1 to 1.
     key: f32,
     /// A value drawn once for the note.
     random: f32,
-    /// Seconds since the note started, for LFO 2's fade-in.
+    /// Seconds since the note started, for the LFOs' fade-in.
     age_seconds: f32,
 }
 
 impl Movers {
-    pub(crate) const fn new(sample_rate: f32) -> Self {
+    pub(crate) fn new(sample_rate: f32) -> Self {
         Self {
-            lfo1: Lfo::new(),
-            lfo2: Lfo::new(),
+            envelopes: [Adsr::new(AdsrConfig::GATE, sample_rate); EG_COUNT],
+            lfos: [Lfo::new(); LFO_COUNT],
             noise: Noise::unseeded(),
             router: Router::new(),
+            level_feeds: [false; EG_COUNT],
             sample_rate,
             key: 0.0,
             random: 0.0,
@@ -59,22 +57,75 @@ impl Movers {
     }
 
     /// Starts a note: the generator is seeded from the synth's seed and the note's key alone, the
-    /// LFOs restart, and the slots take their settings.
+    /// LFOs restart, the envelopes that are on start their attacks from where they are (no click
+    /// if the voice still rings), and the slots take their settings.
     pub(crate) fn start(&mut self, (seed, key): (u32, u32), config: &VoiceConfig, key_octaves: f32) {
         self.noise = Noise::new(seed, key);
-        self.lfo1.start(&mut self.noise);
-        self.lfo2.start(&mut self.noise);
+        for lfo in &mut self.lfos {
+            lfo.start(&mut self.noise);
+        }
         self.random = self.noise.next();
         self.router.start(&config.slots);
-        self.set_rates(config);
         self.key = (key_octaves / 4.0).clamp(-1.0, 1.0);
         self.age_seconds = 0.0;
+        self.reset();
+        self.adopt(config, false);
     }
 
-    /// Takes the LFOs' rates (their phase is continuous, so nothing jumps).
-    pub(crate) fn set_rates(&mut self, config: &VoiceConfig) {
-        self.lfo1.set_rate(config.lfo_rate_hz, self.sample_rate);
-        self.lfo2.set_rate(config.lfo2.rate_hz, self.sample_rate);
+    /// Takes the envelopes' times and the LFOs' rates (their phase is continuous, so nothing
+    /// jumps). An envelope switched on while a note is held starts; one switched off stops.
+    pub(crate) fn adopt(&mut self, config: &VoiceConfig, released: bool) {
+        for (envelope, setting) in self.envelopes.iter_mut().zip(&config.envelopes) {
+            envelope.configure(setting.adsr, self.sample_rate);
+            if !setting.on {
+                // Released, not cut: its routes are fading out, and a step would click.
+                envelope.note_off();
+            } else if envelope.is_idle() && !released {
+                envelope.note_on();
+            }
+        }
+        for (lfo, setting) in self.lfos.iter_mut().zip(&config.lfos) {
+            lfo.set_rate(setting.lfo.rate_hz, self.sample_rate);
+        }
+    }
+
+    /// Releases every envelope from where it is.
+    pub(crate) fn release(&mut self) {
+        for envelope in &mut self.envelopes {
+            envelope.note_off();
+        }
+    }
+
+    /// Stops every envelope at once and silently.
+    pub(crate) fn reset(&mut self) {
+        for envelope in &mut self.envelopes {
+            envelope.reset();
+        }
+    }
+
+    /// Takes note of which envelopes feed the level, from the slots as they are and as they are
+    /// set. Done once per segment: the routing changes slowly, and looking costs a pass over the slots.
+    pub(crate) fn refresh_feeds(&mut self, config: &VoiceConfig) {
+        self.level_feeds = self.router.envelopes_to(&config.slots, Target::Level);
+    }
+
+    /// What keeps the voice sounding: the envelopes routed to the level, or nothing.
+    pub(crate) fn level_feed(&self, config: &VoiceConfig) -> LevelFeed {
+        // An envelope that is off and has finished feeds nothing; one that is off but still
+        // releasing (it was just removed) still does, until it is done.
+        let mut feeding = self
+            .level_feeds
+            .iter()
+            .zip(&self.envelopes)
+            .zip(&config.envelopes)
+            .filter(|((feeds, envelope), setting)| **feeds && (setting.on || !envelope.is_idle()))
+            .peekable();
+        if feeding.peek().is_none() {
+            return LevelFeed::Gate;
+        }
+        LevelFeed::Envelopes {
+            running: feeding.any(|((_, envelope), _)| !envelope.is_idle()),
+        }
     }
 
     /// The next white noise sample, −1 to 1.
@@ -87,27 +138,51 @@ impl Movers {
         self.router.pitch_reach(slots)
     }
 
-    /// Moves the LFOs and the slots one sample. `rate` is how far an amount glides each sample.
-    pub(crate) fn step(&mut self, config: &VoiceConfig, inputs: Inputs, (sine, rate): (&[f32], f32)) -> Moved {
-        let lfo1 = self.lfo1.next(config.lfo_shape, sine, &mut self.noise);
-        let fade = config.lfo2.fade_seconds;
-        let fade_gain = if fade > 0.0 { (self.age_seconds / fade).min(1.0) } else { 1.0 };
-        self.age_seconds += 1.0 / self.sample_rate;
-        let lfo2 = self.lfo2.next(config.lfo2.shape, sine, &mut self.noise) * fade_gain;
-        let [loudness, wavetable, filter] = inputs.envelopes;
-        let sources = Sources {
-            loudness,
-            wavetable,
-            filter,
-            lfo1,
-            lfo2,
-            velocity: inputs.velocity,
-            key: self.key,
-            random: self.random,
-        };
-        Moved {
-            offsets: self.router.step(&config.slots, rate, &sources),
-            lfo1,
+    /// Moves the envelopes, the LFOs and the slots one sample, and gives what the slots add to
+    /// each target. `rate` is how far an amount glides each sample.
+    pub(crate) fn step(&mut self, config: &VoiceConfig, velocity: f32, (sine, rate): (&[f32], f32)) -> Offsets {
+        let mut values = [0.0; SOURCE_COUNT];
+        let envelope_sources = Source::ALL.iter().skip(1);
+        for ((envelope, setting), source) in self.envelopes.iter_mut().zip(&config.envelopes).zip(envelope_sources) {
+            // An envelope that was just switched off runs out its release instead of stepping to 0.
+            if setting.on || !envelope.is_idle() {
+                set(&mut values, *source, envelope.next_sample());
+            }
         }
+        let age = self.age_seconds;
+        self.age_seconds += 1.0 / self.sample_rate;
+        let lfo_sources = Source::ALL.iter().skip(1 + EG_COUNT);
+        for ((lfo, setting), source) in self.lfos.iter_mut().zip(&config.lfos).zip(lfo_sources) {
+            if setting.on {
+                set(
+                    &mut values,
+                    *source,
+                    faded(
+                        lfo.next(setting.lfo.shape, sine, &mut self.noise),
+                        setting.lfo.fade_seconds,
+                        age,
+                    ),
+                );
+            }
+        }
+        set(&mut values, Source::Velocity, velocity);
+        set(&mut values, Source::Key, self.key);
+        set(&mut values, Source::Random, self.random);
+        self.router.step(&config.slots, rate, &Sources { values })
+    }
+}
+
+/// An LFO's value after its fade-in: it comes in linearly over `fade_seconds` from the note's start.
+fn faded(value: f32, fade_seconds: f32, age_seconds: f32) -> f32 {
+    if fade_seconds > 0.0 {
+        value * (age_seconds / fade_seconds).min(1.0)
+    } else {
+        value
+    }
+}
+
+fn set(values: &mut [f32; SOURCE_COUNT], source: Source, value: f32) {
+    if let Some(slot) = values.get_mut(source.index()) {
+        *slot = value;
     }
 }

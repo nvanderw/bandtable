@@ -35,24 +35,34 @@ impl Scale {
 /// Which part of the sound a setting shapes, for grouping controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    /// Level and place in the stereo image.
+    /// Gain, pan and the effect sends: a voice's mixer strip.
     Mix,
-    /// The wavetable position and how the morph envelope moves it.
+    /// The wavetable position, the pulse width and the noise.
     Wave,
-    /// The envelope that moves the wavetable position.
-    MorphEnvelope,
-    /// The resonant filter and the envelope that moves its cutoff.
+    /// The output level, which the envelopes routed to it move.
+    Level,
+    /// The resonant filter.
     Filter,
     /// The copies of a note: how many, how far apart in pitch, how wide.
     Unison,
-    /// The second LFO, which only the modulation slots use.
-    Lfo2,
     /// The modulation slots.
     Modulation,
-    /// The low-frequency oscillator on the wavetable position.
-    Lfo,
-    /// The loudness envelope.
-    Amplitude,
+    /// Envelope 1.
+    Eg1,
+    /// Envelope 2.
+    Eg2,
+    /// Envelope 3.
+    Eg3,
+    /// Envelope 4.
+    Eg4,
+    /// LFO 1.
+    Lfo1,
+    /// LFO 2.
+    Lfo2,
+    /// LFO 3.
+    Lfo3,
+    /// LFO 4.
+    Lfo4,
     /// The chorus (an effect, not a voice's setting).
     Chorus,
     /// The delay (an effect, not a voice's setting).
@@ -61,16 +71,21 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 16] = [
         Self::Mix,
         Self::Wave,
+        Self::Level,
         Self::Unison,
         Self::Filter,
-        Self::Lfo,
+        Self::Eg1,
+        Self::Eg2,
+        Self::Eg3,
+        Self::Eg4,
+        Self::Lfo1,
         Self::Lfo2,
+        Self::Lfo3,
+        Self::Lfo4,
         Self::Modulation,
-        Self::Amplitude,
-        Self::MorphEnvelope,
         Self::Chorus,
         Self::Delay,
     ];
@@ -81,13 +96,18 @@ impl Group {
         match self {
             Self::Mix => "mix",
             Self::Wave => "wave",
-            Self::MorphEnvelope => "morph_envelope",
-            Self::Lfo => "lfo",
-            Self::Amplitude => "amplitude",
+            Self::Level => "level",
             Self::Filter => "filter",
             Self::Unison => "unison",
-            Self::Lfo2 => "lfo2",
             Self::Modulation => "modulation",
+            Self::Eg1 => "eg1",
+            Self::Eg2 => "eg2",
+            Self::Eg3 => "eg3",
+            Self::Eg4 => "eg4",
+            Self::Lfo1 => "lfo1",
+            Self::Lfo2 => "lfo2",
+            Self::Lfo3 => "lfo3",
+            Self::Lfo4 => "lfo4",
             Self::Chorus => "chorus",
             Self::Delay => "delay",
         }
@@ -99,13 +119,18 @@ impl Group {
         match self {
             Self::Mix => "Output",
             Self::Wave => "Wave",
-            Self::MorphEnvelope => "Wavetable envelope",
-            Self::Lfo => "LFO",
-            Self::Amplitude => "Loudness envelope",
+            Self::Level => "Level",
             Self::Filter => "Filter",
             Self::Unison => "Unison",
-            Self::Lfo2 => "LFO 2",
             Self::Modulation => "Modulation",
+            Self::Eg1 => "Envelope 1",
+            Self::Eg2 => "Envelope 2",
+            Self::Eg3 => "Envelope 3",
+            Self::Eg4 => "Envelope 4",
+            Self::Lfo1 => "LFO 1",
+            Self::Lfo2 => "LFO 2",
+            Self::Lfo3 => "LFO 3",
+            Self::Lfo4 => "LFO 4",
             Self::Chorus => "Chorus",
             Self::Delay => "Delay",
         }

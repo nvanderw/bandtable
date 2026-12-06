@@ -147,6 +147,10 @@ pub(crate) struct PatchTable {
 
 impl PatchTable {
     /// Every patch set to `initial`, with gains settled at `initial.bus_gains()`.
+    #[expect(
+        clippy::large_types_passed_by_value,
+        reason = "copied into the table once, when the synth is built"
+    )]
     pub(crate) fn new(initial: Patch) -> Self {
         Self {
             patches: [initial; PATCH_COUNT],
@@ -166,6 +170,10 @@ impl PatchTable {
     }
 
     /// Replaces a patch, aims its smoothed channel gains at the new target, and moves its version on.
+    #[expect(
+        clippy::large_types_passed_by_value,
+        reason = "copied into the table once, on a change of a control"
+    )]
     pub(crate) fn set(&mut self, id: PatchId, patch: Patch) {
         let index = id.index();
         if let (Some(slot), Some(version), Some(gains)) = (
@@ -273,7 +281,7 @@ mod tests {
             ..Patch::default()
         };
         let mut slow_attack = Patch::default();
-        slow_attack.voice.amplitude.attack_seconds = 9.0;
+        slow_attack.voice.envelopes[0].adsr.attack_seconds = 9.0;
         for bad in [
             mixed(-0.1, 0.0),
             mixed(2.5, 0.0),

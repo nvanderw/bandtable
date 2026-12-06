@@ -7,8 +7,6 @@
 
 use libm::{powf, sqrtf, tanf};
 
-use crate::envelope::AdsrConfig;
-
 /// The lowest cutoff, in hertz.
 pub(crate) const MIN_CUTOFF_HZ: f32 = 20.0;
 
@@ -80,10 +78,6 @@ pub struct FilterConfig {
     pub key_track: f32,
     /// How many octaves a velocity of 1 moves the cutoff.
     pub velocity_octaves: f32,
-    /// The filter's own envelope.
-    pub envelope: AdsrConfig,
-    /// How many octaves the envelope (0 to 1) moves the cutoff; negative closes the filter as it rises.
-    pub envelope_octaves: f32,
 }
 
 /// The damping `k` (the reciprocal of the quality factor) of a resonance from 0 to 1.

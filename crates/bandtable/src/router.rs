@@ -5,34 +5,17 @@
 //! note sounds, the amount ramps to zero, the routing switches, and it ramps back, so a change of
 //! routing never steps. A new note starts at its settings.
 
-use crate::modulation::{SLOT_COUNT, SlotConfig, Source, Target};
+use crate::modulation::{EG_COUNT, SLOT_COUNT, SOURCE_COUNT, SlotConfig, Source, Target};
 
-/// The values of the sources at one sample.
+/// The values of the sources at one sample, in the order of [`Source::ALL`].
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sources {
-    pub(crate) loudness: f32,
-    pub(crate) wavetable: f32,
-    pub(crate) filter: f32,
-    pub(crate) lfo1: f32,
-    pub(crate) lfo2: f32,
-    pub(crate) velocity: f32,
-    pub(crate) key: f32,
-    pub(crate) random: f32,
+    pub(crate) values: [f32; SOURCE_COUNT],
 }
 
 impl Sources {
-    const fn get(&self, source: Source) -> f32 {
-        match source {
-            Source::None => 0.0,
-            Source::LoudnessEnvelope => self.loudness,
-            Source::WavetableEnvelope => self.wavetable,
-            Source::FilterEnvelope => self.filter,
-            Source::Lfo1 => self.lfo1,
-            Source::Lfo2 => self.lfo2,
-            Source::Velocity => self.velocity,
-            Source::Key => self.key,
-            Source::Random => self.random,
-        }
+    fn get(&self, source: Source) -> f32 {
+        self.values.get(source.index()).copied().unwrap_or(0.0)
     }
 }
 
@@ -119,6 +102,24 @@ impl Router {
             })
             .map(|(state, slot)| state.amount.abs().max(slot.amount.abs()) * Target::Pitch.full_scale())
             .fold(0.0, |total, reach| total + reach)
+    }
+
+    /// Which envelopes feed `target`, as the slots are and as they are set: an envelope counts
+    /// when a slot routes it there with an amount that is not zero.
+    pub(crate) fn envelopes_to(&self, config: &[SlotConfig; SLOT_COUNT], target: Target) -> [bool; EG_COUNT] {
+        let mut feeds = [false; EG_COUNT];
+        let routed = self
+            .slots
+            .iter()
+            .map(|state| (state.source, state.target, state.amount))
+            .chain(config.iter().map(|slot| (slot.source, slot.target, slot.amount)));
+        for (source, aimed, amount) in routed {
+            let envelope = source.envelope().and_then(|position| feeds.get_mut(position));
+            if let Some(feed) = envelope.filter(|_| aimed == target && amount.abs() > 0.0) {
+                *feed = true;
+            }
+        }
+        feeds
     }
 
     /// Moves every slot one sample and returns what they add. `rate` is the share of the distance

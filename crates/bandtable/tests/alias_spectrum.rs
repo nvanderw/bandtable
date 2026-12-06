@@ -42,22 +42,18 @@ mod tests {
         };
         VoiceConfig {
             morph,
-            morph_depth: 0.0,
-            morph_envelope: flat,
-            lfo_depth: 0.0,
-            amplitude: flat,
-            ..VoiceConfig::default()
+            ..VoiceConfig::plain(flat)
         }
     }
 
-    fn render_tone(frequency_hz: f32, voice: VoiceConfig, kernel: Kernel) -> Vec<f32> {
+    fn render_tone(frequency_hz: f32, voice: &VoiceConfig, kernel: Kernel) -> Vec<f32> {
         let config = SynthConfig {
             voices: 1,
             queue_capacity: 4,
             // Below the limiter's threshold, so it never turns the tone down: what is measured is
             // the oscillator alone.
             master_gain: 0.5,
-            voice,
+            voice: *voice,
             kernel,
             ..SynthConfig::default()
         };
@@ -129,7 +125,7 @@ mod tests {
 
     /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist
     /// limit holds for each. `frequencies_hz` are the pitches the voice sounds.
-    fn check_voice(frequency_hz: f32, voice: VoiceConfig, frequencies_hz: &[f64]) {
+    fn check_voice(frequency_hz: f32, voice: &VoiceConfig, frequencies_hz: &[f64]) {
         for kernel in Kernel::ALL {
             let samples = render_tone(frequency_hz, voice, kernel);
             let (worst, at_hz) = worst_alias_db(&spectrum(&samples), frequencies_hz);
@@ -141,7 +137,7 @@ mod tests {
     }
 
     fn check(frequency_hz: f32, morph: f32) {
-        check_voice(frequency_hz, steady_voice(morph), &[f64::from(frequency_hz)]);
+        check_voice(frequency_hz, &steady_voice(morph), &[f64::from(frequency_hz)]);
     }
 
     /// A square (`morph` 2) played as a pulse of `width`.
@@ -150,7 +146,7 @@ mod tests {
             pulse_width: width,
             ..steady_voice(2.0)
         };
-        check_voice(frequency_hz, voice, &[f64::from(frequency_hz)]);
+        check_voice(frequency_hz, &voice, &[f64::from(frequency_hz)]);
     }
 
     /// A saw with `copies` copies detuned by up to `detune_cents`: every peak is a harmonic of
@@ -171,7 +167,7 @@ mod tests {
                 f64::from(frequency_hz) * (position * f64::from(detune_cents) / 1200.0).exp2()
             })
             .collect();
-        check_voice(frequency_hz, voice, &pitches);
+        check_voice(frequency_hz, &voice, &pitches);
     }
 
     #[test]
@@ -210,13 +206,10 @@ mod tests {
     /// peak must be a harmonic of that.
     fn check_pitch_route(frequency_hz: f32, amount: f32) {
         let mut voice = steady_voice(3.0);
-        voice.slots[0] = SlotConfig {
-            source: Source::Velocity,
-            amount,
-            target: Target::Pitch,
-        };
+        // Slot 0 keeps the envelope on the level.
+        voice.slots[1] = SlotConfig::new(Source::Velocity, amount, Target::Pitch);
         let sounding = f64::from(frequency_hz) * f64::from(amount * 2.0).exp2();
-        check_voice(frequency_hz, voice, &[sounding]);
+        check_voice(frequency_hz, &voice, &[sounding]);
     }
 
     #[test]

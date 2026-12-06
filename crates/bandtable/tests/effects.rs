@@ -42,11 +42,7 @@ mod tests {
         };
         VoiceConfig {
             morph: 0.0,
-            morph_depth: 0.0,
-            morph_envelope: gate,
-            lfo_depth: 0.0,
-            amplitude: gate,
-            ..VoiceConfig::default()
+            ..VoiceConfig::plain(gate)
         }
     }
 

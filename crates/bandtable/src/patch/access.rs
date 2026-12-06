@@ -6,63 +6,92 @@ use super::{InvalidPatch, Patch};
 use crate::envelope::Curve;
 use crate::filter::FilterMode;
 use crate::lfo::LfoShape;
-use crate::modulation::{SLOT_COUNT, Source, Target};
+use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, Source, Target};
 use crate::unison::UnisonConfig;
 
 /// Upper bound on voice-steal crossfade duration in seconds.
 const MAX_STEAL_FADE_SECONDS: f32 = 1.0;
 
+/// The number of an envelope's first setting; each has six: on, attack, decay, sustain, release, curve.
+const FIRST_EG_ID: u32 = 14;
+const EG_SETTINGS: u32 = 6;
+
+/// The number of an LFO's first setting; each has four: on, rate, shape, fade.
+const FIRST_LFO_ID: u32 = 38;
+const LFO_SETTINGS: u32 = 4;
+
 /// The number of the first modulation setting; each slot has three: source, amount, target.
-const FIRST_SLOT_ID: u32 = 36;
+const FIRST_SLOT_ID: u32 = 54;
+const SLOT_SETTINGS: u32 = 3;
+
+/// Which of `count` blocks of `size` settings starting at `first` the setting `id` is in, and
+/// which of the block's settings it is.
+fn block(id: u32, (first, size, count): (u32, u32, usize)) -> Option<(usize, u32)> {
+    let relative = id.checked_sub(first)?;
+    let index = usize::try_from(relative.checked_div(size)?)
+        .ok()
+        .filter(|index| *index < count)?;
+    Some((index, relative.rem_euclid(size)))
+}
+
+fn envelope_setting(id: u32) -> Option<(usize, u32)> {
+    block(id, (FIRST_EG_ID, EG_SETTINGS, EG_COUNT))
+}
+
+fn lfo_setting(id: u32) -> Option<(usize, u32)> {
+    block(id, (FIRST_LFO_ID, LFO_SETTINGS, LFO_COUNT))
+}
 
 /// Which slot and which of its three settings (0 source, 1 amount, 2 target) the setting `id` is.
 fn slot_setting(id: u32) -> Option<(usize, u32)> {
-    let relative = id.checked_sub(FIRST_SLOT_ID)?;
-    let slot = usize::try_from(relative.checked_div(3)?)
-        .ok()
-        .filter(|slot| *slot < SLOT_COUNT)?;
-    Some((slot, relative.rem_euclid(3)))
+    block(id, (FIRST_SLOT_ID, SLOT_SETTINGS, SLOT_COUNT))
+}
+
+/// A switch as a table value.
+const fn flag(on: bool) -> f32 {
+    if on { 1.0 } else { 0.0 }
 }
 
 impl Patch {
     /// The setting `id` when it is a plain number.
     fn number_mut(&mut self, id: u32) -> Option<&mut f32> {
-        if let Some((slot, 1)) = slot_setting(id) {
-            return self.voice.slots.get_mut(slot).map(|slot| &mut slot.amount);
-        }
         let voice = &mut self.voice;
+        if let Some((slot, 1)) = slot_setting(id) {
+            return voice.slots.get_mut(slot).map(|slot| &mut slot.amount);
+        }
+        if let Some((position, kind)) = envelope_setting(id) {
+            let adsr = &mut voice.envelopes.get_mut(position)?.adsr;
+            return Some(match kind {
+                1 => &mut adsr.attack_seconds,
+                2 => &mut adsr.decay_seconds,
+                3 => &mut adsr.sustain,
+                4 => &mut adsr.release_seconds,
+                _ => return None,
+            });
+        }
+        if let Some((position, kind)) = lfo_setting(id) {
+            let lfo = &mut voice.lfos.get_mut(position)?.lfo;
+            return Some(match kind {
+                1 => &mut lfo.rate_hz,
+                3 => &mut lfo.fade_seconds,
+                _ => return None,
+            });
+        }
         Some(match id {
             0 => &mut self.gain,
             1 => &mut self.pan,
             2 => &mut voice.morph,
-            3 => &mut voice.morph_depth,
-            4 => &mut voice.morph_envelope.attack_seconds,
-            5 => &mut voice.morph_envelope.decay_seconds,
-            6 => &mut voice.morph_envelope.sustain,
-            7 => &mut voice.morph_envelope.release_seconds,
-            8 => &mut voice.lfo_rate_hz,
-            9 => &mut voice.lfo_depth,
-            10 => &mut voice.amplitude.attack_seconds,
-            11 => &mut voice.amplitude.decay_seconds,
-            12 => &mut voice.amplitude.sustain,
-            13 => &mut voice.amplitude.release_seconds,
-            17 => &mut voice.filter.cutoff_hz,
-            18 => &mut voice.filter.resonance,
-            19 => &mut voice.filter.key_track,
-            20 => &mut voice.filter.velocity_octaves,
-            21 => &mut voice.filter.envelope.attack_seconds,
-            22 => &mut voice.filter.envelope.decay_seconds,
-            23 => &mut voice.filter.envelope.sustain,
-            24 => &mut voice.filter.envelope.release_seconds,
-            26 => &mut voice.filter.envelope_octaves,
-            27 => &mut voice.pulse_width,
-            29 => &mut voice.unison.detune_cents,
-            30 => &mut voice.unison.spread,
-            31 => &mut voice.noise,
-            33 => &mut voice.lfo2.rate_hz,
-            35 => &mut voice.lfo2.fade_seconds,
-            54 => &mut self.chorus_send,
-            55 => &mut self.delay_send,
+            3 => &mut voice.pulse_width,
+            4 => &mut voice.noise,
+            5 => &mut voice.level,
+            7 => &mut voice.filter.cutoff_hz,
+            8 => &mut voice.filter.resonance,
+            9 => &mut voice.filter.key_track,
+            10 => &mut voice.filter.velocity_octaves,
+            12 => &mut voice.unison.detune_cents,
+            13 => &mut voice.unison.spread,
+            102 => &mut self.chorus_send,
+            103 => &mut self.delay_send,
             _ => return None,
         })
     }
@@ -78,16 +107,27 @@ impl Patch {
                 _ => None,
             };
         }
-        Some(match id {
-            14 => voice.amplitude.curve.value(),
-            15 => voice.morph_envelope.curve.value(),
-            16 => voice.filter.mode.value(),
-            25 => voice.filter.envelope.curve.value(),
-            28 => f32::from(voice.unison.copies),
-            32 => voice.lfo_shape.value(),
-            34 => voice.lfo2.shape.value(),
-            _ => return None,
-        })
+        if let Some((position, kind)) = envelope_setting(id) {
+            let envelope = voice.envelopes.get(position)?;
+            return match kind {
+                0 => Some(flag(envelope.on)),
+                5 => Some(envelope.adsr.curve.value()),
+                _ => None,
+            };
+        }
+        if let Some((position, kind)) = lfo_setting(id) {
+            let lfo = voice.lfos.get(position)?;
+            return match kind {
+                0 => Some(flag(lfo.on)),
+                2 => Some(lfo.lfo.shape.value()),
+                _ => None,
+            };
+        }
+        match id {
+            6 => Some(voice.filter.mode.value()),
+            11 => Some(f32::from(voice.unison.copies)),
+            _ => None,
+        }
     }
 
     /// Sets the setting `id` if it is a whole number or a choice; `false` if it is not one.
@@ -105,14 +145,31 @@ impl Patch {
             }
             return true;
         }
+        if let Some((position, kind)) = envelope_setting(id) {
+            let Some(envelope) = voice.envelopes.get_mut(position) else {
+                return false;
+            };
+            match kind {
+                0 => envelope.on = value > 0.5,
+                5 => envelope.adsr.curve = Curve::from_value(value),
+                _ => return false,
+            }
+            return true;
+        }
+        if let Some((position, kind)) = lfo_setting(id) {
+            let Some(lfo) = voice.lfos.get_mut(position) else {
+                return false;
+            };
+            match kind {
+                0 => lfo.on = value > 0.5,
+                2 => lfo.lfo.shape = LfoShape::from_value(value),
+                _ => return false,
+            }
+            return true;
+        }
         match id {
-            14 => voice.amplitude.curve = Curve::from_value(value),
-            15 => voice.morph_envelope.curve = Curve::from_value(value),
-            16 => voice.filter.mode = FilterMode::from_value(value),
-            25 => voice.filter.envelope.curve = Curve::from_value(value),
-            28 => voice.unison.copies = UnisonConfig::copies_from_value(value),
-            32 => voice.lfo_shape = LfoShape::from_value(value),
-            34 => voice.lfo2.shape = LfoShape::from_value(value),
+            6 => voice.filter.mode = FilterMode::from_value(value),
+            11 => voice.unison.copies = UnisonConfig::copies_from_value(value),
             _ => return false,
         }
         true

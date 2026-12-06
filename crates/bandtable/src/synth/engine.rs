@@ -60,7 +60,7 @@ impl Synth {
             master_gain: config.master_gain,
             seed: config.seed,
             kernels: KernelSwitch::new(config.kernel, sample_rate),
-            pool: VoicePool::new(config.voices, config.voice, sample_rate),
+            pool: VoicePool::new(config.voices, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
             reverb: Reverb::new(sample_rate),
@@ -680,11 +680,7 @@ mod tests {
                 master_gain: 0.2,
                 voice: VoiceConfig {
                     morph: 3.0,
-                    morph_depth: 0.0,
-                    morph_envelope: flat,
-                    lfo_depth: 0.0,
-                    amplitude: flat,
-                    ..VoiceConfig::default()
+                    ..VoiceConfig::plain(flat)
                 },
                 kernel,
                 ..SynthConfig::default()

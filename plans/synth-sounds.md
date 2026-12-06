@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3 and S.4 done; S.5 next) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4 and S.4b done; S.5 next) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -135,6 +135,7 @@ played without aliasing:
 - [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
 - [x] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
 - [x] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
+- [x] [S.4b Generic modulators](#s4b-generic-modulators) (added at the owner's request, 2026-12-05)
 - [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [ ] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
@@ -524,6 +525,53 @@ playhead at once and later tempos as they come into its four-second window. `mt-
 for the echoes (at most ten seconds). Verified under WSL2 (fmt, clippy, test, arch, deny, meta, spell, codegen) and natively
 for wasm, web and e2e (75 of 75 Playwright tests); `tombi` and `rumdl` are not installed here, so the toml and docs checks
 did not run.
+
+## S.4b Generic modulators
+
+**Why.** After S.3 the sound was half generic and half wired in: any LFO or envelope could feed any target, but the loudness
+and wavetable envelopes, LFO 1's depth on the wavetable and the filter envelope were fixed routes with their own settings, so
+a source's share of a target could not always be tuned. The owner asked for one kind of source: no semantic difference
+between the amplitude envelope and any other, LFOs and envelopes added with a button, and by default one ordinary envelope
+routed to the output level and the wavetable position, customizable.
+
+**Decisions (taken with the owner, 2026-12-05).** Capacity 4 envelopes, 4 LFOs and 16 slots. A voice sounds until every
+envelope routed to the level has finished its release; with none routed, a note-off fades it out in 5 ms.
+
+- **The model.** `VoiceConfig` holds `envelopes: [EgConfig; 4]` and a like array of four `LfoSetting`s, each with an `on` switch (an
+  off one is 0 and costs nothing), the sixteen `slots`, and the plain settings `morph`, `level`, `noise`, `pulse_width`,
+  `filter` and `unison`. Gone: the loudness and wavetable envelopes, `morph_depth`, `lfo_depth`, the filter's envelope and its
+  depth, and `lfo2`. `Source` is None, `Eg1`–`Eg4`, `Lfo1`–`Lfo4`, velocity, key, random.
+- **The level is a target like the rest.** The output level is `level` (default 0) plus what the slots add, clamped to 0 – 1,
+  times the velocity. The default patch routes envelope 1 to Level (amount 1) and to Wavetable (amount 0.2).
+- **What ends a voice** (`movers.rs`, `fades.rs`): the envelopes with a route to the level that are on; a stolen voice fades
+  out over its patch's steal fade and its new note's envelopes start from zero. An envelope switched on while a note is held
+  starts at once; one switched off stops.
+- **In the editor.** Envelope and LFO modules exist only while on; "+ envelope" and "+ LFO" take the first one that is off,
+  and a module's × switches it off and removes the routes from it. A route's source menu offers only what exists. Sources
+  carry the setting that switches them on (`SourceInfo::switch`), so the page hard-codes no list.
+- **The numbers changed.** The settings were renumbered (104 of them), `ABI_VERSION` is 11, and presets and the golden audio
+  were rewritten: the default sound now moves its wavetable position with the one envelope. Sounds saved by the page under
+  the earlier layout are ignored (the storage key is `mt.timbre2`), and `sound=` links made before this step are not
+  supported: the format stays version 2, but the setting names and the `mod` source numbers changed, so an old link is
+  refused for a name that is gone or, for the `mod` settings, read with other meanings. Not done: a version 3 that refuses
+  them outright.
+- **Known edges.** A route from an envelope to the level added while a note is already releasing ends the note at once
+  (the envelope never started); an LFO switched on while a note is held starts at its phase 0 with no fade-in. An
+  envelope switched off while a note sounds releases instead of stopping, so removing it does not click.
+
+### Acceptance
+
+- [x] Properties: an envelope routed to the level ends the voice when it finishes; the longest of several does; with none
+      routed a note-off gates the voice out in 5 ms; a level of 0 with no route is silent; an envelope switched on or off
+      while a note is held starts or stops it; amounts are shares (a fifth of an envelope moves a target a fifth as far).
+- [x] Playwright: the default routes show; "+ LFO" adds a module that a route can use; "+ envelope" adds up to four, each
+      removable with its routes; sixteen slots, the seventeenth refused.
+- [x] docs/synth.md describes the model and what keeps a voice sounding.
+
+**Done as built:** `render_budget` (native release, 24 voices and the church reverb): 128 µs a block with nothing special
+(4.8 %, was 3.5 %, because every voice now runs the routes every sample), 241 µs with the filter and an envelope on its
+cutoff (9.0 %), **403 µs (15.1 %)** in the worst case; WASM is 153 KB of its 200 KiB. The golden audio
+(`tests/fixtures/audio/chord_progression.f32`) was regenerated because the default sound changed.
 
 ## S.5 Two-operator FM
 

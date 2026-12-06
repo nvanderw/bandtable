@@ -70,17 +70,26 @@ mod tests {
             ..Patch::default()
         }
         .with(2, 1.0 + pan)
-        .and_then(|patch| patch.with(13, 0.3 + pan / 2.0))
-        // A resonant low-pass whose cutoff and envelope move (settings 16, 17, 18 and 26).
-        .and_then(|patch| patch.with(16, 1.0))
-        .and_then(|patch| patch.with(17, pan.mul_add(600.0, 900.0)))
-        .and_then(|patch| patch.with(18, 0.7))
-        .and_then(|patch| patch.with(26, 3.0))
-        // A pulse and a unison of three copies (settings 27 to 30).
-        .and_then(|patch| patch.with(27, 0.3))
-        .and_then(|patch| patch.with(28, 3.0))
-        .and_then(|patch| patch.with(29, 30.0))
-        .and_then(|patch| patch.with(30, 1.0))
+        // The release of envelope 1 (setting 18).
+        .and_then(|patch| patch.with(18, 0.3 + pan.abs() / 2.0))
+        // A resonant low-pass whose cutoff moves (settings 6, 7 and 8), and envelope 1 and an LFO
+        // on it (envelope 1 is source 1 and the cutoff target 3 in slot 3, settings 60 to 62).
+        .and_then(|patch| patch.with(6, 1.0))
+        .and_then(|patch| patch.with(7, pan.mul_add(600.0, 900.0)))
+        .and_then(|patch| patch.with(8, 0.7))
+        .and_then(|patch| patch.with(60, 1.0))
+        .and_then(|patch| patch.with(61, 0.4))
+        .and_then(|patch| patch.with(62, 3.0))
+        // LFO 1 on, on the pitch (slot 4, settings 63 to 65).
+        .and_then(|patch| patch.with(38, 1.0))
+        .and_then(|patch| patch.with(63, 5.0))
+        .and_then(|patch| patch.with(64, 0.05))
+        .and_then(|patch| patch.with(65, 0.0))
+        // A pulse and a unison of three copies (settings 3, 11, 12 and 13).
+        .and_then(|patch| patch.with(3, 0.3))
+        .and_then(|patch| patch.with(11, 3.0))
+        .and_then(|patch| patch.with(12, 30.0))
+        .and_then(|patch| patch.with(13, 1.0))
         .unwrap();
         synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
     }

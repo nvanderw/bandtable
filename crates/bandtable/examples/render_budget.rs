@@ -8,8 +8,8 @@
 use std::time::Instant;
 
 use mt_synth::{
-    EventKind, FilterMode, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, Synth, SynthConfig, SynthEvent,
-    UnisonConfig,
+    EventKind, FilterMode, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, SlotConfig, Source, Synth,
+    SynthConfig, SynthEvent, Target, UnisonConfig,
 };
 
 const RATE: f32 = 48_000.0;
@@ -107,7 +107,7 @@ fn filter_cost(synth: &mut Synth, budget: f64) {
         patch.voice.filter.mode = FilterMode::LowPass;
         patch.voice.filter.cutoff_hz = 1_200.0;
         patch.voice.filter.resonance = 0.6;
-        patch.voice.filter.envelope_octaves = 3.0;
+        patch.voice.slots[2] = SlotConfig::new(Source::Eg1, 0.4, Target::Cutoff);
         synth.set_patch(id, patch).ok();
     }
     let mut left = [0.0_f32; 128];

@@ -69,7 +69,7 @@ fn modulation_tables() -> String {
 /// The sources: their names and the ranges of their values.
 fn source_table() -> String {
     let mut text = String::from(
-        "\n/** One source of a modulation slot (`mt_synth::SOURCES`); its number is its position. */\nexport interface ModulationSource {\n  readonly label: string;\n  /** The lowest and highest value it takes. */\n  readonly low: number;\n  readonly high: number;\n}\n\n/** Every modulation source, by number; the first is None. */\nexport const MODULATION_SOURCES: readonly ModulationSource[] = [\n",
+        "\n/** One source of a modulation slot (`mt_synth::SOURCES`); its number is its position. */\nexport interface ModulationSource {\n  readonly label: string;\n  /** The lowest and highest value it takes. */\n  readonly low: number;\n  readonly high: number;\n  /** The key of the setting that switches it on (`eg1_on`), or empty for a source that is always there. */\n  readonly switch: string;\n}\n\n/** Every modulation source, by number; the first is None. */\nexport const MODULATION_SOURCES: readonly ModulationSource[] = [\n",
     );
     for source in &SOURCES {
         text.push_str(&source_line(source));
@@ -80,10 +80,11 @@ fn source_table() -> String {
 
 fn source_line(source: &SourceInfo) -> String {
     format!(
-        "  {{ label: {}, low: {}, high: {} }},\n",
+        "  {{ label: {}, low: {}, high: {}, switch: {} }},\n",
         quoted(source.label),
         source.low,
-        source.high
+        source.high,
+        quoted(source.switch)
     )
 }
 
