@@ -18,7 +18,7 @@ export interface SynthExports {
   synth_schedule_tempo(handle: number, startSeconds: number, secondsPerQuarter: number): number;
   synth_set_kernel(handle: number, kernel: number): number;
   synth_kernel(handle: number): number;
-  synth_wave_preview(handle: number, morph: number, pulseWidth: number, samples: number): number;
+  synth_wave_preview(handle: number, family: number, morph: number, pulseWidth: number, samples: number): number;
   synth_filter_response(handle: number, mode: number, cutoffHz: number, resonance: number, samples: number): number;
   synth_clear(handle: number): void;
   synth_render(handle: number, frames: number): number;

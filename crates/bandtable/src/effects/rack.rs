@@ -98,9 +98,12 @@ impl Rack {
         self.settings = settings;
     }
 
-    /// The tempo changes: the delay's time follows, gliding.
-    pub(crate) const fn set_tempo(&mut self, seconds_per_quarter: f32) {
-        self.seconds_per_quarter = seconds_per_quarter;
+    /// The tempo changes: the delay's time follows, gliding. A host checks it at the boundary; a
+    /// tempo that is not positive and finite is ignored, so a bad one cannot reach the delay.
+    pub(crate) fn set_tempo(&mut self, seconds_per_quarter: f32) {
+        if seconds_per_quarter.is_finite() && seconds_per_quarter > 0.0 {
+            self.seconds_per_quarter = seconds_per_quarter;
+        }
     }
 
     /// The delay time wanted now, in seconds.

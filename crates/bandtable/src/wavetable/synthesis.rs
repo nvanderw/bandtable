@@ -56,21 +56,51 @@ impl Synthesis {
         }
     }
 
-    /// Writes into `out` (`TABLE_SIZE` long) the sine series whose harmonic `h` has the amplitude
-    /// `amplitude(h)` times `kernel`'s weight for a table whose highest harmonic is `highest`.
-    pub(super) fn table(&mut self, amplitude: impl Fn(u16) -> f64, (kernel, highest): (Kernel, u16), out: &mut [f64]) {
+    /// Writes into `out` (`TABLE_SIZE` long) the series `Σ s(h)·sin(2π·h·i/N) + c(h)·cos(2π·h·i/N)`,
+    /// where `coefficient(h)` is `(s(h), c(h))` times `kernel`'s weight for a table whose highest
+    /// harmonic is `highest`. A shape with only sines (the classic ones) has `c = 0`; a shape with
+    /// phases of its own (a hard-synced saw) uses both.
+    pub(super) fn table(
+        &mut self,
+        coefficient: impl Fn(u16) -> (f64, f64),
+        (kernel, highest): (Kernel, u16),
+        out: &mut [f64],
+    ) {
         self.real.fill(0.0);
         self.imaginary.fill(0.0);
         for harmonic in 1..=highest.min(MAX_HARMONIC) {
-            let weighted = amplitude(harmonic) * kernel.weight(harmonic, highest);
-            if let Some(bin) = self.real.get_mut(usize::from(harmonic)) {
-                *bin = weighted;
+            let weight = kernel.weight(harmonic, highest);
+            let (sine, cosine) = coefficient(harmonic);
+            if let (Some(real), Some(imaginary)) = (
+                self.real.get_mut(usize::from(harmonic)),
+                self.imaginary.get_mut(usize::from(harmonic)),
+            ) {
+                *real = sine * weight;
+                *imaginary = cosine * weight;
             }
         }
         self.transform();
         for (slot, value) in out.iter_mut().zip(&self.imaginary) {
             *slot = *value;
         }
+    }
+
+    /// The size of each harmonic in `samples` (a table and its guard sample), for harmonics `0` to
+    /// `TABLE_SIZE / 2`: a sine of amplitude `a` at harmonic `h` is `a` at bin `h`. For tests.
+    #[cfg(test)]
+    pub(super) fn magnitudes(&mut self, samples: &[f32]) -> Vec<f64> {
+        for (slot, sample) in self.real.iter_mut().zip(samples) {
+            *slot = f64::from(*sample);
+        }
+        self.imaginary.fill(0.0);
+        self.transform();
+        let half = TABLE_SIZE >> 1;
+        self.real
+            .iter()
+            .zip(&self.imaginary)
+            .take(half)
+            .map(|(real, imaginary)| libm::sqrt(real * real + imaginary * imaginary) / index_to_f64(half))
+            .collect()
     }
 
     /// The inverse DFT of the bins, in place: `Σ c[k]·e^{+i2π·k·n/N}`. A radix-2 decimation in
@@ -166,7 +196,7 @@ mod tests {
                 let highest = u16::try_from(*highest).unwrap_or(1);
                 let amplitude = from_list(list);
                 let mut out = alloc::vec![0.0; TABLE_SIZE];
-                Synthesis::new().table(&amplitude, (kernel, highest), &mut out);
+                Synthesis::new().table(|harmonic| (amplitude(harmonic), 0.0), (kernel, highest), &mut out);
                 let expected = summed(&amplitude, kernel, highest);
                 out.iter().zip(&expected).all(|(a, b)| (a - b).abs() < 1e-9)
             }
@@ -178,7 +208,8 @@ mod tests {
         let mut synthesis = Synthesis::new();
         let list: Vec<f64> = (1..=40).map(|harmonic| 1.0 / f64::from(harmonic)).collect();
         let mut out = alloc::vec![0.0; TABLE_SIZE];
-        synthesis.table(from_list(&list), (Kernel::Fejer, 20), &mut out);
+        let amplitude = from_list(&list);
+        synthesis.table(|harmonic| (amplitude(harmonic), 0.0), (Kernel::Fejer, 20), &mut out);
         // The transform of the table: a sine of amplitude a at bin h has magnitude a·N/2 there.
         synthesis.real.copy_from_slice(&out);
         synthesis.imaginary.fill(0.0);
@@ -195,6 +226,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cosine_part_is_a_phase_of_its_own() {
+        // sin(θ + φ) = cos φ · sin θ + sin φ · cos θ, so a harmonic with phase φ has these parts.
+        let (phase, harmonic) = (0.7_f64, 3_u16);
+        let mut synthesis = Synthesis::new();
+        let mut out = alloc::vec![0.0; TABLE_SIZE];
+        synthesis.table(
+            |h| if h == harmonic { (cos(phase), sin(phase)) } else { (0.0, 0.0) },
+            (Kernel::Dirichlet, 8),
+            &mut out,
+        );
+        for (index, sample) in out.iter().enumerate() {
+            let angle = 2.0 * core::f64::consts::PI * f64::from(harmonic) * index_to_f64(index) / index_to_f64(TABLE_SIZE);
+            assert!((sample - sin(angle + phase)).abs() < 1e-9, "{index}");
+        }
+    }
+
+    #[test]
     fn crossfading_two_tables_is_the_table_of_the_crossfaded_spectrum() {
         let mut synthesis = Synthesis::new();
         let first: Vec<f64> = (1_u16..=60).map(|h| f64::from(h.rem_euclid(7)) - 3.0).collect();
@@ -207,7 +255,8 @@ mod tests {
             .collect();
         let table = |list: &[f64], scratch: &mut Synthesis| {
             let mut out = alloc::vec![0.0; TABLE_SIZE];
-            scratch.table(from_list(list), (Kernel::Jackson, 60), &mut out);
+            let amplitude = from_list(list);
+            scratch.table(|harmonic| (amplitude(harmonic), 0.0), (Kernel::Jackson, 60), &mut out);
             out
         };
         let (a, b, both) = (

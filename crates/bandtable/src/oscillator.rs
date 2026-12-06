@@ -2,7 +2,7 @@
 //! morphing between the shapes (like the TS `getBlendedSample`).
 
 use crate::cast::{floor_index, index_to_f64, narrow};
-use crate::wavetable::{Fade, Shape, TABLE_SIZE, Wavetables};
+use crate::wavetable::{Fade, Shape, TABLE_SIZE, WaveFamily, Wavetables};
 
 /// The highest morph position: 0 is a sine, 1 a triangle, 2 a square, 3 a saw.
 pub(crate) const MAX_MORPH: f32 = 3.0;
@@ -42,7 +42,7 @@ impl Oscillator {
 
     /// Returns the current sample (the shapes at `morph`, from table `table_index`) and advances.
     pub fn next_sample(&mut self, tables: &Wavetables, table_index: usize, morph: f32) -> f32 {
-        let sample = morphed_sample(tables, table_index, (morph, SQUARE_WIDTH), self.phase);
+        let sample = morphed_sample(tables, table_index, Wave::classic(morph, SQUARE_WIDTH), self.phase);
         self.advance();
         sample
     }
@@ -52,12 +52,12 @@ impl Oscillator {
     /// set is read too: the sample is the older set's, moved toward the current set's by the
     /// fade's weight (plans/player.md, P.13). Only the weight moves, so the difference between the
     /// sets is spread over the fade; the caller advances the fade once per sample.
-    pub(crate) fn sample(&self, tables: &Wavetables, fade: Option<&Fade<'_>>, table_index: usize, shape: (f32, f32)) -> f32 {
-        let current = morphed_sample(tables, table_index, shape, self.phase);
+    pub(crate) fn sample(&self, tables: &Wavetables, fade: Option<&Fade<'_>>, table_index: usize, wave: Wave) -> f32 {
+        let current = morphed_sample(tables, table_index, wave, self.phase);
         let Some(fade) = fade else {
             return current;
         };
-        let older = morphed_sample(fade.from, table_index, shape, self.phase);
+        let older = morphed_sample(fade.from, table_index, wave, self.phase);
         older + (current - older) * fade.weight
     }
 
@@ -121,9 +121,53 @@ fn pulse_sample(tables: &Wavetables, table_index: usize, width: f32, phase: f64)
     to_square * difference / (2.0 * width.max(1.0 - width))
 }
 
+/// What an oscillator reads: where in which family of wave frames, and the pulse's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wave {
+    /// The wavetable position, 0 to [`MAX_MORPH`], spread over the family's frames.
+    pub(crate) morph: f32,
+    /// The pulse width, for the classic square (a width of one half is the square itself).
+    pub(crate) width: f32,
+    pub(crate) family: WaveFamily,
+}
+
+impl Wave {
+    /// Position `morph` of `family`, the classic square a pulse of `width`.
+    pub(crate) const fn new(family: WaveFamily, morph: f32, width: f32) -> Self {
+        Self { morph, width, family }
+    }
+
+    /// The classic shapes at `morph`, the square a pulse of `width`.
+    pub(crate) const fn classic(morph: f32, width: f32) -> Self {
+        Self::new(WaveFamily::Classic, morph, width)
+    }
+}
+
+/// The blend of two neighboring frames of a family built on demand: `morph` from 0 to 3 is spread
+/// over its frames. `None` if the family is not built yet.
+fn family_sample(tables: &Wavetables, table_index: usize, wave: Wave, phase: f64) -> Option<f32> {
+    // The classic shapes have their own read, with the pulse.
+    if wave.family.extra_index().is_none() || !tables.is_built(wave.family) {
+        return None;
+    }
+    let last = wave.family.frames().saturating_sub(1);
+    let position = wave.morph.clamp(0.0, MAX_MORPH) / MAX_MORPH * narrow(index_to_f64(last));
+    let lower = floor_index(f64::from(position)).min(last.saturating_sub(1));
+    let weight = position - narrow(index_to_f64(lower));
+    let at = |frame: usize| lookup(tables.frame_table(wave.family, frame, table_index), phase);
+    let first = at(lower);
+    Some(first + (at(lower.saturating_add(1)) - first) * weight)
+}
+
 /// The blend of two neighboring shapes at `morph` (position 1.5 is half triangle, half square),
-/// with the square played as a pulse of `width` (a width of one half is the square itself).
-pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, (morph, width): (f32, f32), phase: f64) -> f32 {
+/// with the square played as a pulse of `width` (a width of one half is the square itself). A
+/// wave of another family is its frames' blend, or, while that family is not built yet, the
+/// classic shapes at the same position.
+pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, wave: Wave, phase: f64) -> f32 {
+    if let Some(sample) = family_sample(tables, table_index, wave, phase) {
+        return sample;
+    }
+    let Wave { morph, width, .. } = wave;
     let position = morph.clamp(0.0, MAX_MORPH);
     let lower = floor_index(f64::from(position)).min(2);
     let weight = position - narrow(index_to_f64(lower));
@@ -176,7 +220,7 @@ mod tests {
         let tables = Wavetables::default();
         let index = 10;
         let phase = 0.1;
-        let at = |morph: f32| morphed_sample(&tables, index, (morph, SQUARE_WIDTH), phase);
+        let at = |morph: f32| morphed_sample(&tables, index, Wave::classic(morph, SQUARE_WIDTH), phase);
         let triangle = lookup(tables.table(Shape::Triangle, index), phase);
         let square = lookup(tables.table(Shape::Square, index), phase);
         assert!((at(1.0) - triangle).abs() < 1e-6);
@@ -235,7 +279,7 @@ mod tests {
     #[test]
     fn modulating_the_width_through_one_half_does_not_step() {
         let tables = Wavetables::default();
-        let at = |width: f32| morphed_sample(&tables, 12, (2.0, width), 0.3);
+        let at = |width: f32| morphed_sample(&tables, 12, Wave::classic(2.0, width), 0.3);
         assert!((at(0.5 - 2.0e-6) - at(0.5)).abs() < 1e-4);
         assert!((at(0.5 + 2.0e-6) - at(0.5)).abs() < 1e-4);
     }

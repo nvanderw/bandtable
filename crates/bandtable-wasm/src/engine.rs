@@ -6,7 +6,7 @@
 
 use mt_synth::{
     EventKind, InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PATCH_PARAMS, Patch, PatchId, Synth, SynthConfig, SynthEvent,
-    note_events,
+    WaveFamily, note_events,
 };
 
 /// The number of the patch setting with this key.
@@ -28,7 +28,8 @@ pub const RENDER_QUANTUM: usize = 128;
 /// `synth_filter_response` (synth sounds, S.1). Version 8: pulse width and unison, and the pulse
 /// width an argument of `synth_wave_preview` (S.2). Version 9: noise, the second LFO and the
 /// modulation slots (S.3). Version 10: `synth_set_effect` and `synth_schedule_tempo` (S.4).
-pub const ABI_VERSION: u32 = 14;
+/// Version 15: the wave family an argument of `synth_wave_preview` (S.6).
+pub const ABI_VERSION: u32 = 15;
 
 /// The most samples `synth_wave_preview` draws.
 pub const PREVIEW_MAX: usize = 512;
@@ -108,9 +109,9 @@ impl Engine {
     /// Draws one cycle of the wavetable at `shape` (the morph position and the pulse width the
     /// square is played with) into the preview buffer and returns it, or `None` for more than
     /// [`PREVIEW_MAX`] samples.
-    pub fn wave_preview(&mut self, shape: (f32, f32), samples: usize) -> Option<&[f32]> {
+    pub fn wave_preview(&mut self, family: WaveFamily, shape: (f32, f32), samples: usize) -> Option<&[f32]> {
         let out = self.preview.get_mut(..samples)?;
-        self.synth.wave_preview(shape, out);
+        self.synth.wave_preview(family, shape, out);
         self.preview.get(..samples)
     }
 
@@ -331,7 +332,7 @@ mod tests {
 
     #[test]
     fn the_abi_version_is_five_and_parameter_numbers_are_stable() {
-        assert_eq!(ABI_VERSION, 14);
+        assert_eq!(ABI_VERSION, 15);
         assert_eq!((param(PARAM_GAIN), param(PARAM_PAN)), (0, 1));
     }
 
@@ -414,17 +415,21 @@ mod tests {
     #[test]
     fn the_preview_is_one_cycle_of_the_chosen_shape() {
         let mut engine = Engine::new(8000.0).unwrap();
-        let sine = engine.wave_preview((0.0, 0.5), 256).unwrap().to_vec();
+        let sine = engine.wave_preview(WaveFamily::Classic, (0.0, 0.5), 256).unwrap().to_vec();
         // A sine starts at zero and peaks a quarter of the way through.
         assert!(sine[0].abs() < 1e-3);
         assert!(sine[64] > 0.9);
-        let square = engine.wave_preview((2.0, 0.5), 256).unwrap().to_vec();
+        let square = engine.wave_preview(WaveFamily::Classic, (2.0, 0.5), 256).unwrap().to_vec();
         assert!(sine.iter().zip(&square).any(|(a, b)| (a - b).abs() > 0.1));
         // A narrow pulse spends most of its cycle low; the square spends half of it high.
-        let pulse = engine.wave_preview((2.0, 0.2), 256).unwrap().to_vec();
+        let pulse = engine.wave_preview(WaveFamily::Classic, (2.0, 0.2), 256).unwrap().to_vec();
         let high = |samples: &[f32]| samples.iter().filter(|sample| **sample > 0.0).count();
         assert!(high(&pulse) * 3 < high(&square) * 2, "{} vs {}", high(&pulse), high(&square));
-        assert!(engine.wave_preview((0.0, 0.5), PREVIEW_MAX + 1).is_none());
+        assert!(
+            engine
+                .wave_preview(WaveFamily::Classic, (0.0, 0.5), PREVIEW_MAX + 1)
+                .is_none()
+        );
     }
 
     #[test]

@@ -121,6 +121,18 @@ describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
     expect([...saw]).not.toEqual([...sine]);
   });
 
+  it("draws each wave family from its own frames, built the first time it is asked for", () => {
+    const synth = new SynthEngine(compiled(), sampleRate);
+    const classic = synth.wavePreview(1.5, 128, 0.5, 0);
+    for (const family of [1, 2, 3]) {
+      const drawn = synth.wavePreview(1.5, 128, 0.5, family);
+      expect(drawn, `family ${String(family)}`).toHaveLength(128);
+      expect([...drawn], `family ${String(family)}`).not.toEqual([...classic]);
+      expect(drawn.every(Number.isFinite)).toBe(true);
+      expect(Math.max(...drawn.map(Math.abs))).toBeLessThanOrEqual(1.0001);
+    }
+  });
+
   it("draws the filter's response: flat when off, falling above a low-pass's cutoff, refused out of range", () => {
     const synth = new SynthEngine(compiled(), sampleRate);
     const off = synth.filterResponse({ mode: 0, cutoffHz: 1000, resonance: 0 }, 64);

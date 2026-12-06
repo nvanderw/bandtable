@@ -28,7 +28,7 @@ use crate::live::Live;
 use crate::movers::{LevelFeed, Movers};
 pub(crate) use crate::note::NoteParams;
 use crate::note::Pending;
-use crate::oscillator::MAX_MORPH;
+use crate::oscillator::{MAX_MORPH, Wave};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::unison::{Bank, HIGHEST_COPY_RATIO};
 use crate::voice_config::VoiceConfig;
@@ -296,8 +296,9 @@ impl Voice {
         }
         self.ticks = self.ticks.wrapping_add(1);
         let morph = (live.morph + offsets.wavetable).clamp(0.0, MAX_MORPH);
-        let shape = (morph, (live.pulse_width + offsets.pulse_width).clamp(0.05, 0.95));
-        let [left, right] = self.bank.next((tables, fade), self.band.read(), shape);
+        let width = (live.pulse_width + offsets.pulse_width).clamp(0.05, 0.95);
+        let wave = Wave::new(config.family, morph, width);
+        let [left, right] = self.bank.next((tables, fade), self.band.read(), wave);
         self.band.advance();
         let [left, right] = self.fm.mix([left, right], (live.fm_level, live.fm_ratio), tables.sine());
         let noise = (live.noise + offsets.noise).clamp(0.0, 1.0);

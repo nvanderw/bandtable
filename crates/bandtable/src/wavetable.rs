@@ -19,11 +19,13 @@
 //! (triangle, square) strictly below Nyquist as well.
 
 mod builder;
+mod families;
 mod kernel;
 mod synthesis;
 mod tables;
 
 pub(crate) use builder::TableBuilder;
+pub use families::WaveFamily;
 pub use kernel::Kernel;
 pub(crate) use tables::{Fade, TableSet};
 pub use tables::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

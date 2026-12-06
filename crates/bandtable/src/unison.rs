@@ -17,7 +17,7 @@
 use libm::{cosf, exp2f, sinf, sqrtf};
 
 use crate::band::TableRead;
-use crate::oscillator::Oscillator;
+use crate::oscillator::{Oscillator, Wave};
 use crate::wavetable::{Fade, Wavetables};
 
 /// How many copies a note can have.
@@ -105,13 +105,13 @@ fn read(
     oscillator: &Oscillator,
     (tables, fade): (&Wavetables, Option<&Fade<'_>>),
     (index, blend): TableRead,
-    shape: (f32, f32),
+    wave: Wave,
 ) -> f32 {
-    let now = oscillator.sample(tables, fade, index, shape);
+    let now = oscillator.sample(tables, fade, index, wave);
     let Some((from, weight)) = blend else {
         return now;
     };
-    let before = oscillator.sample(tables, fade, from, shape);
+    let before = oscillator.sample(tables, fade, from, wave);
     before + (now - before) * weight
 }
 
@@ -209,22 +209,22 @@ impl Bank {
         }
     }
 
-    /// The next sample of the note, left and right, and moves every copy on. `shape` is the morph
-    /// position and the pulse width; the fade is the kernel crossfade, if one is running; the
+    /// The next sample of the note, left and right, and moves every copy on. `wave` is the family,
+    /// the morph position and the pulse width; the fade is the kernel crossfade, if one is running; the
     /// table is the one in use and, while the voice moves to it, the one it leaves and the weight
     /// of the new one.
-    pub(crate) fn next(&mut self, sets: (&Wavetables, Option<&Fade<'_>>), table: TableRead, shape: (f32, f32)) -> [f32; 2] {
+    pub(crate) fn next(&mut self, sets: (&Wavetables, Option<&Fade<'_>>), table: TableRead, wave: Wave) -> [f32; 2] {
         if self.copies == 1 {
             let Some(oscillator) = self.oscillators.first_mut() else {
                 return [0.0, 0.0];
             };
-            let sample = read(oscillator, sets, table, shape);
+            let sample = read(oscillator, sets, table, wave);
             oscillator.advance();
             return [sample, sample];
         }
         let (mut left, mut right) = (0.0, 0.0);
         for (oscillator, [gain_left, gain_right]) in self.oscillators.iter_mut().zip(&self.gains).take(self.copies) {
-            let sample = read(oscillator, sets, table, shape);
+            let sample = read(oscillator, sets, table, wave);
             oscillator.advance();
             left += sample * gain_left;
             right += sample * gain_right;
@@ -256,7 +256,7 @@ mod tests {
         let mut plain = Oscillator::new();
         plain.set_frequency(440.0, RATE);
         for _ in 0..2000 {
-            let [left, right] = bank.next((&tables, None), (index, None), (1.7, 0.5));
+            let [left, right] = bank.next((&tables, None), (index, None), Wave::classic(1.7, 0.5));
             let expected = plain.next_sample(&tables, index, 1.7);
             assert_eq!(left.to_bits(), expected.to_bits());
             assert_eq!(right.to_bits(), expected.to_bits());
@@ -307,7 +307,7 @@ mod tests {
         // The outer copies are 50 cents either side; the middle one is exact.
         let ratios: alloc::vec::Vec<f32> = (0..3).map(|copy| exp2f(copy_position(3, copy) * 50.0 / 1200.0)).collect();
         assert!((ratios[0] * ratios[2] - 1.0).abs() < 1e-5 && (ratios[1] - 1.0).abs() < 1e-6);
-        let [left, right] = bank.next((&tables, None), (index, None), (3.0, 0.5));
+        let [left, right] = bank.next((&tables, None), (index, None), Wave::classic(3.0, 0.5));
         // At the first sample the copies are at different phases, so the sum is not three times one saw.
         assert!(left.is_finite() && right.is_finite());
         assert!(bank.is_unison());
@@ -322,7 +322,7 @@ mod tests {
             bank.start(&config(5, 20.0, spread), 300.0);
             let mut widest = 0.0_f32;
             for _ in 0..1000 {
-                let [left, right] = bank.next((&tables, None), (index, None), (3.0, 0.5));
+                let [left, right] = bank.next((&tables, None), (index, None), Wave::classic(3.0, 0.5));
                 widest = widest.max((left - right).abs());
             }
             assert_eq!(widest < 1e-5, equal, "spread {spread}: {widest}");

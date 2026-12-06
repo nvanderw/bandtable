@@ -14,7 +14,7 @@ mod tests {
 
     use mt_synth::{
         AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent,
-        Target, UnisonConfig, VoiceConfig, VoiceMode,
+        Target, UnisonConfig, VoiceConfig, VoiceMode, WaveFamily,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -58,6 +58,8 @@ mod tests {
             ..SynthConfig::default()
         };
         let mut synth = Synth::new(config, RATE).unwrap();
+        // A wave family the voice asks for is sounding from the first sample.
+        synth.finish_builds();
         synth
             .schedule(SynthEvent {
                 frame: 0,
@@ -96,31 +98,32 @@ mod tests {
     }
 
     /// The loudest peak that is not within the guard of a harmonic of any of `frequencies_hz`
-    /// (the pitches of a note's copies): its level in dB relative to the loudest fundamental, and
+    /// (the pitches of a note's copies): its level in dB relative to the loudest harmonic (the
+    /// fundamental for most sounds, but a hard-synced saw or a high tilt has stronger ones), and
     /// its frequency in hertz.
     fn worst_alias_db(magnitudes: &[f64], frequencies_hz: &[f64]) -> (f64, f64) {
         let bins_per_hz = real(LENGTH) / f64::from(RATE);
-        let near = |bin: f64, centre: f64| (bin - centre).abs() <= GUARD_BINS;
-        let fundamental = magnitudes
+        let is_harmonic = |index: usize| {
+            let bin = real(index);
+            frequencies_hz.iter().any(|hz| {
+                let harmonic = (bin / (hz * bins_per_hz)).round();
+                harmonic >= 1.0 && (harmonic * hz).mul_add(-bins_per_hz, bin).abs() <= GUARD_BINS
+            })
+        };
+        let loudest = magnitudes
             .iter()
             .enumerate()
-            .filter(|(index, _)| frequencies_hz.iter().any(|hz| near(real(*index), hz * bins_per_hz)))
+            .filter(|(index, _)| is_harmonic(*index))
             .map(|(_, magnitude)| *magnitude)
             .fold(0.0_f64, f64::max);
         let (worst_bin, worst) = magnitudes
             .iter()
             .enumerate()
             .skip(3)
-            .filter(|(index, _)| {
-                let bin = real(*index);
-                !frequencies_hz.iter().any(|hz| {
-                    let harmonic = (bin / (hz * bins_per_hz)).round();
-                    harmonic >= 1.0 && near(bin, harmonic * hz * bins_per_hz)
-                })
-            })
+            .filter(|(index, _)| !is_harmonic(*index))
             .map(|(index, magnitude)| (index, *magnitude))
             .fold((0, 0.0_f64), |best, next| if next.1 > best.1 { next } else { best });
-        (20.0 * (worst / fundamental).log10(), real(worst_bin) / bins_per_hz)
+        (20.0 * (worst / loudest).log10(), real(worst_bin) / bins_per_hz)
     }
 
     /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist
@@ -129,8 +132,10 @@ mod tests {
         for kernel in Kernel::ALL {
             let samples = render_tone(frequency_hz, voice, kernel);
             let (worst, at_hz) = worst_alias_db(&spectrum(&samples), frequencies_hz);
+            // NaN is a render with no harmonic and no alias at all: a hard sync at a ratio of 8 on a
+            // 5 kHz note has partials only at multiples of 40 kHz, above Nyquist, so it is silent.
             assert!(
-                worst < REQUIRED_DB,
+                worst.is_nan() || worst < REQUIRED_DB,
                 "{kernel:?}, {frequency_hz} Hz, {voice:?}: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
             );
         }
@@ -312,6 +317,29 @@ mod tests {
         check_legato_glide(11_000.3);
         check_legato_glide(5_001.7);
         check_legato_glide(700.9);
+    }
+
+    /// A frame of a wave family, held steady: every partial must be a harmonic of the note.
+    fn check_family(frequency_hz: f32, family: WaveFamily, morph: f32) {
+        let voice = VoiceConfig {
+            morph,
+            family,
+            ..steady_voice(morph)
+        };
+        check_voice(frequency_hz, &voice, &[f64::from(frequency_hz)]);
+    }
+
+    #[test]
+    fn the_wave_families_have_no_alias_energy_at_any_pitch_or_position() {
+        // The ends and a position between two frames, from the bass to just under Nyquist.
+        let cases = WaveFamily::EXTRA
+            .into_iter()
+            .flat_map(|family| [1.3, 3.0].map(move |morph| (family, morph)));
+        for (family, morph) in cases {
+            for frequency_hz in [40.37, 5_000.0, 11_000.3] {
+                check_family(frequency_hz, family, morph);
+            }
+        }
     }
 
     /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50

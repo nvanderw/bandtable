@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears; piano-voice V.4 is done, so S.6 can start) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.6, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears) · **Last updated:** 2026-12-06
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -137,7 +137,7 @@ played without aliasing:
 - [x] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
 - [x] [S.4b Generic modulators](#s4b-generic-modulators) (added at the owner's request, 2026-12-05)
 - [x] [S.5 Two-operator FM](#s5-two-operator-fm)
-- [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
+- [x] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [x] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
 - [x] [S.8 Analog drift](#s8-analog-drift)
 - [ ] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
@@ -619,15 +619,33 @@ envelope, LFO 1 and the slots all move through a family.
   `wavetable/synthesis.rs` to take a phase with each amplitude), because the tearing edge is the sound; the
   ratios are spaced so that crossfading neighbors stays within a stated tolerance of the exact table in between.
 - **Formant**: harmonics weighted by humps fixed in harmonic number (a vowel-like color that moves with the pitch; fixed in
-  hertz is the instruments track's filter bank). **Tilt**: spectra from −12 to +3 dB per octave.
+  hertz is the instruments track's filter bank). **Tilt**: spectra from −12 to −2 dB per octave (departure: the plan said
+  +3, which the linear-interpolated tables cannot keep below the alias test's −80 dB).
 - **Budgets**: the table memory and startup build time of each family are measured and agreed with the owner; families are
   built in the background like the kernel switch.
 
 ### Acceptance
 
-- [ ] Properties: both Nyquist limits hold for every table of every family and every kernel; `wave_family` Classic is
-      today's output bit for bit; the sync series equals a brute-force DFT of the synced cycle within 1e-6.
-- [ ] The budgets are measured, agreed and recorded.
+- [x] Properties: both Nyquist limits hold for every table of every family under the two kernels at the ends of the
+      taper (Dirichlet, Gaussian); `wave_family` Classic is today's output bit for bit (the golden audio, with the pulse,
+      is unchanged: it caught a bug in the first version of the family read); the sync series equals a Gauss–Legendre
+      quadrature of the synced cycle within 1e-6 (not a brute-force DFT, whose resolution is the weaker check).
+- [x] The alias-spectrum test holds for every family at 40 Hz, 5 kHz and 11 kHz and at two positions (1.3, 3.0).
+- [x] The budgets are measured, agreed and recorded (below). Agreed: the owner chose a fixed 4,096 length, built on demand.
+
+**Done as built:** `wavetable/families.rs`, setting 110 (`wave_family`, appended; the Wave module has a Family choice),
+`ABI_VERSION` 15 (`synth_wave_preview` takes the family first). Departures: (1) frames are stored as extra frames of
+`Wavetables`, built by the same builder after the classic shapes, and **allocated the first time a patch asks for them**
+(`Synth::set_patch`), the one control-plane allocation after `new`; a voice sounds classic until the build is done;
+(2) the tilt's top slope is −2 dB per octave; (3) sync frames are 0.5 of a ratio apart (15 frames, 6.9 MB per set) and
+crossfading two neighbors stays within 1.1 of the table's peak of the exact table between them (1.02 measured): a hard-synced
+saw changes its shape fast with the ratio, so the crossfade is a blend of two sync sounds, not the sound between them;
+closing it to a quarter would take 71 frames and 32 MB; (4) the alias test reference is the loudest harmonic, not the
+fundamental, since sync and tilt put the energy higher. **Budgets:** nothing is built until a patch selects a family;
+`synth_new` is 6.3 ms in WASM (6.7 before; a classic patch is unchanged); the first draw of a family in WASM takes 33 ms
+(Sync), and the page's preview synth then holds 7 MB more per family; the longest render call during a family's background build is 0.55 ms of the 2.67 ms quantum in WASM (a review asked);
+the worst-case render is 23.3 % of the quantum in WASM
+(24.4 % native), the same as before families. WASM module 173 KB of 200 KiB.
 
 ## S.7 Glide and mono mode
 

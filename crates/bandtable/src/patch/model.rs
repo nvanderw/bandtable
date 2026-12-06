@@ -93,6 +93,15 @@ impl fmt::Display for InvalidPatch {
 impl core::error::Error for InvalidPatch {}
 
 impl Patch {
+    /// The default patch with this sound.
+    #[must_use]
+    pub fn with_voice(voice: VoiceConfig) -> Self {
+        Self {
+            voice,
+            ..Self::default()
+        }
+    }
+
     /// The gains of the left and right channel: the pan law times the patch gain.
     #[must_use]
     pub fn channel_gains(&self) -> [f32; 2] {

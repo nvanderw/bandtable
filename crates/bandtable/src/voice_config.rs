@@ -12,6 +12,7 @@ use crate::lfo::{LfoConfig, LfoShape};
 use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SlotConfig, Source, Target};
 use crate::mono::VoiceMode;
 use crate::unison::UnisonConfig;
+use crate::wavetable::WaveFamily;
 
 /// An envelope of a patch, and whether it exists.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,8 +35,11 @@ pub struct LfoSetting {
 /// The sound of a voice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VoiceConfig {
-    /// The wavetable position before anything moves it: 0 sine, 1 triangle, 2 square, 3 saw.
+    /// The wavetable position before anything moves it: 0 sine, 1 triangle, 2 square, 3 saw in the
+    /// classic family; in another, 0 to 3 is spread over its frames.
     pub morph: f32,
+    /// Which family of wave frames the position sweeps through.
+    pub family: WaveFamily,
     /// The output level before anything moves it, 0 to 1. At 0 the voice is silent until a slot
     /// raises it (the default patch routes envelope 1 to it).
     pub level: f32,
@@ -99,6 +103,7 @@ const DEFAULT_SLOTS: [SlotConfig; SLOT_COUNT] = {
 /// A gently bright organ-like tone: sine to triangle, brighter at the attack.
 pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     morph: 0.4,
+    family: WaveFamily::Classic,
     level: 0.0,
     noise: 0.0,
     pulse_width: 0.5,

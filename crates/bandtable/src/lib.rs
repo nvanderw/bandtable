@@ -68,4 +68,4 @@ pub use synth::{
 pub use unison::{MAX_COPIES, MAX_DETUNE_CENTS, UnisonConfig};
 pub use voice_config::{DEFAULT_VOICE, EgConfig, LfoSetting, VoiceConfig};
 pub use voice_pool::{Allocation, Slot, VoicePool};
-pub use wavetable::{Kernel, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};
+pub use wavetable::{Kernel, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, WaveFamily, Wavetables};

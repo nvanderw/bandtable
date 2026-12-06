@@ -87,6 +87,18 @@ The rules for `mt-synth` and everything on the audio render path.
   generator is seeded from the synth's seed and the note's key with a salt, so the wander is the same in the page and in
   the download and never moves the noise or the LFOs' draws. At 0 nothing runs and the output is bit for bit what it was.
   The table for the note allows for the drift of its highest copy.
+- **Wave families** (`wavetable/families.rs`, `wave_family`): Classic (sine, triangle, square, saw: the default, and read by
+  the code with the pulse as before), **Sync** (a saw reset at ratios 1 to 8 of the master, 15 frames; its Fourier series is
+  closed form, with a sine and a cosine part for each harmonic because the tearing edge has its own phases), **Formant**
+  (8 frames of three humps fixed in harmonic number) and **Tilt** (8 frames from −12 to −2 dB per octave). The morph's 0 – 3
+  is spread over a family's frames, neighbors crossfaded; each frame is one inverse FFT per table, peak-normalized by
+  itself, and obeys both Nyquist limits under every kernel. A family is built **on demand**: `Synth::set_patch` gives its
+  storage (the one allocation of the control plane after `new`), the build runs over the render calls like a kernel switch,
+  and a voice that asks for it sounds as the classic shapes until it is built. A host that renders a whole piece calls
+  `Synth::finish_builds`, and `wave_preview` builds the family it draws at once (a preview synth never renders audio).
+  Memory: about 6.9 MB for each of the two table sets per Sync family (15 frames) and about 3.7 MB for Formant or Tilt (8),
+  none until a patch selects it. The tilt's top slope is −2 dB per octave, not +3: the tables are read by linear
+  interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
 - **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
   principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass and
   "Switched-On", a mono modular line for chorales). A preset leaves gain, pan and the effect sends (the mixer strip) as they

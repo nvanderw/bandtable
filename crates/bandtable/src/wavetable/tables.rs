@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use super::builder::TableBuilder;
+use super::families::WaveFamily;
 use super::kernel::Kernel;
 use crate::cast::{floor_index, index_to_f64, narrow};
 
@@ -77,6 +78,11 @@ pub struct Wavetables {
     sine: Vec<f32>,
     /// `Shape::ALL.len() × TABLE_COUNT` tables of `STRIDE` samples, flat.
     tables: Vec<f32>,
+    /// The frames of the families built on demand, each `frames × TABLE_COUNT` tables of `STRIDE`
+    /// samples, flat; empty until the family is first asked for.
+    families: [Vec<f32>; 3],
+    /// Whether each of those families has been built (its storage may exist before).
+    built: [bool; 3],
     highest: [u16; TABLE_COUNT],
     /// The summation kernel the tables were built with.
     kernel: Kernel,
@@ -155,9 +161,52 @@ impl Wavetables {
         Self {
             sine,
             tables: alloc::vec![0.0; ALL_TABLES_LEN],
+            families: [Vec::new(), Vec::new(), Vec::new()],
+            built: [false; 3],
             highest: harmonic_ladder(),
             kernel,
         }
+    }
+
+    /// Gives an on-demand family its storage (silence), if it has none. **This allocates**: the
+    /// host calls it when a patch first asks for the family (`Synth::set_patch`), never while
+    /// rendering.
+    pub(crate) fn allocate(&mut self, family: WaveFamily) {
+        let Some(slot) = family.extra_index().and_then(|index| self.families.get_mut(index)) else {
+            return;
+        };
+        if slot.is_empty() {
+            *slot = alloc::vec![0.0; family.frames().saturating_mul(TABLE_COUNT).saturating_mul(STRIDE)];
+        }
+    }
+
+    /// Whether the family's tables are built and can be read (the classic shapes always are).
+    pub(crate) fn is_built(&self, family: WaveFamily) -> bool {
+        family
+            .extra_index()
+            .is_none_or(|index| self.built.get(index).copied().unwrap_or(false))
+    }
+
+    /// Marks an on-demand family built, or not (a build of it starts again).
+    pub(super) fn set_built(&mut self, family: WaveFamily, built: bool) {
+        if let Some(slot) = family.extra_index().and_then(|index| self.built.get_mut(index)) {
+            *slot = built;
+        }
+    }
+
+    /// Table `index` of frame `frame` of `family`: `TABLE_SIZE + 1` samples. Empty if the family
+    /// is not built, or `frame` or `index` is out of range.
+    #[must_use]
+    pub fn frame_table(&self, family: WaveFamily, frame: usize, index: usize) -> &[f32] {
+        if !self.is_built(family) {
+            return &[];
+        }
+        let storage = family
+            .extra_index()
+            .map_or(Some(&self.tables), |extra| self.families.get(extra));
+        Self::table_range(frame, index)
+            .and_then(|range| storage.and_then(|samples| samples.get(range)))
+            .unwrap_or(&[])
     }
 
     /// The summation kernel these tables were built with.
@@ -171,12 +220,22 @@ impl Wavetables {
         self.kernel = kernel;
     }
 
-    /// Scales `source` by `scale`, narrows into table `(shape, index)`, and sets the guard sample.
-    pub(super) fn write_scaled_table(&mut self, shape: Shape, index: usize, source: &[f64], scale: f64) {
-        let Some(range) = Self::table_range(shape, index) else {
+    /// Scales `source` by `scale`, narrows into table `index` of frame `frame` of `family`, and
+    /// sets the guard sample. Does nothing if the family has no storage.
+    pub(super) fn write_scaled_table(
+        &mut self,
+        (family, frame): (WaveFamily, usize),
+        index: usize,
+        source: &[f64],
+        scale: f64,
+    ) {
+        let Some(range) = Self::table_range(frame, index) else {
             return;
         };
-        let Some(out) = self.tables.get_mut(range) else {
+        let storage = family
+            .extra_index()
+            .map_or(Some(&mut self.tables), |extra| self.families.get_mut(extra));
+        let Some(out) = storage.and_then(|samples| samples.get_mut(range)) else {
             return;
         };
         for (slot, value) in out.iter_mut().zip(source) {
@@ -188,17 +247,12 @@ impl Wavetables {
         }
     }
 
-    /// Flat index range for `(shape, index)`, or `None` if `index` is out of range.
-    const fn table_range(shape: Shape, index: usize) -> Option<core::ops::Range<usize>> {
+    /// Flat index range for table `index` of frame `frame`, or `None` if `index` is out of range.
+    const fn table_range(frame: usize, index: usize) -> Option<core::ops::Range<usize>> {
         if index >= TABLE_COUNT {
             return None;
         }
-        let Some(from) = shape
-            .position()
-            .saturating_mul(TABLE_COUNT)
-            .saturating_add(index)
-            .checked_mul(STRIDE)
-        else {
+        let Some(from) = frame.saturating_mul(TABLE_COUNT).saturating_add(index).checked_mul(STRIDE) else {
             return None;
         };
         let Some(to) = from.checked_add(STRIDE) else {
@@ -252,7 +306,7 @@ impl Wavetables {
     /// Table `index` of `shape`: `TABLE_SIZE + 1` samples. Empty if `index` is out of range.
     #[must_use]
     pub fn table(&self, shape: Shape, index: usize) -> &[f32] {
-        Self::table_range(shape, index)
+        Self::table_range(shape.position(), index)
             .and_then(|range| self.tables.get(range))
             .unwrap_or(&[])
     }

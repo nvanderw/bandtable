@@ -10,10 +10,11 @@ use crate::effects::{EffectSettings, InvalidEffect, Rack, mix_into};
 use crate::event_queue::{EventKind, EventQueue, QueueFull, SynthEvent};
 use crate::limiter::Limiter;
 use crate::mono::{Held, Mono};
+use crate::oscillator::Wave;
 use crate::patch::{InvalidPatch, Patch, PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
 use crate::voice_pool::VoicePool;
-use crate::wavetable::Kernel;
+use crate::wavetable::{Kernel, WaveFamily};
 
 /// The longest stretch rendered in one piece; longer blocks are cut into pieces of this size, so
 /// the scratch block can be allocated once.
@@ -52,15 +53,12 @@ impl Synth {
     /// invariants.
     pub fn new(config: SynthConfig, sample_rate: f32) -> Result<Self, InvalidSynthConfig> {
         config.validate(sample_rate)?;
-        let initial = Patch {
-            voice: config.voice,
-            ..Patch::default()
-        };
+        let initial = Patch::with_voice(config.voice);
         Ok(Self {
             sample_rate,
             master_gain: config.master_gain,
             seed: config.seed,
-            kernels: KernelSwitch::new(config.kernel, sample_rate),
+            kernels: KernelSwitch::new(config.kernel, config.voice.family, sample_rate),
             pool: VoicePool::new(config.voices, sample_rate),
             queue: EventQueue::with_capacity(config.queue_capacity),
             limiter: Limiter::new(sample_rate),
@@ -81,13 +79,17 @@ impl Synth {
 
     /// Changes a patch. Notes already sounding with it follow at once: gain, pan, wavetable
     /// position and depths glide over a few milliseconds, the envelopes take new times from their
-    /// next stage. Allocates nothing.
+    /// next stage. Allocates nothing, except the first time a patch asks for a wave family that
+    /// has not been built (then its storage, once: see [`WaveFamily`]).
     ///
     /// # Errors
     ///
     /// [`InvalidPatch`] for a setting out of range or not finite; nothing is changed.
     pub fn set_patch(&mut self, id: PatchId, patch: Patch) -> Result<(), InvalidPatch> {
         patch.validate()?;
+        // The one place the control plane allocates after `new`: a wave family some patch asks for
+        // for the first time gets its storage (and is then built over the render calls).
+        self.kernels.require(patch.voice.family);
         self.patches.set(id, patch);
         Ok(())
     }
@@ -147,13 +149,22 @@ impl Synth {
 
     /// One cycle of the wavetable at position `morph` (0 sine to 3 saw), with the square played
     /// as a pulse of `pulse_width`, as `out.len()` samples from phase 0: what a control panel
-    /// draws. Allocates nothing.
+    /// draws. A wave family not built yet is built first, at once (control plane: it allocates).
     ///
     /// It uses the table with up to 32 harmonics, enough to show each shape's corners without
     /// the ripple of hundreds of harmonics sampled at a few hundred points. (The table for a
     /// frequency of 1 at a sample rate of 64 is the largest whose harmonics stay at or below 32.)
-    pub fn wave_preview(&self, shape: (f32, f32), out: &mut [f32]) {
-        self.kernels.wave_preview(shape, out);
+    pub fn wave_preview(&mut self, family: WaveFamily, (morph, width): (f32, f32), out: &mut [f32]) {
+        self.kernels.require(family);
+        self.kernels.settle();
+        self.kernels.wave_preview(Wave::new(family, morph, width), out);
+    }
+
+    /// Finishes every build of tables now (a wave family a patch has asked for, a switch of
+    /// kernel) and crossfades to it at once. For a host that renders a whole piece and wants each
+    /// family sounding from its first note; a live host lets the build run over the render calls.
+    pub fn finish_builds(&mut self) {
+        self.kernels.settle();
     }
 
     /// The sample rate in hertz.
@@ -332,12 +343,7 @@ impl Synth {
             }
             EventKind::NoteOff { key } => self.mono.note_off(&mut self.pool, key),
             EventKind::AllOff => self.mono.all_off(&mut self.pool),
-            EventKind::Tempo { seconds_per_quarter } => {
-                // A host checks it at the boundary; this keeps a bad one from reaching the delay.
-                if seconds_per_quarter.is_finite() && seconds_per_quarter > 0.0 {
-                    self.rack.set_tempo(seconds_per_quarter);
-                }
-            }
+            EventKind::Tempo { seconds_per_quarter } => self.rack.set_tempo(seconds_per_quarter),
         }
     }
 }

@@ -14,9 +14,12 @@
 
 use alloc::vec::Vec;
 
+use super::families::WaveFamily;
 use super::kernel::Kernel;
 use super::synthesis::Synthesis;
-use super::tables::{Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
+#[cfg(test)]
+use super::tables::Shape;
+use super::tables::{TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
 
 /// Where a build is within one shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,7 +40,10 @@ pub(crate) struct TableBuilder {
     /// One shape's tables as `f64`, before scaling: `TABLE_COUNT × TABLE_SIZE`.
     scratch: Vec<f64>,
     synthesis: Synthesis,
-    shape: usize,
+    /// Which on-demand families to build, after the classic shapes (which are always built).
+    wanted: [bool; 3],
+    /// The frame being built, counted over the classic shapes and then the wanted families.
+    job: usize,
     phase: Phase,
     /// The table being transformed, or scaled next (by phase).
     table: usize,
@@ -56,7 +62,8 @@ impl TableBuilder {
             highest: harmonic_ladder(),
             scratch: alloc::vec![0.0; TABLE_COUNT * TABLE_SIZE],
             synthesis: Synthesis::new(),
-            shape: 0,
+            wanted: [false; 3],
+            job: 0,
             phase: Phase::Start,
             table: 0,
             peak: 0.0,
@@ -64,10 +71,11 @@ impl TableBuilder {
         }
     }
 
-    /// Starts over on `kernel`. Allocates nothing.
-    pub(crate) const fn restart(&mut self, kernel: Kernel) {
+    /// Starts over on `kernel`, building the families `wanted` too. Allocates nothing.
+    pub(crate) const fn restart(&mut self, kernel: Kernel, wanted: [bool; 3]) {
         self.kernel = kernel;
-        self.shape = 0;
+        self.wanted = wanted;
+        self.job = 0;
         self.phase = Phase::Start;
         self.table = 0;
         self.peak = 0.0;
@@ -79,6 +87,11 @@ impl TableBuilder {
         self.kernel
     }
 
+    /// The on-demand families being built with the classic shapes.
+    pub(crate) const fn wanted(&self) -> [bool; 3] {
+        self.wanted
+    }
+
     /// Rows done since the build began.
     #[cfg(test)]
     pub(crate) const fn rows(&self) -> u64 {
@@ -86,8 +99,8 @@ impl TableBuilder {
     }
 
     /// Whether every table has been written.
-    pub(crate) const fn is_done(&self) -> bool {
-        self.shape >= Shape::ALL.len()
+    pub(crate) fn is_done(&self) -> bool {
+        self.current().is_none()
     }
 
     /// Runs the build to the end.
@@ -107,12 +120,25 @@ impl TableBuilder {
         }
         if self.is_done() {
             target.set_kernel(self.kernel);
+            for (family, wanted) in WaveFamily::EXTRA.into_iter().zip(self.wanted) {
+                target.set_built(family, wanted);
+            }
         }
         self.is_done()
     }
 
-    fn current_shape(&self) -> Shape {
-        Shape::ALL.get(self.shape).copied().unwrap_or(Shape::Sine)
+    /// The frame being built: the family and the frame in it, or `None` when every one is done.
+    /// The classic shapes come first, then each wanted family in turn.
+    fn current(&self) -> Option<(WaveFamily, usize)> {
+        let mut left = self.job;
+        let wanted = WaveFamily::EXTRA.into_iter().zip(self.wanted).filter(|(_, wanted)| *wanted);
+        for family in core::iter::once(WaveFamily::Classic).chain(wanted.map(|(family, _)| family)) {
+            if left < family.frames() {
+                return Some((family, left));
+            }
+            left = left.saturating_sub(family.frames());
+        }
+        None
     }
 
     /// Does the next piece of work. Returns `true` if it cost a row; starting a shape costs none,
@@ -130,7 +156,7 @@ impl TableBuilder {
                 self.narrow_table(target);
                 self.table = self.table.saturating_add(1);
                 if self.table >= TABLE_COUNT {
-                    self.shape = self.shape.saturating_add(1);
+                    self.job = self.job.saturating_add(1);
                     self.phase = Phase::Start;
                 }
                 true
@@ -147,10 +173,12 @@ impl TableBuilder {
             self.table = 0;
             return false;
         };
-        let shape = self.current_shape();
+        let Some((family, frame)) = self.current() else {
+            return false;
+        };
         if let Some(slot) = table_of(&mut self.scratch, self.table) {
             self.synthesis
-                .table(|harmonic| shape.amplitude(harmonic), (self.kernel, highest), slot);
+                .table(|harmonic| family.coefficient(frame, harmonic), (self.kernel, highest), slot);
             self.peak = peak_of(slot, self.peak);
         }
         self.table = self.table.saturating_add(1);
@@ -170,7 +198,9 @@ impl TableBuilder {
         let Some(source) = self.scratch.get(from..from.saturating_add(TABLE_SIZE)) else {
             return;
         };
-        target.write_scaled_table(self.current_shape(), self.table, source, scale);
+        if let Some(frame) = self.current() {
+            target.write_scaled_table(frame, self.table, source, scale);
+        }
     }
 }
 
@@ -187,6 +217,7 @@ fn peak_of(table: &[f64], peak: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::families::{sync_coefficient, sync_ratio};
     use super::*;
 
     /// `TABLE_SIZE` is a power of two, so `x & MASK` is `x mod TABLE_SIZE`.
@@ -226,7 +257,7 @@ mod tests {
             let peak = tables.iter().fold(0.0_f64, |peak, table| peak_of(table, peak));
             let scale = if peak > 0.0 { 1.0 / peak } else { 1.0 };
             for (index, table) in tables.iter().enumerate() {
-                out.write_scaled_table(shape, index, table, scale);
+                out.write_scaled_table((WaveFamily::Classic, shape.position()), index, table, scale);
             }
         }
         out
@@ -277,7 +308,7 @@ mod tests {
         let mut builder = TableBuilder::new(Kernel::Fejer);
         builder.step(&mut built, 100);
         assert!(!builder.is_done());
-        builder.restart(Kernel::Jackson);
+        builder.restart(Kernel::Jackson, [false; 3]);
         assert_eq!(builder.rows(), 0);
         builder.finish(&mut built);
         assert!(built.same_samples(&Wavetables::new(Kernel::Jackson)));
@@ -296,4 +327,137 @@ mod tests {
             assert_eq!(builder.rows(), 224, "{kernel:?}");
         }
     }
+
+    /// Every set of tables of `kernel` with all three on-demand families built.
+    fn with_families(kernel: Kernel) -> Wavetables {
+        let mut built = Wavetables::empty(kernel);
+        for family in WaveFamily::EXTRA {
+            built.allocate(family);
+        }
+        let mut builder = TableBuilder::new(kernel);
+        builder.restart(kernel, [true; 3]);
+        builder.finish(&mut built);
+        built
+    }
+
+    #[test]
+    fn a_family_is_built_with_the_classic_shapes_and_leaves_them_as_they_were() {
+        let plain = Wavetables::new(Kernel::Fejer);
+        let built = with_families(Kernel::Fejer);
+        assert!(plain.same_samples(&built), "the classic tables are untouched");
+        for family in WaveFamily::EXTRA {
+            assert!(!plain.is_built(family) && built.is_built(family), "{family:?}");
+        }
+        // 4 + 15 + 8 + 8 frames of 28 tables, each a transform and a scaling.
+        let mut counted = TableBuilder::new(Kernel::Fejer);
+        counted.restart(Kernel::Fejer, [true; 3]);
+        counted.finish(&mut Wavetables::empty(Kernel::Fejer));
+        assert_eq!(counted.rows(), 2 * 28 * 35);
+    }
+
+    #[test]
+    fn every_table_of_every_family_holds_nothing_above_its_highest_harmonic_under_every_kernel() {
+        let mut synthesis = Synthesis::new();
+        // The two kernels at the ends of the taper: no taper, and the widest.
+        for kernel in [Kernel::Dirichlet, Kernel::Gaussian] {
+            let built = with_families(kernel);
+            for family in WaveFamily::EXTRA {
+                let above = content_above_the_highest(&built, &mut synthesis, family);
+                assert!(above < 1.0e-5, "{kernel:?} {family:?}: {above}");
+            }
+        }
+    }
+
+    /// The largest harmonic above its table's highest, over every frame and table of a family.
+    fn content_above_the_highest(built: &Wavetables, synthesis: &mut Synthesis, family: WaveFamily) -> f64 {
+        let mut worst = 0.0_f64;
+        for (frame, (index, highest)) in
+            (0..family.frames()).flat_map(|f| harmonic_ladder().into_iter().enumerate().map(move |t| (f, t)))
+        {
+            let table = built.frame_table(family, frame, index);
+            assert_eq!(table.len(), TABLE_SIZE + 1);
+            let magnitudes = synthesis.magnitudes(table);
+            let above = magnitudes
+                .iter()
+                .skip(usize::from(highest) + 1)
+                .fold(0.0_f64, |a, b| a.max(*b));
+            worst = worst.max(above);
+        }
+        worst
+    }
+
+    /// The peak of each of a frame's tables.
+    fn peaks_of_frame(built: &Wavetables, (family, frame): (WaveFamily, usize)) -> Vec<f32> {
+        (0..TABLE_COUNT)
+            .map(|index| {
+                built
+                    .frame_table(family, frame, index)
+                    .iter()
+                    .fold(0.0_f32, |p, s| p.max(s.abs()))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_frame_peaks_at_one_over_its_tables_and_none_goes_above() {
+        let built = with_families(Kernel::Dirichlet);
+        for family in WaveFamily::EXTRA {
+            for frame in 0..family.frames() {
+                let peaks = peaks_of_frame(&built, (family, frame));
+                let loudest = peaks.iter().fold(0.0_f32, |a, b| a.max(*b));
+                assert!((loudest - 1.0).abs() < 1e-5, "{family:?} frame {frame}: {loudest}");
+                assert!(
+                    peaks.iter().all(|peak| *peak <= 1.0 + 1e-6),
+                    "{family:?} frame {frame}: {peaks:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn crossfading_two_sync_frames_stays_near_the_table_of_the_ratio_between_them() {
+        // The exact table at the middle ratio of frames `frame` and `frame + 1`, against the mean of
+        // those two, for the fullest table, normalized by its own peak.
+        let built = with_families(Kernel::Dirichlet);
+        let mut synthesis = Synthesis::new();
+        let highest = *harmonic_ladder().last().unwrap();
+        let mut worst = 0.0_f64;
+        for frame in 0..WaveFamily::Sync.frames() - 1 {
+            let middle = f64::midpoint(sync_ratio(frame), sync_ratio(frame + 1));
+            let mut exact = alloc::vec![0.0; TABLE_SIZE];
+            synthesis.table(|h| sync_coefficient(middle, h), (Kernel::Dirichlet, highest), &mut exact);
+            let peak = exact.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+            let (low, high) = (
+                built.frame_table(WaveFamily::Sync, frame, TABLE_COUNT - 1),
+                built.frame_table(WaveFamily::Sync, frame + 1, TABLE_COUNT - 1),
+            );
+            // The built tables are scaled to a peak of one each, so scale them back by the peaks.
+            let mut scaled = |table: &[f32], ratio: f64| {
+                let mut raw = alloc::vec![0.0; TABLE_SIZE];
+                synthesis.table(|h| sync_coefficient(ratio, h), (Kernel::Dirichlet, highest), &mut raw);
+                let own = raw.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+                table
+                    .iter()
+                    .take(TABLE_SIZE)
+                    .map(|s| f64::from(*s) * own)
+                    .collect::<Vec<f64>>()
+            };
+            let (a, b) = (scaled(low, sync_ratio(frame)), scaled(high, sync_ratio(frame + 1)));
+            let difference = a
+                .iter()
+                .zip(&b)
+                .zip(&exact)
+                .map(|((a, b), exact)| (f64::midpoint(*a, *b) - exact).abs())
+                .fold(0.0_f64, f64::max);
+            worst = worst.max(difference / peak);
+        }
+        assert!(worst < SYNC_CROSSFADE_TOLERANCE, "{worst}");
+    }
+
+    /// How far, as a share of the table's peak, the mean of two neighboring sync frames may be from
+    /// the exact table between them (plans/synth-sounds.md, S.6). Measured at 1.02 with the frames
+    /// half a ratio apart: a hard-synced saw changes its shape fast with the ratio, so the crossfade
+    /// is a blend of two sync sounds, not the sound between them. Closing it to a quarter of the
+    /// peak would take frames about 0.1 apart (71 of them, 32 MB).
+    const SYNC_CROSSFADE_TOLERANCE: f64 = 1.1;
 }

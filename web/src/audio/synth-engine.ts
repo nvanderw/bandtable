@@ -134,9 +134,9 @@ export class SynthEngine {
    * One cycle of the wavetable at `morph` (0 sine to 3 saw), as `samples` values, drawn by the
    * synth itself so the page needs no knowledge of the shapes. Empty if refused.
    */
-  public wavePreview(morph: number, samples: number, pulseWidth = 0.5): Float32Array {
+  public wavePreview(morph: number, samples: number, pulseWidth = 0.5, family = 0): Float32Array {
     const count = Math.min(Math.max(0, Math.floor(samples)), PREVIEW_MAX);
-    return this.copyFrom(this.exports.synth_wave_preview(this.handle, morph, pulseWidth, count), count);
+    return this.copyFrom(this.exports.synth_wave_preview(this.handle, family, morph, pulseWidth, count), count);
   }
 
   /**
