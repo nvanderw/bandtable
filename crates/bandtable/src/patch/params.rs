@@ -41,6 +41,8 @@ pub enum Group {
     Wave,
     /// The output level, which the envelopes routed to it move.
     Level,
+    /// The FM pair: a sine phase-modulated by a sine, mixed with the wavetable oscillator.
+    Fm,
     /// The resonant filter.
     Filter,
     /// The copies of a note: how many, how far apart in pitch, how wide.
@@ -71,9 +73,10 @@ pub enum Group {
 
 impl Group {
     /// Every group, in the order the editor shows its modules.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Mix,
         Self::Wave,
+        Self::Fm,
         Self::Level,
         Self::Unison,
         Self::Filter,
@@ -97,6 +100,7 @@ impl Group {
             Self::Mix => "mix",
             Self::Wave => "wave",
             Self::Level => "level",
+            Self::Fm => "fm",
             Self::Filter => "filter",
             Self::Unison => "unison",
             Self::Modulation => "modulation",
@@ -120,6 +124,7 @@ impl Group {
             Self::Mix => "Output",
             Self::Wave => "Wave",
             Self::Level => "Level",
+            Self::Fm => "FM",
             Self::Filter => "Filter",
             Self::Unison => "Unison",
             Self::Modulation => "Modulation",

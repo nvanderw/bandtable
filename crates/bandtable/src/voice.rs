@@ -23,6 +23,7 @@ use crate::event_queue::NoteKey;
 use crate::fades::Fades;
 use crate::filter::{Coefficients, FilterConfig, FilterMode, MIN_CUTOFF_HZ, StereoFilter};
 use crate::finish::{level_and_balance, mix_noise};
+use crate::fm::Fm;
 use crate::live::Live;
 use crate::movers::{LevelFeed, Movers};
 pub(crate) use crate::note::NoteParams;
@@ -52,6 +53,8 @@ pub(crate) struct Voice {
     movers: Movers,
     /// The gate and the steal fades.
     fades: Fades,
+    /// The FM pair, which runs only while its level is above zero.
+    fm: Fm,
     /// The note's own frequency in hertz.
     base_hz: f32,
     /// The wavetable the note reads, and the switch to another while one runs.
@@ -83,6 +86,7 @@ impl Voice {
             key_octaves: 0.0,
             movers: Movers::new(sample_rate),
             fades: Fades::new(sample_rate),
+            fm: Fm::new(sample_rate),
             base_hz: 0.0,
             band: Band::at(0),
             ticks: 0,
@@ -155,6 +159,9 @@ impl Voice {
         self.movers.start((params.seed, params.key.0), &config, self.key_octaves);
         self.movers.refresh_feeds(&config);
         self.fades.restart();
+        self.fm.start();
+        // So the first sample applies the pitch (and the FM pair's step) instead of the fourth.
+        self.ticks = 0;
         self.filter.reset();
     }
 
@@ -281,12 +288,17 @@ impl Voice {
         let live = self.live;
         if self.ticks & PITCH_PERIOD_MASK == 0 {
             self.bank.set_pitch(offsets.pitch_semitones);
+            if live.fm_level > 0.0 {
+                let carrier_hz = self.base_hz * exp2f(offsets.pitch_semitones / 12.0);
+                self.fm.retune(carrier_hz, live.fm_ratio, live.fm_index + offsets.fm_index);
+            }
         }
         self.ticks = self.ticks.wrapping_add(1);
         let morph = (live.morph + offsets.wavetable).clamp(0.0, MAX_MORPH);
         let shape = (morph, (live.pulse_width + offsets.pulse_width).clamp(0.05, 0.95));
         let [left, right] = self.bank.next((tables, fade), self.band.read(), shape);
         self.band.advance();
+        let [left, right] = self.fm.mix([left, right], (live.fm_level, live.fm_ratio), tables.sine());
         let noise = (live.noise + offsets.noise).clamp(0.0, 1.0);
         let [left, right] = if noise > 0.0 {
             mix_noise([left, right], noise, self.movers.noise())
@@ -338,6 +350,7 @@ mod tests {
 
     use super::*;
     use crate::envelope::AdsrConfig;
+    use crate::fm::FmConfig;
     use crate::modulation::{SLOT_COUNT, SlotConfig, Source, Target};
     use crate::patch::Patch;
 
@@ -556,7 +569,7 @@ mod tests {
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
                 s.usize_in(0, 11),
                 s.i32_in(-1000, 1000),
-                s.usize_in(0, 7)
+                s.usize_in(0, 8)
             )),
             |routes| {
                 let routes: Vec<(Source, f32, Target)> = routes
@@ -781,6 +794,56 @@ mod tests {
         voice.release();
         render(&mut voice, &tables, &table, 100);
         assert!(voice.is_free());
+    }
+
+    #[test]
+    fn the_fm_pair_is_skipped_at_level_zero_and_its_index_follows_a_route() {
+        let tables = Wavetables::default();
+        let play_fm = |level: f32, route: Option<f32>| {
+            let mut config = steady();
+            config.fm = FmConfig {
+                level,
+                ratio: 2.0,
+                index: 1.0,
+            };
+            if let Some(amount) = route {
+                config.slots[1] = SlotConfig::new(Source::Eg1, amount, Target::FmIndex);
+            }
+            let table = table_of(&config);
+            let mut voice = Voice::new(RATE);
+            voice.start(params(1, 220.0, &tables), 0, &table);
+            render(&mut voice, &tables, &table, 1500)
+        };
+        let off = play_fm(0.0, None);
+        assert_eq!(
+            off,
+            play_fm(0.0, Some(1.0)),
+            "an index route does nothing while the level is 0"
+        );
+        let plain = play_fm(1.0, None);
+        assert_ne!(off, plain);
+        assert_ne!(plain, play_fm(1.0, Some(0.5)), "the route moves the index");
+    }
+
+    #[test]
+    fn the_fm_pair_sounds_from_the_first_sample_of_a_note() {
+        let tables = Wavetables::default();
+        let mut config = steady();
+        config.fm = FmConfig {
+            level: 1.0,
+            ratio: 1.0,
+            index: 0.0,
+        };
+        config.envelopes[0].adsr.attack_seconds = 0.001;
+        let table = table_of(&config);
+        let mut voice = Voice::new(RATE);
+        // A voice that has already run a few samples, so its tick is not at its start.
+        voice.start(params(1, 440.0, &tables), 0, &table);
+        render(&mut voice, &tables, &table, 3);
+        voice.start(params(2, 440.0, &tables), 1, &table);
+        let first = render(&mut voice, &tables, &table, 8);
+        // The carrier's phase after one sample is not zero, and the pair has a step from the start.
+        assert!(first.iter().skip(1).take(4).all(|sample| sample.abs() > 0.0), "{first:?}");
     }
 
     #[test]

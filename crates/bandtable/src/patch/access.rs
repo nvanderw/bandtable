@@ -92,6 +92,9 @@ impl Patch {
             13 => &mut voice.unison.spread,
             102 => &mut self.chorus_send,
             103 => &mut self.delay_send,
+            104 => &mut voice.fm.level,
+            105 => &mut voice.fm.ratio,
+            106 => &mut voice.fm.index,
             _ => return None,
         })
     }

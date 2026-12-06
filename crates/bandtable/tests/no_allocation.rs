@@ -85,6 +85,14 @@ mod tests {
         .and_then(|patch| patch.with(63, 5.0))
         .and_then(|patch| patch.with(64, 0.05))
         .and_then(|patch| patch.with(65, 0.0))
+        // The FM pair at half level, a ratio of 2.5 and an index of 6 (settings 104 to 106), with
+        // envelope 1 moving the index (slot 5, settings 66 to 68: source 1, FM index is target 8).
+        .and_then(|patch| patch.with(104, 0.5))
+        .and_then(|patch| patch.with(105, 2.5))
+        .and_then(|patch| patch.with(106, 6.0))
+        .and_then(|patch| patch.with(66, 1.0))
+        .and_then(|patch| patch.with(67, 0.3))
+        .and_then(|patch| patch.with(68, 8.0))
         // A pulse and a unison of three copies (settings 3, 11, 12 and 13).
         .and_then(|patch| patch.with(3, 0.3))
         .and_then(|patch| patch.with(11, 3.0))

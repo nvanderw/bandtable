@@ -24,6 +24,7 @@ mod event_queue;
 mod fades;
 mod filter;
 mod finish;
+mod fm;
 mod lfo;
 mod limiter;
 mod live;
@@ -46,6 +47,7 @@ pub use effects::{DELAY_NOTES, DelayNote, EFFECT_PARAMS, EffectSettings, Invalid
 pub use envelope::{Adsr, AdsrConfig, Curve};
 pub use event_queue::{EventKind, EventQueue, NoteKey, QueueFull, SynthEvent};
 pub use filter::{FilterConfig, FilterMode, response_curve as filter_response_curve};
+pub use fm::FmConfig;
 pub use lfo::{LfoConfig, LfoShape};
 pub use modulation::{
     EG_COUNT, LFO_COUNT, SLOT_COUNT, SOURCE_COUNT, SOURCES, SlotConfig, Source, SourceInfo, TARGETS, Target, TargetInfo,

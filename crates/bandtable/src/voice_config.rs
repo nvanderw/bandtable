@@ -7,6 +7,7 @@
 
 use crate::envelope::{AdsrConfig, Curve};
 use crate::filter::{FilterConfig, FilterMode};
+use crate::fm::FmConfig;
 use crate::lfo::{LfoConfig, LfoShape};
 use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SlotConfig, Source, Target};
 use crate::unison::UnisonConfig;
@@ -41,6 +42,8 @@ pub struct VoiceConfig {
     pub noise: f32,
     /// The share of the cycle the square (position 2) spends high: 0.5 is the square itself.
     pub pulse_width: f32,
+    /// The FM pair, mixed with the wavetable oscillator; off by default.
+    pub fm: FmConfig,
     /// The envelopes, 0 to 1 sources.
     pub envelopes: [EgConfig; EG_COUNT],
     /// The LFOs, −1 to 1 sources.
@@ -92,6 +95,11 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     level: 0.0,
     noise: 0.0,
     pulse_width: 0.5,
+    fm: FmConfig {
+        level: 0.0,
+        ratio: 1.0,
+        index: 2.0,
+    },
     envelopes: [
         EgConfig {
             on: true,

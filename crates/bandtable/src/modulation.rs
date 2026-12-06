@@ -139,6 +139,8 @@ pub enum Target {
     Level,
     /// The place in the stereo image.
     Pan,
+    /// The FM index: the peak phase deviation of the carrier, in radians.
+    FmIndex,
 }
 
 impl Target {
@@ -153,6 +155,7 @@ impl Target {
             5 => Self::Noise,
             6 => Self::Level,
             7 => Self::Pan,
+            8 => Self::FmIndex,
             _ => Self::Pitch,
         }
     }
@@ -169,6 +172,7 @@ impl Target {
             Self::Noise => 5.0,
             Self::Level => 6.0,
             Self::Pan => 7.0,
+            Self::FmIndex => 8.0,
         }
     }
 
@@ -183,6 +187,7 @@ impl Target {
             Self::Noise => TARGETS[5].full_scale,
             Self::Level => TARGETS[6].full_scale,
             Self::Pan => TARGETS[7].full_scale,
+            Self::FmIndex => TARGETS[8].full_scale,
         }
     }
 }
@@ -206,6 +211,8 @@ const fn round_index(value: f32) -> u8 {
         6
     } else if value < 7.5 {
         7
+    } else if value < 8.5 {
+        8
     } else {
         0
     }
@@ -294,7 +301,7 @@ const fn source(label: &'static str, (low, high): (f32, f32), switch: &'static s
 }
 
 /// Every target, in the order of their numbers.
-pub const TARGETS: [TargetInfo; 8] = [
+pub const TARGETS: [TargetInfo; 9] = [
     target("Pitch", "ct", (24.0, 100.0), ""),
     target("Wavetable", "", (3.0, 1.0), "morph"),
     target("Pulse width", "", (0.45, 1.0), "pulse_width"),
@@ -303,6 +310,7 @@ pub const TARGETS: [TargetInfo; 8] = [
     target("Noise", "", (1.0, 1.0), "noise"),
     target("Level", "", (1.0, 1.0), "level"),
     target("Pan", "", (2.0, 1.0), ""),
+    target("FM index", "", (10.0, 1.0), "fm_index"),
 ];
 
 /// A target's description from its name, unit, (full scale, display scale) and setting.
@@ -348,11 +356,11 @@ mod tests {
             assert_eq!(Source::from_value(value).value().to_bits(), value.to_bits());
         }
         assert_eq!(Source::from_value(99.0), Source::None);
-        for value in 0..=7_u8 {
+        for value in 0..=8_u8 {
             let value = f32::from(value);
             assert_eq!(Target::from_value(value).value().to_bits(), value.to_bits());
         }
-        assert_eq!(TARGETS.len(), 8);
+        assert_eq!(TARGETS.len(), 9);
         assert_eq!(Source::Eg4.envelope(), Some(3));
         assert_eq!(Source::Lfo1.lfo(), Some(0));
         assert_eq!(Source::Velocity.envelope(), None);
@@ -448,7 +456,7 @@ mod tests {
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
                 s.usize_in(0, 11),
                 s.i32_in(-1000, 1000),
-                s.usize_in(0, 7)
+                s.usize_in(0, 8)
             )),
             |slots| {
                 let mut config = EMPTY;

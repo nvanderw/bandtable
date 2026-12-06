@@ -11,6 +11,13 @@ pub(crate) fn mix_noise([left, right]: [f32; 2], noise: f32, sample: f32) -> [f3
     [left * (1.0 - noise) + hiss, right * (1.0 - noise) + hiss]
 }
 
+/// The oscillator's two channels with `level` (0 to 1) of the FM pair's `sample` (−1 to 1) in
+/// them: a crossfade, so 1 is the FM pair alone, centred.
+pub(crate) fn mix_fm([left, right]: [f32; 2], level: f32, sample: f32) -> [f32; 2] {
+    let fm = sample * level;
+    [left * (1.0 - level) + fm, right * (1.0 - level) + fm]
+}
+
 /// The two channels at the loudness envelope's level times `gain`, balanced toward `pan` (−1 left
 /// to 1 right) when it is not zero: a voice's own balance, on top of its patch's pan.
 pub(crate) fn level_and_balance(channels: [f32; 2], level: f32, gain: f32, pan: f32) -> [f32; 2] {

@@ -13,8 +13,8 @@ mod tests {
     use core::f64::consts::PI;
 
     use mt_synth::{
-        AdsrConfig, Curve, EventKind, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent, Target,
-        UnisonConfig, VoiceConfig,
+        AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent,
+        Target, UnisonConfig, VoiceConfig,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -226,6 +226,44 @@ mod tests {
         check_unison(220.37, 3, 50.0);
         check_unison(5_000.0, 7, 25.0);
         check_unison(40.37, 2, 10.0);
+    }
+
+    /// An FM pair alone (`fm_level` 1) with this ratio and index. Its partials lie at the carrier plus
+    /// or minus whole multiples of the modulator, so for a ratio of `numerator / denominator` they are
+    /// all multiples of the carrier over the denominator.
+    fn check_fm(frequency_hz: f32, (ratio, denominator): (f32, f32), index: f32) {
+        let voice = VoiceConfig {
+            fm: FmConfig {
+                level: 1.0,
+                ratio,
+                index,
+            },
+            ..steady_voice(0.0)
+        };
+        // The carrier is listed too: the level is measured against the loudest of the pitches.
+        check_voice(
+            frequency_hz,
+            &voice,
+            &[f64::from(frequency_hz / denominator), f64::from(frequency_hz)],
+        );
+    }
+
+    #[test]
+    fn fm_has_no_alias_energy_at_any_pitch_ratio_or_index() {
+        // Low notes keep their whole index; the high ones are capped, and the highest has none to cap.
+        for (frequency_hz, ratio, index) in [
+            (220.37, (1.0, 1.0), 5.0),
+            (220.37, (3.0, 1.0), 10.0),
+            (1_000.3, (2.0, 1.0), 8.0),
+            (440.3, (0.5, 2.0), 6.0),
+            (2_000.3, (1.5, 2.0), 6.0),
+            (3_000.3, (3.5, 2.0), 9.0),
+            (5_000.3, (1.0, 1.0), 10.0),
+            (9_001.3, (2.0, 1.0), 10.0),
+            (11_000.3, (1.0, 1.0), 10.0),
+        ] {
+            check_fm(frequency_hz, ratio, index);
+        }
     }
 
     /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50

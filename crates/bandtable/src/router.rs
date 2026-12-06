@@ -30,6 +30,7 @@ pub(crate) struct Offsets {
     pub(crate) noise: f32,
     pub(crate) level: f32,
     pub(crate) pan: f32,
+    pub(crate) fm_index: f32,
 }
 
 impl Offsets {
@@ -43,6 +44,7 @@ impl Offsets {
             Target::Noise => &mut self.noise,
             Target::Level => &mut self.level,
             Target::Pan => &mut self.pan,
+            Target::FmIndex => &mut self.fm_index,
         };
         *slot += amount;
     }

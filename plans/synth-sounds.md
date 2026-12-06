@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4 and S.4b done; S.5 next) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b and S.5 done; S.7 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -136,7 +136,7 @@ played without aliasing:
 - [x] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
 - [x] [S.4 Chorus and tempo-synced delay](#s4-chorus-and-tempo-synced-delay)
 - [x] [S.4b Generic modulators](#s4b-generic-modulators) (added at the owner's request, 2026-12-05)
-- [ ] [S.5 Two-operator FM](#s5-two-operator-fm)
+- [x] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [ ] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
 - [ ] [S.8 Analog drift](#s8-analog-drift)
@@ -592,9 +592,19 @@ A sine modulating a sine (phase modulation, as in Chowning 1973 and the DX7), mi
 
 ### Acceptance
 
-- [ ] Properties: index 0 at `fm_level` 1 is a sine; `fm_level` 0 is today's output bit for bit; the cap holds for every
-      ratio, index and route.
-- [ ] The alias-spectrum test holds at every pitch, ratio and index.
+- [x] Properties: index 0 at `fm_level` 1 is a sine; `fm_level` 0 is today's output bit for bit (the golden audio is
+      unchanged); the cap holds for every ratio and index (a property test on `capped_index`).
+- [x] The alias-spectrum test holds at every pitch, ratio and index: nine cases from 220 Hz to 11 kHz, ratios ¼ to 3½,
+      indices to 10, under every kernel. With the cap switched off the same test fails (−30 dB at 1 kHz), so it bites.
+
+**Done as built:** `fm.rs`, settings 104 to 106 (`fm_level`, `fm_ratio`, `fm_index`, the new FM group; appended, so no number
+moved), FM index as target 8 (full scale 10), `ABI_VERSION` 12. The FM pair is mono per voice (not per unison copy) and is
+crossfaded in before the noise and the filter. The cap uses a sideband reach of `index + 5·∛index + 2` multiples of the
+modulator instead of Carson's `index + 1`, because Carson's rule holds about 98 % of the power and the alias test asks for
+−80 dB; it is applied every fourth sample with the pitch, not once a segment, so a pitch route is followed. The page needed
+no new code: the FM module and the `+` under the index come from the generated tables. `render_budget` (native release):
+FM and a routed index on every voice 301 µs a block (11.3 %); everything on at once now **647 µs (24.3 %)**, not yet
+measured in WASM, which runs a few times slower, so decision 9's 50 % needs that measurement before S.9.
 
 ## S.6 Sync and designed tables
 

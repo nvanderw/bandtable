@@ -76,6 +76,7 @@ const TARGET_NAMES: &[&str] = &[
     "Noise",
     "Level",
     "Pan",
+    "FM index",
 ];
 
 /// One slot's source: a choice of the sources.
@@ -90,11 +91,11 @@ const fn slot_amount(name: Name) -> ParamSpec {
 
 /// One slot's target: a choice of the targets.
 const fn slot_target(name: Name) -> ParamSpec {
-    choice(name, (TARGET_NAMES, 7.0), Group::Modulation)
+    choice(name, (TARGET_NAMES, 8.0), Group::Modulation)
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 104] = [
+pub const PATCH_PARAMS: [ParamSpec; 107] = [
     linear((0, "gain", "Gain"), "", (0.0, 2.0), Group::Mix),
     linear((1, "pan", "Pan"), "", (-1.0, 1.0), Group::Mix),
     linear((2, "morph", "Wavetable"), "", (0.0, 3.0), Group::Wave),
@@ -205,4 +206,7 @@ pub const PATCH_PARAMS: [ParamSpec; 104] = [
     slot_target((101, "mod16_target", "Target 16")),
     fraction((102, "chorus_send", "Chorus send"), Group::Mix),
     fraction((103, "delay_send", "Delay send"), Group::Mix),
+    fraction((104, "fm_level", "Level"), Group::Fm),
+    spec((105, "fm_ratio", "Ratio"), "", (0.25, 16.0), Scale::Logarithmic, Group::Fm),
+    linear((106, "fm_index", "Index"), "", (0.0, 10.0), Group::Fm),
 ];

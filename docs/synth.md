@@ -65,6 +65,13 @@ The rules for `mt-synth` and everything on the audio render path.
   release. With none routed, the note-off fades the voice out over 5 ms instead (`fades.rs`), so a drone patch ends without a
   click. A voice that a new note steals fades out over its patch's steal fade (2 ms), and the new note's envelopes start from
   zero.
+- **FM** (`fm.rs`, `fm_level`, `fm_ratio`, `fm_index`): a sine carrier at the note's frequency, its phase moved by a sine at
+  `fm_ratio` times that (Chowning 1973), crossfaded into the oscillator by `fm_level`. At level 0 it does not run, so the
+  sound is bit for bit what it was. The index is also a modulation target (FM index, full scale 10), so any envelope or LFO
+  can drive it. **No aliasing:** the sidebands reach about `index + 5·∛index + 2` multiples of the modulator (to −80 dB), so
+  as often as the pitch is applied the index is capped to the largest one whose sidebands stay under 0.45 of the sample
+  rate at the frequency the voice sounds now; low notes keep their whole index and high notes lose brightness. A carrier at
+  Nyquist is silent. The alias-spectrum test covers ratios of ¼ to 3½ and indices to 10 at every octave.
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a
