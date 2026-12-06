@@ -10,6 +10,7 @@ use crate::filter::{FilterConfig, FilterMode};
 use crate::fm::FmConfig;
 use crate::lfo::{LfoConfig, LfoShape};
 use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SlotConfig, Source, Target};
+use crate::mono::VoiceMode;
 use crate::unison::UnisonConfig;
 
 /// An envelope of a patch, and whether it exists.
@@ -52,6 +53,10 @@ pub struct VoiceConfig {
     pub slots: [SlotConfig; SLOT_COUNT],
     /// The copies of each note; one by default.
     pub unison: UnisonConfig,
+    /// How the patch gives notes to voices: poly by default.
+    pub mode: VoiceMode,
+    /// How long a legato note takes to glide to its pitch, in seconds.
+    pub glide_seconds: f32,
     /// The resonant filter after the oscillator; off by default.
     pub filter: FilterConfig,
     /// The fade-out of a voice that is stolen, in seconds (2 ms avoids a click).
@@ -118,6 +123,8 @@ pub const DEFAULT_VOICE: VoiceConfig = VoiceConfig {
     lfos: [LFO_OFF; LFO_COUNT],
     slots: DEFAULT_SLOTS,
     unison: UnisonConfig::SINGLE,
+    mode: VoiceMode::Poly,
+    glide_seconds: 0.08,
     filter: FilterConfig {
         mode: FilterMode::Off,
         cutoff_hz: 20_000.0,

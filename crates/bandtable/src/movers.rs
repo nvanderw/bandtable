@@ -1,7 +1,10 @@
 //! What moves a voice's settings: its envelopes, its LFOs, the note's noise, and the modulation
 //! slots that route all of them to targets (`modulation.rs`).
 
+use libm::log2f;
+
 use crate::envelope::{Adsr, AdsrConfig};
+use crate::glide::Glide;
 use crate::lfo::Lfo;
 use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, SOURCE_COUNT, SlotConfig, Source, Target};
 use crate::noise::Noise;
@@ -30,6 +33,8 @@ pub(crate) struct Movers {
     lfos: [Lfo; LFO_COUNT],
     noise: Noise,
     router: Router,
+    /// How far a legato note has moved the pitch from the note's own.
+    glide: Glide,
     /// The envelopes that feed the level, as of the last [`Movers::refresh_feeds`].
     level_feeds: [bool; EG_COUNT],
     sample_rate: f32,
@@ -48,6 +53,7 @@ impl Movers {
             lfos: [Lfo::new(); LFO_COUNT],
             noise: Noise::unseeded(),
             router: Router::new(),
+            glide: Glide::default(),
             level_feeds: [false; EG_COUNT],
             sample_rate,
             key: 0.0,
@@ -68,6 +74,7 @@ impl Movers {
         self.router.start(&config.slots);
         self.key = (key_octaves / 4.0).clamp(-1.0, 1.0);
         self.age_seconds = 0.0;
+        self.glide.reset();
         self.reset();
         self.adopt(config, false);
     }
@@ -133,9 +140,15 @@ impl Movers {
         self.noise.next()
     }
 
-    /// The most the slots can raise the pitch, in semitones.
+    /// The most the slots and the glide can raise the pitch, in semitones.
     pub(crate) fn pitch_reach(&self, slots: &[SlotConfig; SLOT_COUNT]) -> f32 {
-        self.router.pitch_reach(slots)
+        self.router.pitch_reach(slots) + self.glide.reach()
+    }
+
+    /// Moves the pitch from the note's own frequency (`from_hz`) to `to_hz`, at once or over
+    /// `samples`: a legato note taking the voice.
+    pub(crate) fn glide_to(&mut self, (from_hz, to_hz): (f32, f32), samples: Option<f32>) {
+        self.glide.aim(12.0 * log2f(to_hz / from_hz), samples);
     }
 
     /// Moves the envelopes, the LFOs and the slots one sample, and gives what the slots add to
@@ -168,7 +181,9 @@ impl Movers {
         set(&mut values, Source::Velocity, velocity);
         set(&mut values, Source::Key, self.key);
         set(&mut values, Source::Random, self.random);
-        self.router.step(&config.slots, rate, &Sources { values })
+        let mut offsets = self.router.step(&config.slots, rate, &Sources { values });
+        offsets.pitch_semitones += self.glide.next();
+        offsets
     }
 }
 

@@ -25,10 +25,12 @@ mod fades;
 mod filter;
 mod finish;
 mod fm;
+mod glide;
 mod lfo;
 mod limiter;
 mod live;
 mod modulation;
+mod mono;
 mod movers;
 mod noise;
 mod note;
@@ -52,6 +54,7 @@ pub use lfo::{LfoConfig, LfoShape};
 pub use modulation::{
     EG_COUNT, LFO_COUNT, SLOT_COUNT, SOURCE_COUNT, SOURCES, SlotConfig, Source, SourceInfo, TARGETS, Target, TargetInfo,
 };
+pub use mono::{STACK_CAPACITY, VoiceMode};
 pub use oscillator::Oscillator;
 pub use patch::{
     Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset,

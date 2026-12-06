@@ -126,7 +126,7 @@ impl Group {
             Self::Level => "Level",
             Self::Fm => "FM",
             Self::Filter => "Filter",
-            Self::Unison => "Unison",
+            Self::Unison => "Unison and glide",
             Self::Modulation => "Modulation",
             Self::Eg1 => "Envelope 1",
             Self::Eg2 => "Envelope 2",

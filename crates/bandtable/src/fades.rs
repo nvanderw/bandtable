@@ -1,6 +1,8 @@
 //! The two fades that end a voice without an envelope: the gate, for a voice no envelope feeds the
 //! level of, and the steal, for a voice a new note takes.
 
+use crate::movers::LevelFeed;
+
 /// The fade-out after a note-off of a voice no envelope feeds the level of: short enough to be
 /// a gate, long enough not to click.
 const GATE_FADE_SECONDS: f32 = 0.005;
@@ -40,19 +42,16 @@ impl Fades {
         self.steal_step = Some(1.0 / samples.max(1.0));
     }
 
-    /// Whether the voice is being stolen.
-    pub(crate) const fn is_stealing(&self) -> bool {
-        self.steal_step.is_some()
-    }
-
-    /// Whether a stolen voice has faded out.
-    pub(crate) fn steal_done(&self) -> bool {
-        self.steal <= 0.0
-    }
-
-    /// Whether a gated voice has faded out.
-    pub(crate) fn gate_done(&self) -> bool {
-        self.gate <= 0.0
+    /// Whether the note has faded out: a stolen voice when its fade is done, otherwise when the
+    /// envelopes on the level have all finished (or, with none, once a note-off has faded it).
+    pub(crate) fn finished(&self, feed: LevelFeed, released: bool) -> bool {
+        if self.steal_step.is_some() {
+            return self.steal <= 0.0;
+        }
+        match feed {
+            LevelFeed::Envelopes { running } => !running,
+            LevelFeed::Gate => released && self.gate <= 0.0,
+        }
     }
 
     /// Moves the fades one sample, and gives the factor they put on the level. The gate counts

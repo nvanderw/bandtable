@@ -91,9 +91,14 @@ impl Fm {
         self.modulator = 0.0;
     }
 
-    /// Takes the frequency the voice sounds at now and the index wanted (already summed with what
-    /// the slots add), and caps the index. A carrier at or past Nyquist is silent.
-    pub(crate) fn retune(&mut self, carrier_hz: f32, ratio: f32, wanted: f32) {
+    /// Takes the frequency the voice sounds at now (the note's `base_hz` moved by `semitones`) and
+    /// the index wanted (already summed with what the slots add), and caps the index. A carrier at
+    /// or past Nyquist is silent. Does nothing while the level is 0: the pair does not run.
+    pub(crate) fn retune(&mut self, (base_hz, semitones): (f32, f32), (level, ratio): (f32, f32), wanted: f32) {
+        if level <= 0.0 {
+            return;
+        }
+        let carrier_hz = base_hz * libm::exp2f(semitones / 12.0);
         let step = f64::from(carrier_hz) / f64::from(self.sample_rate);
         self.step = if step < 0.5 { step } else { 0.0 };
         self.index = if self.step > 0.0 {
@@ -174,7 +179,7 @@ mod tests {
         let table = sine_table();
         let mut fm = Fm::new(48_000.0);
         fm.start();
-        fm.retune(480.0, 3.0, 0.0);
+        fm.retune((480.0, 0.0), (1.0, 3.0), 0.0);
         for step in 0..200_u32 {
             let expected = narrow(libm::sin(core::f64::consts::TAU * 480.0 * f64::from(step) / 48_000.0));
             assert!((fm.next(&table, 3.0) - expected).abs() < 1e-4, "{step}");

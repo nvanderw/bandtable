@@ -7,6 +7,7 @@ use crate::envelope::Curve;
 use crate::filter::FilterMode;
 use crate::lfo::LfoShape;
 use crate::modulation::{EG_COUNT, LFO_COUNT, SLOT_COUNT, Source, Target};
+use crate::mono::VoiceMode;
 use crate::unison::UnisonConfig;
 
 /// Upper bound on voice-steal crossfade duration in seconds.
@@ -95,6 +96,7 @@ impl Patch {
             104 => &mut voice.fm.level,
             105 => &mut voice.fm.ratio,
             106 => &mut voice.fm.index,
+            108 => &mut voice.glide_seconds,
             _ => return None,
         })
     }
@@ -129,6 +131,7 @@ impl Patch {
         match id {
             6 => Some(voice.filter.mode.value()),
             11 => Some(f32::from(voice.unison.copies)),
+            107 => Some(voice.mode.value()),
             _ => None,
         }
     }
@@ -173,6 +176,7 @@ impl Patch {
         match id {
             6 => voice.filter.mode = FilterMode::from_value(value),
             11 => voice.unison.copies = UnisonConfig::copies_from_value(value),
+            107 => voice.mode = VoiceMode::from_value(value),
             _ => return false,
         }
         true

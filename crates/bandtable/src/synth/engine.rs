@@ -9,10 +9,9 @@ use crate::cast::{frames_to_f64, index_to_f64, narrow, seconds_to_frames};
 use crate::effects::{EffectSettings, InvalidEffect, Rack, mix_into};
 use crate::event_queue::{EventKind, EventQueue, QueueFull, SynthEvent};
 use crate::limiter::Limiter;
+use crate::mono::{Held, Mono};
 use crate::patch::{InvalidPatch, Patch, PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::reverb::{InvalidReverb, Reverb, ReverbSettings};
-use crate::unison::HIGHEST_COPY_RATIO;
-use crate::voice::NoteParams;
 use crate::voice_pool::VoicePool;
 use crate::wavetable::Kernel;
 
@@ -35,6 +34,8 @@ pub struct Synth {
     /// The chorus and the delay, with their buses and the tempo.
     rack: Rack,
     patches: PatchTable,
+    /// The notes the mono patches hold.
+    mono: Mono,
     /// One voice's left and right samples for the segment being rendered.
     scratch: (Vec<f32>, Vec<f32>),
     /// The frame at the start of the next block.
@@ -66,6 +67,7 @@ impl Synth {
             reverb: Reverb::new(sample_rate),
             rack: Rack::new(sample_rate, MAX_SEGMENT),
             patches: PatchTable::new(initial),
+            mono: Mono::new(),
             scratch: (vec![0.0; MAX_SEGMENT], vec![0.0; MAX_SEGMENT]),
             frame: 0,
         })
@@ -224,6 +226,7 @@ impl Synth {
     /// Drops every waiting event and stops every voice at once (the stop button).
     pub fn clear(&mut self) {
         self.queue.clear();
+        self.mono.clear();
         self.pool.reset();
         self.limiter.reset();
         self.reverb.clear();
@@ -243,6 +246,7 @@ impl Synth {
         loop {
             let now = block_start.saturating_add(u64::try_from(position).unwrap_or(u64::MAX));
             self.apply_due(now);
+            self.settle_mono();
             if position >= frames {
                 break;
             }
@@ -302,6 +306,14 @@ impl Synth {
         }
     }
 
+    /// Settles the mono patches that had events at this frame: the newest note held sounds.
+    fn settle_mono(&mut self) {
+        if self.mono.is_dirty() {
+            let context = (self.kernels.tables(), self.sample_rate, self.seed);
+            self.mono.settle(&mut self.pool, &self.patches, context);
+        }
+    }
+
     fn apply(&mut self, kind: EventKind) {
         match kind {
             EventKind::NoteOn {
@@ -310,31 +322,16 @@ impl Synth {
                 velocity,
                 patch,
             } => {
-                // Both tables are chosen now and the voice picks when the note starts, which for a
-                // stolen voice is after its fade-out, when the patch's copy count may have changed:
-                // a note with copies uses the table for its highest copy, so detune never pushes a
-                // harmonic past Nyquist.
-                let tables = self.kernels.tables();
-                let plain = tables.table_index_for(frequency_hz, self.sample_rate);
-                let reach = tables.table_index_for(frequency_hz * HIGHEST_COPY_RATIO, self.sample_rate);
-                let copies = self.patches.get(patch).voice.unison.copies;
-                if let Some(table_index) = plain.filter(|_| copies < 2 || reach.is_some()) {
-                    let params = NoteParams {
-                        key,
-                        table_index,
-                        reach_table_index: reach,
-                        seed: self.seed,
-                        frequency_hz,
-                        velocity: velocity.clamp(0.0, 1.0),
-                        patch,
-                    };
-                    self.pool.note_on(params, &self.patches);
-                }
+                let held = Held {
+                    key,
+                    frequency_hz,
+                    velocity,
+                };
+                let context = (self.kernels.tables(), self.sample_rate, self.seed);
+                self.mono.note_on(&mut self.pool, &self.patches, context, (patch, held));
             }
-            EventKind::NoteOff { key } => {
-                self.pool.note_off(key);
-            }
-            EventKind::AllOff => self.pool.all_off(),
+            EventKind::NoteOff { key } => self.mono.note_off(&mut self.pool, key),
+            EventKind::AllOff => self.mono.all_off(&mut self.pool),
             EventKind::Tempo { seconds_per_quarter } => {
                 // A host checks it at the boundary; this keeps a bad one from reaching the delay.
                 if seconds_per_quarter.is_finite() && seconds_per_quarter > 0.0 {

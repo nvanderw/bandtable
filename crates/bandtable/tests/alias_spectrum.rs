@@ -14,7 +14,7 @@ mod tests {
 
     use mt_synth::{
         AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent,
-        Target, UnisonConfig, VoiceConfig,
+        Target, UnisonConfig, VoiceConfig, VoiceMode,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -264,6 +264,54 @@ mod tests {
         ] {
             check_fm(frequency_hz, ratio, index);
         }
+    }
+
+    /// A legato note that glides from 2 kHz up to `target_hz`, a saw: once it has arrived its table
+    /// must be the one for the pitch it reached, not the one for the note that started the voice.
+    fn check_legato_glide(target_hz: f32) {
+        let mut voice = steady_voice(3.0);
+        voice.mode = VoiceMode::Legato;
+        voice.glide_seconds = 0.01;
+        let mut synth = Synth::new(
+            SynthConfig {
+                voices: 1,
+                queue_capacity: 8,
+                master_gain: 0.5,
+                voice,
+                ..SynthConfig::default()
+            },
+            RATE,
+        )
+        .unwrap();
+        for (frame, key, frequency_hz) in [(0, 1, 2_000.0), (2_000, 2, target_hz)] {
+            synth
+                .schedule(SynthEvent {
+                    frame,
+                    kind: EventKind::NoteOn {
+                        key: NoteKey(key),
+                        frequency_hz,
+                        velocity: 1.0,
+                        patch: PatchId::FIRST,
+                    },
+                })
+                .unwrap();
+        }
+        let length = 2_000 + SETTLE + LENGTH;
+        let (mut left, mut right) = (vec![0.0_f32; length], vec![0.0_f32; length]);
+        synth.render(&mut left, &mut right);
+        let samples = left.split_off(2_000 + SETTLE);
+        let (worst, at_hz) = worst_alias_db(&spectrum(&samples), &[f64::from(target_hz)]);
+        assert!(
+            worst < REQUIRED_DB,
+            "glide to {target_hz} Hz: worst non-harmonic peak {worst:.1} dB at {at_hz:.0} Hz"
+        );
+    }
+
+    #[test]
+    fn a_legato_glide_has_no_alias_energy_once_it_has_arrived() {
+        check_legato_glide(11_000.3);
+        check_legato_glide(5_001.7);
+        check_legato_glide(700.9);
     }
 
     /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50

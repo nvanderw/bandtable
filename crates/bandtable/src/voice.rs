@@ -116,6 +116,11 @@ impl Voice {
         self.released
     }
 
+    /// Whether a new note has taken the voice and waits for the old one to fade out.
+    pub(crate) const fn is_stolen(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub(crate) const fn age(&self) -> u64 {
         self.age
     }
@@ -180,6 +185,14 @@ impl Voice {
         self.fades.start_steal(fade * self.sample_rate);
     }
 
+    /// Gives the voice's note to a legato note `key`: the pitch moves to `frequency_hz` at once, or
+    /// over `glide_seconds`, and nothing starts again.
+    pub(crate) fn retarget(&mut self, key: NoteKey, frequency_hz: f32, glide_seconds: Option<f32>) {
+        self.key = Some(key);
+        let samples = glide_seconds.map(|seconds| seconds * self.sample_rate);
+        self.movers.glide_to((self.base_hz, frequency_hz), samples);
+    }
+
     /// Releases the note (or the pending note, if the voice is still fading out another).
     pub(crate) fn release(&mut self) {
         self.released = true;
@@ -238,7 +251,7 @@ impl Voice {
         if self.key.is_none() {
             return false;
         }
-        if !self.finished(config) {
+        if !self.fades.finished(self.movers.level_feed(config), self.released) {
             return true;
         }
         if self.begin_pending(patches) {
@@ -247,18 +260,6 @@ impl Voice {
         }
         self.key = None;
         false
-    }
-
-    /// Whether the note has faded out: a stolen voice when its fade is done, otherwise when the
-    /// envelopes on the level have all finished (or, with none, once a note-off has faded it).
-    fn finished(&self, config: &VoiceConfig) -> bool {
-        if self.fades.is_stealing() {
-            return self.fades.steal_done();
-        }
-        match self.movers.level_feed(config) {
-            LevelFeed::Envelopes { running } => !running,
-            LevelFeed::Gate => self.released && self.fades.gate_done(),
-        }
     }
 
     /// Takes the patch's new envelope times and LFO rates, if it changed since they were taken.
@@ -288,10 +289,9 @@ impl Voice {
         let live = self.live;
         if self.ticks & PITCH_PERIOD_MASK == 0 {
             self.bank.set_pitch(offsets.pitch_semitones);
-            if live.fm_level > 0.0 {
-                let carrier_hz = self.base_hz * exp2f(offsets.pitch_semitones / 12.0);
-                self.fm.retune(carrier_hz, live.fm_ratio, live.fm_index + offsets.fm_index);
-            }
+            let pitch = (self.base_hz, offsets.pitch_semitones);
+            self.fm
+                .retune(pitch, (live.fm_level, live.fm_ratio), live.fm_index + offsets.fm_index);
         }
         self.ticks = self.ticks.wrapping_add(1);
         let morph = (live.morph + offsets.wavetable).clamp(0.0, MAX_MORPH);

@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b and S.5 done; S.7 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5 and S.7 done; S.8 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -138,7 +138,7 @@ played without aliasing:
 - [x] [S.4b Generic modulators](#s4b-generic-modulators) (added at the owner's request, 2026-12-05)
 - [x] [S.5 Two-operator FM](#s5-two-operator-fm)
 - [ ] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
-- [ ] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
+- [x] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
 - [ ] [S.8 Analog drift](#s8-analog-drift)
 - [ ] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
 
@@ -648,10 +648,26 @@ envelope, LFO 1 and the slots all move through a family.
 
 ### Acceptance
 
-- [ ] Properties: Poly patches are unchanged bit for bit; in Legato the glide reaches the target pitch in its time and is
-      monotone; touching notes do not retrigger and a rest does; the stack never loses a held note and never allocates;
-      a chord in one voice plays its highest note.
-- [ ] A chorale rendered with every voice in Legato: the alias-spectrum test holds and no voice steals another's line.
+- [x] Properties: Poly patches are unchanged bit for bit (the golden audio is unchanged); in Legato the glide reaches the
+      target pitch in its time and is monotone (a unit test per interval, and zero crossings of a rendered glide); touching
+      notes do not retrigger and a rest does; the stack never loses a held note (a property test against a model) and never
+      allocates (the no-allocation test runs a legato patch); a chord in one voice plays its highest note.
+- [x] The alias-spectrum test holds for a legato glide up to 11 kHz, 5 kHz and 700 Hz once it has arrived; with the glide
+      left out of the band limit it fails (−9 dB). Not done: a chorale rendered with every voice in Legato (the test uses a
+      single glide; a chorale has one patch per voice, so no voice can take another's note).
+
+**Done as built:** settings 107 and 108 (`voice_mode`, `glide`; appended, so no number moved; the Unison module is now
+"Unison and glide"), `ABI_VERSION` 13. The held-note stack and the settle after each frame are `mono.rs`; the glide is
+`glide.rs`, a number of semitones kept in the voice's movers and added to the pitch, so the band limit, the FM carrier and
+the unison needed no change but the reach. A legato note keeps the velocity of the note that started the voice, and the
+filter's key tracking keeps its pitch (both a choice, to keep the legato sound steady). The editor disables the glide knob
+unless the mode is Legato (`inert`, with a test).
+
+**Known edges** (from the review): a legato move to a lower note keeps the wavetable chosen for the note that started the
+voice (a duller sound than a fresh note, never aliasing); a held note whose envelope has already finished (a decay-only
+patch) starts again from the stack when a newer note is released; if one `NoteKey` is held on two mono patches, or on a poly
+voice and a mono stack, a note-off ends only one of them (keys are distinct per note, as the wasm engine documents). A mono
+patch leaves a voice alone while another patch's note is stealing it, and holds no note that has no frequency.
 
 ## S.8 Analog drift
 

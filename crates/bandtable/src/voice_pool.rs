@@ -121,6 +121,29 @@ impl VoicePool {
         true
     }
 
+    /// The voice sounding a held note of `patch`, and its note's key: the one a mono patch moves.
+    pub(crate) fn sounding(&self, patch: PatchId) -> Option<(usize, NoteKey)> {
+        self.voices
+            .iter()
+            .enumerate()
+            .find(|(_, voice)| voice.patch() == patch && !voice.is_released() && !voice.is_stolen())
+            .and_then(|(slot, voice)| voice.key().map(|key| (slot, key)))
+    }
+
+    /// Moves the voice in `slot` to a legato note.
+    pub(crate) fn retarget(&mut self, slot: usize, key: NoteKey, frequency_hz: f32, glide_seconds: Option<f32>) {
+        if let Some(voice) = self.voices.get_mut(slot) {
+            voice.retarget(key, frequency_hz, glide_seconds);
+        }
+    }
+
+    /// Releases the note in `slot`.
+    pub(crate) fn release_slot(&mut self, slot: usize) {
+        if let Some(voice) = self.voices.get_mut(slot) {
+            voice.release();
+        }
+    }
+
     /// Releases every note.
     pub fn all_off(&mut self) {
         for voice in self

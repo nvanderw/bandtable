@@ -72,6 +72,15 @@ The rules for `mt-synth` and everything on the audio render path.
   as often as the pitch is applied the index is capped to the largest one whose sidebands stay under 0.45 of the sample
   rate at the frequency the voice sounds now; low notes keep their whole index and high notes lose brightness. A carrier at
   Nyquist is silent. The alias-spectrum test covers ratios of ¼ to 3½ and indices to 10 at every octave.
+- **Mono and legato** (`mono.rs`, `glide.rs`; `voice_mode`, `glide`). A patch in Mono or Legato mode gives its notes one
+  voice. Its note-ons and note-offs only change a stack of the notes held (8, the oldest forgotten beyond that); after every
+  event of a frame is applied (`Synth::render` settles after each batch), the newest note still held sounds. A note-on on
+  the frame of the last note-off, or while a note is held, is **legato**: the voice that sounds moves to the new pitch and
+  its envelopes do not start again. A rest releases the voice and the next note starts one. Among notes that start on the
+  same frame the highest wins; releasing the sounding note returns to the one held before it. The pitch moves as a glide, in
+  semitones from the note's own frequency, added to the pitch the routes give: at once in Mono, linearly in log frequency
+  over `glide` seconds in Legato, so it arrives on time whatever the interval. The band limit, the FM carrier and the
+  unison all follow it; the filter's key tracking keeps the pitch the note started at. Poly patches never touch this.
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a

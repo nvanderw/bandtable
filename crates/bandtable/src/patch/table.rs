@@ -41,6 +41,9 @@ const fn choice(name: Name, (labels, last): (&'static [&'static str], f32), grou
 /// The options of a curve setting, in the order of [`crate::Curve::value`].
 const CURVES: &[&str] = &["Linear", "Exponential"];
 
+/// The names of the voice modes, in the order of [`crate::VoiceMode::value`].
+const VOICE_MODES: &[&str] = &["Poly", "Mono", "Legato"];
+
 /// The options of an envelope's or an LFO's switch.
 const ON_OFF: &[&str] = &["Off", "On"];
 
@@ -95,7 +98,7 @@ const fn slot_target(name: Name) -> ParamSpec {
 }
 
 /// Every patch setting, by number.
-pub const PATCH_PARAMS: [ParamSpec; 107] = [
+pub const PATCH_PARAMS: [ParamSpec; 109] = [
     linear((0, "gain", "Gain"), "", (0.0, 2.0), Group::Mix),
     linear((1, "pan", "Pan"), "", (-1.0, 1.0), Group::Mix),
     linear((2, "morph", "Wavetable"), "", (0.0, 3.0), Group::Wave),
@@ -209,4 +212,6 @@ pub const PATCH_PARAMS: [ParamSpec; 107] = [
     fraction((104, "fm_level", "Level"), Group::Fm),
     spec((105, "fm_ratio", "Ratio"), "", (0.25, 16.0), Scale::Logarithmic, Group::Fm),
     linear((106, "fm_index", "Index"), "", (0.0, 10.0), Group::Fm),
+    choice((107, "voice_mode", "Voices"), (VOICE_MODES, 2.0), Group::Unison),
+    time((108, "glide", "Glide"), (0.005, 2.0), Group::Unison),
 ];
