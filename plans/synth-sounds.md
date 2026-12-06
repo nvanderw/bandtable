@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9 next, S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears; S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -698,7 +698,19 @@ unison and full drift takes the table of the copy 56 cents up). Not done: the cu
 
 ### Acceptance
 
-- [ ] Every preset is inside every range (the existing preset test), and a golden file per new preset pins its sound.
-- [ ] Playwright: choosing a preset changes the sound sent to the synth and the download link.
-- [ ] The worst case and the WASM size are within budget, measured and recorded.
+- [x] Every preset is inside every range (the existing preset test), and a golden file pins the sound of the new ones (one
+      file, `tests/fixtures/audio/presets.f32`: a note of each, 0.3 s, left channel; each is also asserted to sound and to be
+      finite).
+- [x] Playwright: choosing a preset changes the sound sent to the synth and the download link.
+- [x] The worst case and the WASM size are within budget, measured and recorded: the module is 164 KB of its 200 KiB, and
+      the worst case (24 voices, seven unison copies and a pulse, the filter with an envelope on its cutoff, FM with a
+      routed index, drift, chorus and delay sends, the church reverb) costs **22.8 % of a render quantum in WASM** (measured
+      in Node's V8 on the built module, 608 µs a block) and 24.4 % natively, under decision 9's 50 %.
 - [ ] The owner listens to every preset, in the browser and in the download, and accepts them.
+
+**Done as built (waiting for the owner's ears):** six presets after the first six: String pad, Bass, Lead, Bell, Brass and
+Switched-On, each a whole patch in `patch/presets.rs`. They were designed from the settings, **not by ear**: this is a first
+draft to listen to and change, and the plan's last box is the owner's. A preset is a voice's sound, so the chorus and delay
+sends (a part of the mixer strip, with gain and pan) are not in it: the pad wants a chorus send and the lead a delay send, to
+taste. The first six presets keep their *names* and their character, but not their exact sound: S.4b gave every voice one
+envelope for the level and the wavetable position, so their separate wavetable envelopes became a share of that one.

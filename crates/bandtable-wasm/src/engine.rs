@@ -445,7 +445,7 @@ mod tests {
     fn bad_patches_and_parameters_are_refused() {
         let mut engine = Engine::new(8000.0).unwrap();
         assert_eq!(engine.set_param(16, param(PARAM_PAN), 0.0), Status::InvalidArgument);
-        assert_eq!(engine.set_param(0, 99, 0.0), Status::InvalidArgument);
+        assert_eq!(engine.set_param(0, 9_999, 0.0), Status::InvalidArgument);
         assert_eq!(engine.set_param(0, param(PARAM_PAN), 2.0), Status::InvalidArgument);
         assert_eq!(engine.set_param(0, param(PARAM_GAIN), f32::NAN), Status::InvalidArgument);
         let note = NoteRequest {

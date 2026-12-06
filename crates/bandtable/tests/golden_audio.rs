@@ -10,7 +10,7 @@
 mod tests {
     use std::path::PathBuf;
 
-    use mt_synth::{EventKind, NoteKey, PatchId, Synth, SynthConfig, SynthEvent};
+    use mt_synth::{EventKind, NoteKey, PRESETS, PatchId, Synth, SynthConfig, SynthEvent};
 
     const RATE: f32 = 8_000.0;
     const FRAMES: usize = 8_000;
@@ -88,6 +88,80 @@ mod tests {
         ]
         .iter()
         .collect()
+    }
+
+    /// Where the synth presets' reference is: one note of each (the synthesizer sounds, from "String
+    /// pad" on) at 220 Hz for 0.3 s, then released, left channel only, one after the other.
+    fn presets_path() -> PathBuf {
+        let mut path = golden_path();
+        path.set_file_name("presets.f32");
+        path
+    }
+
+    /// The first preset that is a synthesizer sound, in `PRESETS`.
+    const FIRST_SYNTH_PRESET: usize = 6;
+
+    fn render_presets() -> Vec<f32> {
+        let mut all = Vec::new();
+        for preset in PRESETS.iter().skip(FIRST_SYNTH_PRESET) {
+            let mut synth = Synth::new(
+                SynthConfig {
+                    voices: 1,
+                    queue_capacity: 8,
+                    voice: preset.voice,
+                    ..SynthConfig::default()
+                },
+                RATE,
+            )
+            .unwrap();
+            for (frame, kind) in [
+                (
+                    0,
+                    EventKind::NoteOn {
+                        key: NoteKey(1),
+                        frequency_hz: 220.0,
+                        velocity: 0.8,
+                        patch: PatchId::FIRST,
+                    },
+                ),
+                (2_400, EventKind::NoteOff { key: NoteKey(1) }),
+            ] {
+                synth.schedule(SynthEvent { frame, kind }).unwrap();
+            }
+            let (mut left, mut right) = (vec![0.0_f32; 4_000], vec![0.0_f32; 4_000]);
+            for (block_left, block_right) in left.chunks_mut(100).zip(right.chunks_mut(100)) {
+                synth.render(block_left, block_right);
+            }
+            assert!(left.iter().all(|sample| sample.is_finite()), "{}", preset.name);
+            assert!(left.iter().any(|sample| sample.abs() > 0.02), "{} is silent", preset.name);
+            all.extend(left);
+        }
+        all
+    }
+
+    #[test]
+    fn the_synth_presets_match_the_committed_reference() {
+        let rendered = render_presets();
+        let path = presets_path();
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            let bytes: Vec<u8> = rendered.iter().flat_map(|sample| sample.to_le_bytes()).collect();
+            std::fs::write(&path, bytes).unwrap();
+        }
+        let bytes = std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("missing {}: {error}; create it with UPDATE_GOLDEN=1", path.display()));
+        let reference: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
+            .collect();
+        assert_eq!(reference.len(), rendered.len(), "length differs");
+        let worst = reference
+            .iter()
+            .zip(&rendered)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(worst <= TOLERANCE, "differs from the reference by {worst}");
     }
 
     #[test]

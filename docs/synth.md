@@ -87,6 +87,11 @@ The rules for `mt-synth` and everything on the audio render path.
   generator is seeded from the synth's seed and the note's key with a salt, so the wander is the same in the page and in
   the download and never moves the noise or the LFOs' draws. At 0 nothing runs and the output is bit for bit what it was.
   The table for the note allows for the drift of its highest copy.
+- **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
+  principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass and
+  "Switched-On", a mono modular line for chorales). A preset leaves gain, pan and the effect sends (the mixer strip) as they
+  are. `tests/golden_audio.rs` pins the synthesizer presets in `tests/fixtures/audio/presets.f32`; regenerate it with
+  `UPDATE_GOLDEN=1` and say why in the commit. The worst case costs about a quarter of a render quantum, in WASM as native.
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a
