@@ -9,13 +9,29 @@ use std::time::Instant;
 
 use mt_synth::{
     EventKind, FilterMode, FmConfig, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, SlotConfig, Source, Synth,
-    SynthConfig, SynthEvent, Target, UnisonConfig,
+    SynthConfig, SynthEvent, Target, UnisonConfig, Wavetables,
 };
 
 const RATE: f32 = 48_000.0;
 const BLOCKS: u32 = 20_000;
 
+/// How long building every wavetable of a kernel takes, all at once (what `Synth::new` does).
+fn build_time() {
+    for kernel in [Kernel::Dirichlet, Kernel::Fejer, Kernel::Gaussian] {
+        let runs = 5_u32;
+        let start = Instant::now();
+        for _ in 0..runs {
+            std::hint::black_box(Wavetables::new(kernel));
+        }
+        println!(
+            "building the {kernel:?} tables: {:.1} ms",
+            start.elapsed().as_secs_f64() * 1e3 / f64::from(runs)
+        );
+    }
+}
+
 fn main() -> Result<(), InvalidSynthConfig> {
+    build_time();
     let config = SynthConfig::default();
     let mut synth = Synth::new(config, RATE)?;
     if let Some(church) = REVERB_PRESETS.first() {

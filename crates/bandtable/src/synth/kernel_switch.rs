@@ -7,9 +7,10 @@ use crate::wavetable::{Fade, Kernel, TableBuilder, TableSet, Wavetables};
 
 /// The most rows of table building a [`super::Synth::render`] call does during a switch of kernel.
 ///
-/// A row is one 4,096-sample pass: about 16 µs, so a call costs well under 0.2 ms, and a tapered
-/// kernel's 5,000 to 8,000 rows take 300 to 500 calls, about 1 s of 128-frame blocks at 48 kHz.
-pub const BUILD_ROWS_PER_RENDER: usize = 16;
+/// A row is one table's inverse FFT (about 100 µs) or the scaling of one table (about 10 µs), so a
+/// call costs at most about 0.4 ms, and a build's 224 rows take 56 calls, about 0.15 s of
+/// 128-frame blocks at 48 kHz.
+pub const BUILD_ROWS_PER_RENDER: usize = 4;
 
 /// The crossfade from the old tables to the new ones, in seconds.
 const FADE_SECONDS: f32 = 0.005;
@@ -169,7 +170,7 @@ mod tests {
             assert!(blocks < 2_000, "never finished");
         }
         assert!(worst <= BUILD_ROWS_PER_RENDER, "{worst} rows in one call");
-        assert!((300..=500).contains(&blocks), "{blocks} blocks");
+        assert!((50..=70).contains(&blocks), "{blocks} blocks");
         assert_eq!(switch.switch, Switch::Idle);
         assert!(switch.tables().same_samples(&Wavetables::new(Kernel::Fejer)));
         assert_eq!(switch.tables().kernel(), Kernel::Fejer);

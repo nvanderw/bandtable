@@ -1,28 +1,30 @@
 //! Builds the wavetables of one kernel in bounded steps (plans/player.md, P.13).
 //!
-//! Summing every table of every shape costs tens of millions of multiply-adds for a tapered
-//! kernel, far too long for one render call. A [`TableBuilder`] does the same work as a series of
-//! *rows*: one row is one 4,096-sample pass (adding one harmonic to a table, zeroing a table,
-//! taking a table's peak, or scaling a table into the output). [`TableBuilder::step`] does at
-//! most the number of rows it is given, so a host can spread a build over many render calls.
-//! The eager build ([`TableBuilder::finish`]) is the same builder run to completion, so the two
-//! results are identical bit for bit by construction.
+//! Each table is one inverse FFT of its shape's spectrum, weighted by the kernel
+//! (`synthesis.rs`, plans/piano-voice.md, V.4). A [`TableBuilder`] does the work of a kernel as a
+//! series of *rows*: one row is one table's transform (with its peak taken), or the scaling of one
+//! table into the output. [`TableBuilder::step`] does at most the number of rows it is given, so a
+//! host can spread a build over many render calls. The eager build ([`TableBuilder::finish`]) is
+//! the same builder run to completion, so the two results are identical bit for bit by
+//! construction.
 //!
-//! The work is done one shape at a time in a preallocated `f64` scratch area, then scaled and
-//! narrowed into the output. Nothing here allocates after [`TableBuilder::new`].
+//! The work is done one shape at a time in a preallocated `f64` scratch area, because a shape's
+//! tables are all scaled by one over the largest peak among them; then it is scaled and narrowed
+//! into the output. Nothing here allocates after [`TableBuilder::new`].
 
 use alloc::vec::Vec;
 
 use super::kernel::Kernel;
-use super::tables::{MASK, MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
+use super::synthesis::Synthesis;
+use super::tables::{Shape, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
 
 /// Where a build is within one shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     /// Nothing done for this shape yet.
     Start,
-    /// Summing harmonics into the scratch tables.
-    Sum,
+    /// Transforming each table into the scratch area, one table per row.
+    Transform,
     /// Scaling the scratch tables into the output, one table per row.
     Narrow,
 }
@@ -34,14 +36,11 @@ pub(crate) struct TableBuilder {
     highest: [u16; TABLE_COUNT],
     /// One shape's tables as `f64`, before scaling: `TABLE_COUNT × TABLE_SIZE`.
     scratch: Vec<f64>,
-    /// The Dirichlet kernel's running sum of harmonics, snapshotted into `scratch`.
-    running: Vec<f64>,
+    synthesis: Synthesis,
     shape: usize,
     phase: Phase,
-    /// The table being summed, or snapshotted next, or scaled next (by phase).
+    /// The table being transformed, or scaled next (by phase).
     table: usize,
-    /// The harmonic added next (0 for a tapered table that has not been zeroed yet).
-    harmonic: u16,
     /// The largest absolute sample over the tables of the shape so far.
     peak: f64,
     /// Rows done since [`TableBuilder::restart`], for tests and timing.
@@ -50,17 +49,16 @@ pub(crate) struct TableBuilder {
 
 impl TableBuilder {
     /// A builder at the start of `kernel`'s tables. This allocates the scratch area (about
-    /// 0.9 MB); everything after it does not.
+    /// 1 MB) and the transform's; everything after it does not.
     pub(crate) fn new(kernel: Kernel) -> Self {
         Self {
             kernel,
             highest: harmonic_ladder(),
             scratch: alloc::vec![0.0; TABLE_COUNT * TABLE_SIZE],
-            running: alloc::vec![0.0; TABLE_SIZE],
+            synthesis: Synthesis::new(),
             shape: 0,
             phase: Phase::Start,
             table: 0,
-            harmonic: 0,
             peak: 0.0,
             rows: 0,
         }
@@ -72,7 +70,6 @@ impl TableBuilder {
         self.shape = 0;
         self.phase = Phase::Start;
         self.table = 0;
-        self.harmonic = 0;
         self.peak = 0.0;
         self.rows = 0;
     }
@@ -118,26 +115,17 @@ impl TableBuilder {
         Shape::ALL.get(self.shape).copied().unwrap_or(Shape::Sine)
     }
 
-    /// Does the next piece of work. Returns `true` if it cost a row; a harmonic with no
-    /// amplitude in this shape (every even one of a square) is skipped for nothing, so a call
-    /// that costs no row still makes progress.
+    /// Does the next piece of work. Returns `true` if it cost a row; starting a shape costs none,
+    /// so a call that costs no row still makes progress.
     fn advance(&mut self, target: &mut Wavetables) -> bool {
         match self.phase {
             Phase::Start => {
-                self.phase = Phase::Sum;
+                self.phase = Phase::Transform;
                 self.table = 0;
                 self.peak = 0.0;
-                if self.kernel == Kernel::Dirichlet {
-                    self.harmonic = 1;
-                    self.running.fill(0.0);
-                    true
-                } else {
-                    self.harmonic = 0;
-                    false
-                }
+                false
             }
-            Phase::Sum if self.kernel == Kernel::Dirichlet => self.sum_running(target),
-            Phase::Sum => self.sum_tapered(target),
+            Phase::Transform => self.transform_table(),
             Phase::Narrow => {
                 self.narrow_table(target);
                 self.table = self.table.saturating_add(1);
@@ -150,66 +138,22 @@ impl TableBuilder {
         }
     }
 
-    /// The Dirichlet kernel: one running sum over the harmonics, snapshotted at each table's
-    /// highest harmonic (a table's sum is the same additions in the same order as a fresh sum,
-    /// so this is bit-identical to the tapered path with weight 1).
-    fn sum_running(&mut self, target: &Wavetables) -> bool {
-        let snapshot_due = self.highest.get(self.table).is_some_and(|highest| *highest < self.harmonic);
-        if snapshot_due {
-            if let Some(slot) = table_of(&mut self.scratch, self.table) {
-                slot.copy_from_slice(&self.running);
-                self.peak = peak_of(slot, self.peak);
-            }
-            self.table = self.table.saturating_add(1);
-            return true;
-        }
-        if self.harmonic > MAX_HARMONIC {
-            self.phase = Phase::Narrow;
-            self.table = 0;
-            return false;
-        }
-        let harmonic = self.harmonic;
-        self.harmonic = self.harmonic.saturating_add(1);
-        let amplitude = self.current_shape().amplitude(harmonic);
-        if amplitude == 0.0 {
-            return false;
-        }
-        add_harmonic(&mut self.running, target.sine(), harmonic, amplitude);
-        true
-    }
-
-    /// A tapered kernel: each table is summed on its own, because its weights depend on its
-    /// highest harmonic.
-    fn sum_tapered(&mut self, target: &Wavetables) -> bool {
+    /// One table of the shape: its spectrum, weighted by the kernel for the table's highest
+    /// harmonic, through the transform into the scratch area, and its peak taken. A table whose
+    /// highest is not known ends the shape's transforms. Returns `true` if it cost a row.
+    fn transform_table(&mut self) -> bool {
         let Some(highest) = self.highest.get(self.table).copied() else {
             self.phase = Phase::Narrow;
             self.table = 0;
             return false;
         };
-        if self.harmonic == 0 {
-            if let Some(slot) = table_of(&mut self.scratch, self.table) {
-                slot.fill(0.0);
-            }
-            self.harmonic = 1;
-            return true;
-        }
-        if self.harmonic > highest {
-            if let Some(slot) = table_of(&mut self.scratch, self.table) {
-                self.peak = peak_of(slot, self.peak);
-            }
-            self.table = self.table.saturating_add(1);
-            self.harmonic = 0;
-            return true;
-        }
-        let harmonic = self.harmonic;
-        self.harmonic = self.harmonic.saturating_add(1);
-        let amplitude = self.current_shape().amplitude(harmonic) * self.kernel.weight(harmonic, highest);
-        if amplitude == 0.0 {
-            return false;
-        }
+        let shape = self.current_shape();
         if let Some(slot) = table_of(&mut self.scratch, self.table) {
-            add_harmonic(slot, target.sine(), harmonic, amplitude);
+            self.synthesis
+                .table(|harmonic| shape.amplitude(harmonic), (self.kernel, highest), slot);
+            self.peak = peak_of(slot, self.peak);
         }
+        self.table = self.table.saturating_add(1);
         true
     }
 
@@ -236,16 +180,6 @@ fn table_of(scratch: &mut [f64], index: usize) -> Option<&mut [f64]> {
     scratch.get_mut(from..from.checked_add(TABLE_SIZE)?)
 }
 
-/// `sum += amplitude · sin(2π·harmonic·i/N)` for every sample `i`. The base sine at index
-/// `(harmonic·i) mod N` is that sine.
-fn add_harmonic(sum: &mut [f64], sine: &[f32], harmonic: u16, amplitude: f64) {
-    let mut at = 0_usize;
-    for slot in sum {
-        *slot += amplitude * f64::from(sine.get(at).copied().unwrap_or(0.0));
-        at = at.wrapping_add(usize::from(harmonic)) & MASK;
-    }
-}
-
 /// The larger of `peak` and the largest absolute value in `table`.
 fn peak_of(table: &[f64], peak: f64) -> f64 {
     table.iter().fold(peak, |peak, value| peak.max(value.abs()))
@@ -254,6 +188,19 @@ fn peak_of(table: &[f64], peak: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `TABLE_SIZE` is a power of two, so `x & MASK` is `x mod TABLE_SIZE`.
+    const MASK: usize = TABLE_SIZE - 1;
+
+    /// `sum += amplitude · sin(2π·harmonic·i/N)` for every sample `i`, the way tables were built
+    /// before the transform (the base sine at index `(harmonic·i) mod N` is that sine).
+    fn add_harmonic(sum: &mut [f64], sine: &[f32], harmonic: u16, amplitude: f64) {
+        let mut at = 0_usize;
+        for slot in sum {
+            *slot += amplitude * f64::from(sine.get(at).copied().unwrap_or(0.0));
+            at = at.wrapping_add(usize::from(harmonic)) & MASK;
+        }
+    }
 
     /// One table summed on its own: harmonics `1..=top`, weighted by the kernel.
     fn naive_table(shape: Shape, kernel: Kernel, top: u16, sine: &[f32]) -> Vec<f64> {
@@ -304,9 +251,10 @@ mod tests {
     }
 
     #[test]
-    fn every_kernel_builds_what_a_naive_table_by_table_sum_builds_bit_for_bit() {
+    fn every_kernel_builds_what_a_naive_table_by_table_sum_builds_within_a_millionth() {
         for kernel in Kernel::ALL {
-            assert!(Wavetables::new(kernel).same_samples(&reference(kernel)), "{kernel:?}");
+            let difference = Wavetables::new(kernel).largest_difference(&reference(kernel));
+            assert!(difference < 1.0e-6, "{kernel:?}: {difference}");
         }
     }
 
@@ -327,7 +275,7 @@ mod tests {
     fn restarting_on_another_kernel_builds_that_kernel() {
         let mut built = Wavetables::empty(Kernel::Fejer);
         let mut builder = TableBuilder::new(Kernel::Fejer);
-        builder.step(&mut built, 700);
+        builder.step(&mut built, 100);
         assert!(!builder.is_done());
         builder.restart(Kernel::Jackson);
         assert_eq!(builder.rows(), 0);
@@ -339,15 +287,13 @@ mod tests {
     }
 
     #[test]
-    fn a_tapered_build_takes_a_few_thousand_rows() {
-        let mut built = Wavetables::empty(Kernel::Fejer);
-        let mut builder = TableBuilder::new(Kernel::Fejer);
-        builder.finish(&mut built);
-        // Sine 28, triangle and square about 1,250 each, saw about 2,500, plus a zeroing, a
-        // peak and a scaling row for each of 112 tables.
-        assert!((5_000..8_000).contains(&builder.rows()), "{}", builder.rows());
-        let mut dirichlet = TableBuilder::new(Kernel::Dirichlet);
-        dirichlet.finish(&mut built);
-        assert!(dirichlet.rows() < 2_000, "{}", dirichlet.rows());
+    fn a_build_takes_a_transform_and_a_scaling_for_each_table_whatever_the_kernel() {
+        for kernel in Kernel::ALL {
+            let mut built = Wavetables::empty(kernel);
+            let mut builder = TableBuilder::new(kernel);
+            builder.finish(&mut built);
+            // 112 tables (four shapes of 28), each one transform and one scaling.
+            assert_eq!(builder.rows(), 224, "{kernel:?}");
+        }
     }
 }

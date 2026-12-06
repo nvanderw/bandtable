@@ -1,7 +1,7 @@
 # Piano voice track: a piano fitted from recordings, in the wavetable synth
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (V.3 done by the synth sounds track; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-04
+> **Status:** In progress (V.3 and V.4 done; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-05
 
 This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and
 scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
@@ -86,7 +86,7 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
 - [ ] [V.1 Recordings and the held-out split](#v1-recordings-and-the-held-out-split)
 - [ ] [V.2 The comparison tool and a baseline](#v2-the-comparison-tool-and-a-baseline)
 - [x] [V.3 Exponential envelopes](#v3-exponential-envelopes) (done by the synth sounds track, 2026-12-05)
-- [ ] [V.4 Tables from any spectrum, by inverse FFT](#v4-tables-from-any-spectrum-by-inverse-fft)
+- [x] [V.4 Tables from any spectrum, by inverse FFT](#v4-tables-from-any-spectrum-by-inverse-fft)
 - [ ] [V.5 Piano frames: a harmonic piano](#v5-piano-frames-a-harmonic-piano)
 - [ ] [V.6 The inharmonicity curve](#v6-the-inharmonicity-curve)
 - [ ] [V.7 Stretch tuning](#v7-stretch-tuning)
@@ -188,12 +188,34 @@ FFT instead (about 50 thousand operations).
 
 ### Acceptance
 
-- [ ] Properties: for random spectra and every kernel, the inverse-FFT table equals the summed table within 1e-6; both Nyquist
-      limits hold; crossfading two tables equals the table of the interpolated spectrum; the incremental build equals the eager
-      one bit for bit.
-- [ ] Golden audio within its tolerance; if any sample changes, the commit says by how much and why (docs/synth.md's "bit for
-      bit" note on the Dirichlet tables is updated).
-- [ ] The startup build time and table memory are measured and recorded.
+- [x] Properties: for random spectra and every kernel, the inverse-FFT table equals the summed table within 1e-6 (the test
+      holds it within 1e-9 for the transform alone; the built tables are within 1e-6 of the old sum); both Nyquist limits hold
+      (a table holds nothing above its highest harmonic; none above 512); crossfading two tables equals the table of the
+      interpolated spectrum; the incremental build equals the eager one bit for bit.
+- [x] Golden audio within its tolerance: neither golden file (the chord progression, the synthesizer presets) needed
+      regenerating, so no sample moved by more than 1e-5; docs/synth.md's note on the Dirichlet tables is updated.
+- [x] The startup build time and table memory are measured and recorded (below).
+
+**Done as built:** `wavetable/synthesis.rs` (the radix-2 transform of our own, with twiddle factors and scratch allocated once
+in `TableBuilder::new`) and `builder.rs`, whose row is now one table's transform or one table's scaling (224 rows for every
+kernel, where a tapered build took 5,000 to 8,000 and Dirichlet's running sum 1,700); `BUILD_ROWS_PER_RENDER` is 4, a switch
+takes 57 blocks (0.15 s at 48 kHz, was 0.9 s), and its worst block is about as heavy as before (33 to 47 % of the budget with
+the worst-case voices playing, against 30 to 45 %). **Measured** (native release, 48 kHz): building all 112 tables takes
+**4.1 ms for every kernel** (a table about 36 µs), against 1.7 ms for Dirichlet's running sum and 6.3 ms for a tapered kernel
+before, so the default kernel's startup is slower by 2.4 ms and the tapered ones faster. In WASM (Node's V8, the built
+module), `synth_new`, which builds the default kernel's tables, takes **6.7 ms, from 2.7 ms**; the module is 163,906 bytes,
+from 164,193. Memory: the tables are unchanged
+(112 × 4,097 `f32`, 1.83 MB); the builder's scratch is 0.92 MB of `f64` plus 98 KB for the transform, 66 KB more than the running
+sum's.
+
+**Departures, deferred to V.5, where the first spectrum that needs them arrives:**
+
+- **Table length follows content** is not built: every table is still 4,096 samples. Shorter tables would change the
+  oscillator's lookup (the pulse's quarter-cycle shift, the band crossfade and the guard sample all assume one length), and
+  nothing reads a short table until the piano's zones and groups exist. V.5 does it with them.
+- **A spectrum type with spread (Schroeder-style) phases** is not built: the four classic shapes are sine series, so they
+  already share one phase per harmonic, which is all the crossfade property needs. A spectrum whose waveform is not a classic
+  shape brings its phases with it in V.5; today's `Synthesis::table` takes any amplitude function.
 
 ## V.5 Piano frames: a harmonic piano
 

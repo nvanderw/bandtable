@@ -20,6 +20,7 @@
 
 mod builder;
 mod kernel;
+mod synthesis;
 mod tables;
 
 pub(crate) use builder::TableBuilder;

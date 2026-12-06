@@ -18,8 +18,6 @@ pub const MAX_HARMONIC: u16 = 512;
 const STRIDE: usize = TABLE_SIZE + 1;
 /// Samples in every table of every shape (four shapes).
 const ALL_TABLES_LEN: usize = 4 * TABLE_COUNT * STRIDE;
-/// `TABLE_SIZE` is a power of two, so `x & MASK` is `x mod TABLE_SIZE`.
-pub(super) const MASK: usize = TABLE_SIZE - 1;
 
 /// The wave shapes that can be morphed between, in morph order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -218,6 +216,16 @@ impl Wavetables {
                 .iter()
                 .zip(&other.tables)
                 .all(|(left, right)| left.to_bits() == right.to_bits())
+    }
+
+    /// The largest difference between a sample of these tables and the same sample of `other`'s.
+    #[cfg(test)]
+    pub(crate) fn largest_difference(&self, other: &Self) -> f32 {
+        self.tables
+            .iter()
+            .zip(&other.tables)
+            .map(|(left, right)| (left - right).abs())
+            .fold(0.0, f32::max)
     }
 
     /// The highest harmonic that table `index` holds.

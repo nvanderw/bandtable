@@ -139,9 +139,17 @@ The rules for `mt-synth` and everything on the audio render path.
     on the kernel;
   - both Nyquist limits below hold.
 
-  The kernel is global, not per voice. Dirichlet is the default and today's sound, bit for bit. Another kernel is built in the
-  spare table set a few rows per render call (`BUILD_ROWS_PER_RENDER`, about 0.9 s at 48 kHz), then the voices crossfade to it
-  over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C ABI sets it by number
+  **Each table is one inverse FFT** (`wavetable/synthesis.rs`, plans/piano-voice.md, V.4): the spectrum's amplitude for each
+  harmonic times the kernel's weight for the table's highest harmonic, at that harmonic's bin of a 4,096-point transform
+  whose imaginary part is the sine series. The transform is linear, so this is the same table as summing the sines (a test
+  holds it within 1e-9 for random spectra and every kernel; the tables, within 1e-6 of the old sum), crossfading two tables
+  of one highest harmonic is exactly the table of the interpolated spectrum, and every spectrum shares the phase of a sine
+  series. A table costs about 36 µs; the whole build, 112 tables, about 4 ms for every kernel.
+
+  The kernel is global, not per voice. Dirichlet is the default and today's sound (to within a millionth: the golden audio is
+  unchanged within its tolerance). Another kernel is built in the spare table set a few rows per render call
+  (`BUILD_ROWS_PER_RENDER`, a row being one table's transform or its scaling: 224 rows, about 0.15 s at 48 kHz), then the
+  voices crossfade to it over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C ABI sets it by number
   (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels to
   `web/src/generated/synth_params.ts`.
 

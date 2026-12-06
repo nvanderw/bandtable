@@ -1,7 +1,7 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
 > **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears; S.6 waits for piano-voice V.4) · **Last updated:** 2026-12-05
+> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears; piano-voice V.4 is done, so S.6 can start) · **Last updated:** 2026-12-05
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -615,7 +615,8 @@ envelope, LFO 1 and the slots all move through a family.
 - `wave_family`: Classic (sine, triangle, square, saw; the default), Sync, Formant, Tilt. The morph's range 0 – 3 is spread
   over the family's tables.
 - **Sync**: the waveform of a saw (or sine) reset at every cycle of the master, at ratios 1 to 8; its Fourier series is in
-  closed form. Sync tables keep their own phases (unlike V.4's shared phases), because the tearing edge is the sound; the
+  closed form. Sync tables keep their own phases (V.4 as built takes amplitudes only, a sine series, so S.6 extends
+  `wavetable/synthesis.rs` to take a phase with each amplitude), because the tearing edge is the sound; the
   ratios are spaced so that crossfading neighbors stays within a stated tolerance of the exact table in between.
 - **Formant**: harmonics weighted by humps fixed in harmonic number (a vowel-like color that moves with the pitch; fixed in
   hertz is the instruments track's filter bank). **Tilt**: spectra from −12 to +3 dB per octave.
