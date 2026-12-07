@@ -205,6 +205,25 @@ over 16 cores), and `no_stuck_notes` at 256 cases from 5 s to about 1 s. That ma
 On CI's 3–4-core runners the gain is small: the `mt-synth` unit binary is already bound by total CPU (11.6 s over 4 cores
 ≈ 2.9 s, the same as its slowest test). There the levers that help are the ones that cut CPU: T.1 and T.4.
 
+## T.7 Soak: unbounded property cases
+
+Added with the owner after T.6. With cases running in parallel, more of them is cheap: the whole run at 512 cases per property
+took 11.6 s (77 s of CPU), at 1024 15.6 s (140 s of CPU). At 2048 the reverb property failed twice: once a window too short
+in the test (fixed), once a decay the engine gets wrong (synth-polish P.6). 256 stays the count of every run, because CPU
+roughly doubles with each doubling of the count and CI's 3–4-core runners are bound by it; deeper runs are separate.
+
+- [x] `cargo xtask soak`: rounds of `cargo test --workspace --all-features` with `MT_PROP_CASES=4096` and
+      `MT_PROP_SEED = round × 4096`, so each round runs new cases of every property, until a test fails;
+      `--rounds N` stops after N rounds. A failure prints the variables that replay its round.
+- [x] `--no-fail-fast` in each round, so a failing test binary does not stop the round before the other properties run.
+- [x] Unit tests: the argument parsing (`--rounds` above 0) and that rounds cover consecutive ranges of cases.
+- [x] Measured: one round takes 77 s on the reference machine. Round 1 (`MT_PROP_SEED=0`) found three failures that 256
+      cases never reach, all recorded in plans/synth-polish.md: the reverb decay (P.6), a tiny negative unison gain (P.7)
+      and a stuck note under edits (P.1, `no_stuck_notes_with_edits`, case 2716).
+- [x] docs/testing.md says how and when to soak, and what to do with what it finds.
+- [ ] A scheduled CI job running `cargo xtask soak --rounds 1`: needs a scheduled trigger in the CI generator
+      (`xtask/src/ci/`), which only knows pull requests and pushes today. Not built; the owner's choice.
+
 ## Considered and not proposed
 
 - **A parallel test runner** (a `cargo` plugin) would run tests from different binaries in parallel, so the run would take

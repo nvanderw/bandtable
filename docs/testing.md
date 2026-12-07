@@ -103,6 +103,14 @@ What keeps it there:
 - **No test lowers its case count in a debug build.** If a property is too slow to run its full count, make the code under test
   faster, or optimize its crate in the dev profile.
 
+**Every run uses 256 cases per property; `cargo xtask soak` looks further.** It runs the Rust tests in rounds, each with
+`MT_PROP_CASES=4096` and `MT_PROP_SEED` set to the round's first case number, so every round tries 4096 cases of every property
+that no earlier round tried. It stops at the first failure and prints the two variables that replay that round; the shrunk case
+is saved to the crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C;
+`cargo xtask soak --rounds N` stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change
+that found it: record it in a plan with its choices, and keep the regression line out of the committed file until the fix, so
+every other run stays green.
+
 ## Module verification matrix
 
 Every crate and subsystem is isolated behind pure facades, unidirectional DAG edges (`cargo xtask check arch`, zero
