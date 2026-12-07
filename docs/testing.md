@@ -34,6 +34,13 @@ Example-based tests come on top of these, to pin down specific musical facts.
 - **Strategies** (`Arbitrary` implementations) live next to the type they generate, behind
   `#[cfg(any(test, feature = "testing"))]`, so other crates' tests can reuse them.
 - **Commit the harness's regression files** (the shrunk failing cases). They should keep running forever.
+  - A line is the draws of a case, then `#` and the case's `Debug` form. The draws mean what today's generator makes of
+    them, so a change to a generator can turn an old line into another case without anyone noticing.
+  - Therefore a replay whose case no longer prints as the line says rewrites the comment, and the file shows as changed in
+    `git status`. When a test run leaves a regression file changed, look at the diff: if the case is no longer the one that
+    once failed, find its draws again for the new generator; if only the `Debug` form changed, commit the file.
+- **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
+  lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements.
 
 ## Tests are deterministic and platform independent
 

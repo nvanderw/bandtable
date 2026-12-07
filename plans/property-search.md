@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.1; G.0 and G.9 are done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.8; G.0, G.9 and G.1 are done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -153,24 +153,50 @@ The whole Rust test run, tests already built, five runs each: `cargo test --work
 
 First, because synth-polish P.1 has a failure nobody can read.
 
-- [ ] `Source` records, beside the trace, the span of draws of each element that `vec_of` generates and the index of the
+- [x] `Source` records, beside the trace, the span of draws of each element that `vec_of` generates and the index of the
       list's length draw. The draws themselves do not change.
-- [ ] A shrink pass deletes one element: its span is removed and its list's length draw is lowered by one, in one candidate.
-      It runs before the chunk deletions, on the longest lists first.
-- [ ] A pass carries on from where it succeeded and does not start again at the first candidate (finding 2).
-- [ ] The planted order bug shrinks to exactly its three commands at every seed that finds it (29 of 32 today); the bench
+- [x] A shrink pass deletes one element: its span is removed and its list's length draw is lowered by one, in one candidate.
+      It runs before the chunk deletions. It goes from the last element to the first, and not "on the longest lists
+      first" as planned: one pass tries every element of every list anyway, and going backward keeps the spans before
+      the deleted one in place.
+- [x] A pass carries on from where it succeeded and does not start again at the first candidate (finding 2).
+- [x] The planted order bug shrinks to exactly its three commands at every seed that finds it (29 of 32 today); the bench
       records the replays spent.
-- [ ] Case 2716 of `no_stuck_notes_with_edits` (if still open) is shrunk again, and its size before and after is recorded
+- [x] Case 2716 of `no_stuck_notes_with_edits` (if still open) is shrunk again, and its size before and after is recorded
       here and in synth-polish P.1.
-- [ ] A regression line records the `Debug` form of its case as a comment, and a replay whose case no longer prints the
-      same warns "the generator changed" (finding 3). It warns and does not fail (decision 5), because a renamed field
-      changes the `Debug` form too. The lines of the six files of today have no such comment: each gets one, written once
-      by a replay, in this step.
-- [ ] What a passing property has to say is seen: the warning above first, then the report of G.8 and the shares of G.5.
-      nextest hides the output of a passing test, and so does `cargo test`. How is settled with the owner in this step.
-      The candidates: the replay rewrites the line's `Debug` comment, so that a changed generator shows in `git status`
-      with nothing else built (it serves this warning only); a nextest override that shows the output of the few tests
-      that have something to say; or a file of notices that the harness appends to and `cargo xtask check` prints.
+- [x] A regression line records the `Debug` form of its case as a comment (finding 3). The lines of the six files of today
+      had no such comment: each got one, written by a replay, in this step.
+- [x] A changed generator is seen (decision 5, and the owner's choice among three ways on 2026-12-06): a replay whose
+      case no longer prints as its comment says rewrites the comment, so the file shows as changed in `git status`. It
+      does not fail, because a renamed field changes the `Debug` form too, and nothing is printed, because nextest and
+      `cargo test` both hide what a passing test prints. This serves this warning only: the report of G.8 and the shares
+      of G.5 get their own answer in their steps. A read-only checkout (CI) shows nothing; the change is seen by whoever
+      next runs the tests in a working tree. A check that fails when the tests leave such a file changed was offered
+      after a review, and the owner left it out.
+
+A follow-up to this step (the owner's choice, after the same review): about fifteen generators in `mt-io`, `mt-core`,
+`mt-corpus` and `mt-server` draw a length by hand and loop, so the shrinker cannot see their elements. They are converted
+to `vec_of`, which makes the same draws, in a commit of its own.
+
+### After G.1 (2026-12-06, WSL2)
+
+The bench now runs its cases on one thread, so that the shrinker's replays can be counted; the cases found are the same.
+
+| Planted order bug | Shrunk to the least | Median draws | Most | Median replays |
+| :--- | ---: | ---: | ---: | ---: |
+| Before (the harness of G.0) | 1 of 29 | 55 | 91 | 4096, the whole budget |
+| After | 29 of 29 | 10 | 10 | 101 |
+
+The corner and the edge are unchanged: 2 draws, 18 and 16 replays at the median, before and after.
+
+| Case 2716 of `no_stuck_notes_with_edits` | Draws | The case | Time of the test |
+| :--- | ---: | :--- | ---: |
+| Before | 137 | 3 voices, 19 notes, 5 edits | 47 s |
+| After | 19 | 1 voice, 2 notes, 1 edit | 11 s |
+
+After: `Scenario { voices: 1, notes: [(1199, 1, 200, 3, 1), (1199, 0, 200, 0, 1)], edits: [(0, 3, 107, 25)] }`, choices
+`0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`. The shrinker accepts any failure, so this may be another cause than
+the one case 2716 first showed; synth-polish P.1 has to say.
 
 ## G.2 Edge-biased draws
 

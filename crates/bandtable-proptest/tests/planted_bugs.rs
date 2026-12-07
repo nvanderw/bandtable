@@ -9,7 +9,7 @@
 #[cfg(test)]
 mod tests {
     use core::fmt::Debug;
-    use core::num::NonZeroUsize;
+    use core::sync::atomic::{AtomicU32, Ordering};
 
     use mt_proptest::{Config, Source, run};
 
@@ -171,38 +171,50 @@ mod tests {
         values.get(values.len().div_euclid(2)).copied()
     }
 
-    /// One row of the bench table: over [`SEEDS`] seed offsets, how often the bug is found, and how
-    /// often the shrinker reaches `least`, the failing sequence that is least in its order.
+    /// One row of the bench table: over [`SEEDS`] seed offsets, how often the bug is found, how
+    /// often the shrinker reaches `least`, the failing sequence that is least in its order, and how
+    /// many replays it spends.
+    ///
+    /// The cases run on one thread, so that the evaluations can be counted: every case up to the
+    /// failure, then the shrinker's replays, then one more for the report.
     fn measure<T: Debug>(
         name: &str,
         least: &[u64],
         generator: impl Fn(&mut Source) -> T + Sync,
         property: impl Fn(&T) -> bool + Sync,
     ) -> String {
-        let threads = std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+        let evaluations = AtomicU32::new(0);
+        let counted = |case: &T| {
+            evaluations.fetch_add(1, Ordering::Relaxed);
+            property(case)
+        };
         let mut found = Vec::new();
         let mut draws = Vec::new();
+        let mut replays = Vec::new();
         let mut reached = 0_u32;
         for seed in 0..SEEDS {
             let config = Config {
                 seed_offset: seed.saturating_mul(u64::from(CASES)),
-                threads,
                 ..Config::in_memory(CASES)
             };
-            let Err(failure) = run(&config, name, &generator, &property) else {
+            evaluations.store(0, Ordering::Relaxed);
+            let Err(failure) = run(&config, name, &generator, counted) else {
                 continue;
             };
-            found.push(cases_to_failure(&failure.origin));
+            let cases = cases_to_failure(&failure.origin);
+            found.push(cases);
             draws.push(failure.choices.len());
+            replays.push(evaluations.load(Ordering::Relaxed).saturating_sub(cases.saturating_add(1)));
             reached = reached.saturating_add(u32::from(failure.choices == least));
         }
         let ordinary = found.iter().filter(|cases| **cases <= ORDINARY_CASES).count();
         let most = draws.iter().max().copied();
         format!(
-            "| {name} | {ordinary} | {} | {:?} | {reached} | {:?} | {most:?} |",
+            "| {name} | {ordinary} | {} | {:?} | {reached} | {:?} | {most:?} | {:?} |",
             found.len(),
             median(&mut found),
             median(&mut draws),
+            median(&mut replays),
         )
     }
 
@@ -212,7 +224,7 @@ mod tests {
     fn bench() {
         println!(
             "| bug | seeds of {SEEDS} found in {ORDINARY_CASES} | in {CASES} | median cases | shrunk to the least sequence | \
-             median draws | most |"
+             median draws | most | median replays |"
         );
         println!("{}", measure("planted_corner", &CORNER, grid, |case| *case != CORNER));
         println!("{}", measure("planted_edge", &EDGE, grid, |case| *case != EDGE));

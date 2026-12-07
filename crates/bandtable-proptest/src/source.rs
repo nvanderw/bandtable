@@ -14,11 +14,34 @@ enum Mode {
     Replay { choices: Vec<u64>, cursor: usize },
 }
 
+/// The draws of one element of a list that [`Source::vec_of`] generated. Knowing them, the shrinker
+/// can delete the element whole and shorten the list by one in the same candidate, as the reducer of
+/// Hypothesis does (plans/property-search.md, finding 1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Span {
+    /// The index of the draw that chose the list's length.
+    pub(crate) length_draw: usize,
+    /// The index of the element's first draw.
+    pub(crate) start: usize,
+    /// One past the index of the element's last draw.
+    pub(crate) end: usize,
+}
+
+/// What a generator drew: the draws, and where the elements of its lists lie among them.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Recording {
+    /// Every draw, in order.
+    pub(crate) trace: Vec<u64>,
+    /// One span per list element, in the order the elements were finished.
+    pub(crate) spans: Vec<Span>,
+}
+
 /// Where a generator gets its randomness. Every draw is recorded in [`Source::trace`].
 #[derive(Debug)]
 pub struct Source {
     mode: Mode,
     trace: Vec<u64>,
+    spans: Vec<Span>,
 }
 
 impl Source {
@@ -28,6 +51,7 @@ impl Source {
         Self {
             mode: Mode::Random(rng),
             trace: Vec::new(),
+            spans: Vec::new(),
         }
     }
 
@@ -37,6 +61,15 @@ impl Source {
         Self {
             mode: Mode::Replay { choices, cursor: 0 },
             trace: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    /// Consumes the source and returns its draws with the spans of its list elements.
+    pub(crate) fn into_recording(self) -> Recording {
+        Recording {
+            trace: self.trace,
+            spans: self.spans,
         }
     }
 
@@ -44,12 +77,6 @@ impl Source {
     #[must_use]
     pub fn trace(&self) -> &[u64] {
         &self.trace
-    }
-
-    /// Consumes the source and returns its trace.
-    #[must_use]
-    pub fn into_trace(self) -> Vec<u64> {
-        self.trace
     }
 
     /// A value in `0..bound` (0 if `bound` is 0). Smaller values are "simpler" for shrinking.
@@ -138,10 +165,17 @@ impl Source {
 
     /// A vector of between `min_len` and `max_len` elements, shrinking toward shorter.
     pub fn vec_of<T>(&mut self, min_len: usize, max_len: usize, mut element: impl FnMut(&mut Self) -> T) -> Vec<T> {
+        let length_draw = self.trace.len();
         let length = self.usize_in(min_len, max_len.max(min_len));
         let mut items = Vec::with_capacity(length.min(1024));
         for _ in 0..length {
+            let start = self.trace.len();
             items.push(element(self));
+            self.spans.push(Span {
+                length_draw,
+                start,
+                end: self.trace.len(),
+            });
         }
         items
     }
@@ -160,7 +194,7 @@ mod tests {
     fn replay_reproduces_the_recorded_trace() {
         let mut first = Source::random(ChaCha8Rng::from_seed(3));
         let drawn: Vec<i64> = (0..20).map(|_| first.i64_in(-5, 5)).collect();
-        let mut again = Source::replay(first.into_trace());
+        let mut again = Source::replay(first.trace().to_vec());
         let replayed: Vec<i64> = (0..20).map(|_| again.i64_in(-5, 5)).collect();
         assert_eq!(drawn, replayed);
     }
@@ -190,6 +224,42 @@ mod tests {
     fn replay_clamps_a_recorded_value_to_a_smaller_bound() {
         let mut source = Source::replay(vec![100]);
         assert_eq!(source.below(10), 9);
+    }
+
+    #[test]
+    fn a_list_records_the_span_of_each_element_and_its_length_draw() {
+        let mut source = Source::replay(vec![7, 2, 10, 11, 20, 21, 1, 30]);
+        let _first = source.u8();
+        let _pairs = source.vec_of(0, 5, |inner| (inner.u8(), inner.u8()));
+        let _single = source.vec_of(0, 5, Source::u8);
+        let span = |length_draw, start, end| Span { length_draw, start, end };
+        assert_eq!(
+            source.into_recording().spans,
+            vec![span(1, 2, 4), span(1, 4, 6), span(6, 7, 8)]
+        );
+    }
+
+    #[test]
+    fn every_span_follows_its_length_draw_and_lies_in_the_trace_and_a_list_has_one_span_per_element() {
+        let result = crate::runner::run(
+            &crate::runner::Config::in_memory(200),
+            "spans_are_well_formed",
+            |source| (source.any_u64(), source.usize_in(0, 3), source.usize_in(0, 4)),
+            |&(seed, min_len, extra)| {
+                let mut lists = Source::random(ChaCha8Rng::from_seed(seed));
+                let outer = lists.vec_of(min_len, min_len.saturating_add(extra), |list| {
+                    list.vec_of(0, 3, |element| (element.u8(), element.bool()))
+                });
+                let recording = lists.into_recording();
+                let well_formed = recording
+                    .spans
+                    .iter()
+                    .all(|span| span.length_draw < span.start && span.start <= span.end && span.end <= recording.trace.len());
+                let of_the_outer_list = recording.spans.iter().filter(|span| span.length_draw == 0).count();
+                well_formed && of_the_outer_list == outer.len()
+            },
+        );
+        assert_eq!(result, Ok(()));
     }
 
     #[test]

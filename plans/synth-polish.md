@@ -52,7 +52,9 @@ never closed.
       `a_mono_note_that_ends_while_the_voice_it_stole_fades_out_is_released` and
       `a_legato_note_while_the_voice_it_stole_fades_out_takes_the_waiting_note_s_place` (`tests/mono.rs`), both failing
       without the fix, and the soak case kept in `tests/regressions/no_stuck_notes_with_edits.txt`. The three properties
-      pass 4,096 cases at seeds 0 and 7.
+      pass 4,096 cases at seeds 0 and 7. Without the fix, the shrinker of property-search G.1 brings the case down from
+      137 draws to 19: one voice, two notes at 1199 ms (one of 1 ms on patch 3, one of 0 ms on patch 0) and one edit at
+      0 ms (patch 3, setting 107, to 25 %), choices `0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`.
 
 Also fixed on the way: an envelope switched off while it released started its release again at every edit of the patch
 (`Movers::adopt`), so a knob dragged during a long release kept it going; it now keeps its slope.

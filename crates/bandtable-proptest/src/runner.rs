@@ -13,14 +13,14 @@ use core::fmt;
 use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use crate::chacha::ChaCha8Rng;
 use crate::regression;
 use crate::shrink::shrink;
-use crate::source::Source;
+use crate::source::{Recording, Source};
 
 /// Default number of random cases per property.
 const DEFAULT_CASES: u32 = 256;
@@ -151,11 +151,12 @@ fn name_hash(name: &str) -> u64 {
     })
 }
 
-/// The outcome of one evaluation: the value's `Debug` form and the failure message, if any.
+/// The outcome of one evaluation: the value's `Debug` form, the failure message, if any, and what
+/// the generator drew.
 struct Evaluation {
     counterexample: String,
     failure: Option<String>,
-    trace: Vec<u64>,
+    recording: Recording,
 }
 
 fn evaluate<T: fmt::Debug, R: Property>(
@@ -173,7 +174,7 @@ fn evaluate<T: fmt::Debug, R: Property>(
     Evaluation {
         counterexample: format!("{value:?}"),
         failure,
-        trace: source.into_trace(),
+        recording: source.into_recording(),
     }
 }
 
@@ -185,7 +186,7 @@ fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
         .map_or_else(|| "the property panicked".to_owned(), |text| format!("panicked: {text}"))
 }
 
-/// The lowest-numbered random case that fails, with its trace.
+/// The lowest-numbered random case that fails, with what it drew.
 ///
 /// Workers take case numbers from a shared counter and stop once their number is above the lowest
 /// failure so far. Every case below the final lowest failure was taken (the counter only rises),
@@ -195,9 +196,9 @@ fn lowest_failing_case<T: fmt::Debug, R: Property>(
     base_seed: u64,
     generate: &(impl Fn(&mut Source) -> T + Sync),
     property: &(impl Fn(&T) -> R + Sync),
-) -> Option<(u32, Vec<u64>)> {
+) -> Option<(u32, Recording)> {
     let next = AtomicU64::new(0);
-    let lowest = Mutex::new(None::<(u32, Vec<u64>)>);
+    let lowest = Mutex::new(None::<(u32, Recording)>);
     let lowest_case = AtomicU64::new(u64::MAX);
     let work = || {
         loop {
@@ -218,7 +219,7 @@ fn lowest_failing_case<T: fmt::Debug, R: Property>(
             // A property's panic is caught in `evaluate`, so no worker panics holding the lock.
             let mut guard = lowest.lock().unwrap_or_else(PoisonError::into_inner);
             if guard.as_ref().is_none_or(|(found, _)| case < *found) {
-                *guard = Some((case, evaluation.trace));
+                *guard = Some((case, evaluation.recording));
             }
         }
     };
@@ -232,6 +233,39 @@ fn lowest_failing_case<T: fmt::Debug, R: Property>(
         });
     }
     lowest.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Replays every line of the regression file at `path`, and fails on the first that fails.
+///
+/// A line's draws mean what today's generator makes of them. If the cases they give are no longer
+/// the ones written beside them (the generator changed, or a type's `Debug` form did), the file is
+/// rewritten with today's, so that the change shows in `git status` and is looked at.
+fn replay_regressions<T: fmt::Debug, R: Property>(
+    path: &Path,
+    name: &str,
+    generate: &impl Fn(&mut Source) -> T,
+    property: &impl Fn(&T) -> R,
+) -> Result<(), Failure> {
+    let lines = regression::read(path);
+    let mut cases = Vec::with_capacity(lines.len());
+    for (number, line) in lines.iter().enumerate() {
+        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
+        if let Some(message) = evaluation.failure {
+            return Err(Failure {
+                name: name.to_owned(),
+                counterexample: evaluation.counterexample,
+                message,
+                choices: evaluation.recording.trace,
+                origin: format!("regression case {}", number.saturating_add(1)),
+            });
+        }
+        cases.push(regression::one_line(&evaluation.counterexample));
+    }
+    if lines.iter().zip(&cases).any(|(line, case)| line.case.as_ref() != Some(case)) {
+        // A file that cannot be written (a read-only checkout) must not fail a passing property.
+        let _annotated = regression::annotate(path, &cases);
+    }
+    Ok(())
 }
 
 /// Runs a property. Regression cases come first, then `config.cases` random ones, on
@@ -252,38 +286,27 @@ pub fn run<T: fmt::Debug, R: Property>(
         .map(|directory| directory.join(format!("{name}.txt")));
 
     if let Some(path) = &regression_path {
-        for (line, choices) in regression::read(path).into_iter().enumerate() {
-            let evaluation = evaluate(Source::replay(choices), &generate, &property);
-            if let Some(message) = evaluation.failure {
-                return Err(Failure {
-                    name: name.to_owned(),
-                    counterexample: evaluation.counterexample,
-                    message,
-                    choices: evaluation.trace,
-                    origin: format!("regression case {}", line.saturating_add(1)),
-                });
-            }
-        }
+        replay_regressions(path, name, &generate, &property)?;
     }
 
     let base_seed = name_hash(name).wrapping_add(config.seed_offset);
-    let Some((case, trace)) = lowest_failing_case(config, base_seed, &generate, &property) else {
+    let Some((case, drawn)) = lowest_failing_case(config, base_seed, &generate, &property) else {
         return Ok(());
     };
-    let shrunk = shrink(trace, config.shrink_budget, |candidate| {
+    let shrunk = shrink(drawn, config.shrink_budget, |candidate| {
         let replayed = evaluate(Source::replay(candidate.to_vec()), &generate, &property);
-        replayed.failure.map(|_| replayed.trace)
+        replayed.failure.map(|_| replayed.recording)
     });
     let last = evaluate(Source::replay(shrunk), &generate, &property);
     if let Some(path) = &regression_path {
         // A write failure must not hide the property failure it was recording.
-        let _recorded = regression::record(path, name, &last.trace);
+        let _recorded = regression::record(path, name, &last.recording.trace, &last.counterexample);
     }
     Err(Failure {
         name: name.to_owned(),
         counterexample: last.counterexample,
         message: last.failure.unwrap_or_default(),
-        choices: last.trace,
+        choices: last.recording.trace,
         origin: format!("random case {case}"),
     })
 }
@@ -314,6 +337,38 @@ mod tests {
         .unwrap_err();
         assert_eq!(failure.counterexample, "[100]");
         assert!(failure.message.contains("false"));
+    }
+
+    #[test]
+    fn a_list_of_elements_of_several_draws_is_shrunk_to_the_one_element_that_fails() {
+        // The second list keeps the first from ending the trace, and its elements are of another size.
+        let failure = run(
+            &Config::in_memory(500),
+            "one_bad_triple",
+            |source| {
+                let triples = source.vec_of(0, 30, |inner| (inner.below(6), inner.below(16), inner.below(100)));
+                let pairs = source.vec_of(0, 30, |inner| (inner.below(9), inner.below(9)));
+                (triples, pairs)
+            },
+            |(triples, _)| triples.iter().all(|triple| triple.0 != 5 || triple.1 < 7),
+        )
+        .unwrap_err();
+        assert_eq!(failure.counterexample, "([(5, 7, 0)], [])");
+        assert_eq!(failure.choices, vec![1, 5, 7, 0, 0]);
+    }
+
+    #[test]
+    fn lists_in_a_list_that_cannot_be_shorter_are_shrunk_to_the_one_element_that_fails() {
+        let failure = run(
+            &Config::in_memory(500),
+            "one_bad_element_in_nested_lists",
+            |source| source.vec_of(2, 6, |outer| outer.vec_of(0, 5, |inner| inner.below(50))),
+            |lists| lists.iter().flatten().all(|element| *element != 37),
+        )
+        .unwrap_err();
+        // The outer list keeps its two lists: its length draw, two inner length draws, and the 37.
+        assert_eq!(failure.choices.len(), 4);
+        assert!(failure.counterexample == "[[], [37]]" || failure.counterexample == "[[37], []]");
     }
 
     #[test]
@@ -428,6 +483,28 @@ mod tests {
         let again = run(&replay_only, "recorded", generator, property).unwrap_err();
         assert_eq!(again.counterexample, "777");
         assert!(again.origin.starts_with("regression"));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_passing_replay_writes_the_case_beside_its_line_and_rewrites_it_when_the_generator_changes() {
+        let directory = std::env::temp_dir().join(format!("mt-proptest-rewrite-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("annotated.txt");
+        std::fs::write(&path, "# header\n3 4\n").unwrap();
+        let config = Config {
+            regression_dir: Some(directory.clone()),
+            ..Config::in_memory(0)
+        };
+        let pair = |source: &mut Source| (source.below(10), source.below(10));
+        assert_eq!(run(&config, "annotated", pair, |_| true), Ok(()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# header\n3 4 # (3, 4)\n");
+        let swapped = |source: &mut Source| {
+            let (first, second) = pair(source);
+            (second, first)
+        };
+        assert_eq!(run(&config, "annotated", swapped, |_| true), Ok(()));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# header\n3 4 # (4, 3)\n");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }
