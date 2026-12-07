@@ -42,7 +42,8 @@ never closed.
       property cannot reach, so the owner listens again before this step is called done.
 - [ ] **A second cause, found by `cargo xtask soak`** (round 1): `no_stuck_notes_with_edits` fails at random case 2716
       of 4096 (3 voices, 19 notes on four patches, 5 edits), so a voice stays held or the output does not fall silent
-      after edits while notes sound. The shrinker ran out of budget at that size. Replay with
+      after edits while notes sound. The shrinker ran out of budget at that size (it cannot delete a list element:
+      [property-search.md](property-search.md), finding 1 and step G.1). Replay with
       `MT_PROP_SEED=0 MT_PROP_CASES=4096 cargo test -p mt-synth --test no_stuck_notes`; the run saves the shrunk choices to
       `tests/regressions/no_stuck_notes_with_edits.txt`, which is kept out of the committed file until the fix.
 
