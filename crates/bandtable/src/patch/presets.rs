@@ -3,7 +3,8 @@
 //!
 //! They are named after the family of sound they resemble: a single wavetable voice can only
 //! suggest a flute or a reed, not imitate one. Each is one envelope routed to the level and to the
-//! wavetable position, and some an LFO on the position (a vibrato of the tone).
+//! wavetable position, and some an LFO on the position (a vibrato of the tone); Reed and Strings also
+//! pass through a gentle low-pass, which the envelope of Strings opens as it swells.
 
 use crate::envelope::{AdsrConfig, Curve};
 use crate::filter::{FilterConfig, FilterMode};
@@ -36,11 +37,11 @@ const fn adsr(attack_seconds: f32, decay_seconds: f32, sustain: f32, release_sec
     }
 }
 
-/// Envelope 1 as `envelope`, routed to the level and, by `wave`, to the wavetable position;
+/// Envelope 1 as `envelope`, raising the level to `level` and moving the wavetable position by `wave`;
 /// LFO 1 at `vibrato` (a rate in hertz and an amount) on the wavetable position, if it has one.
-const fn voice(morph: f32, envelope: EgConfig, wave: f32, vibrato: Option<(f32, f32)>) -> VoiceConfig {
+const fn voice(morph: f32, (envelope, level): (EgConfig, f32), wave: f32, vibrato: Option<(f32, f32)>) -> VoiceConfig {
     let mut slots = [SlotConfig::EMPTY; SLOT_COUNT];
-    slots[0] = SlotConfig::new(Source::Eg1, 1.0, Target::Level);
+    slots[0] = SlotConfig::new(Source::Eg1, level, Target::Level);
     slots[1] = SlotConfig::new(Source::Eg1, wave, Target::Wavetable);
     let mut voice = DEFAULT_VOICE;
     voice.morph = morph;
@@ -96,6 +97,21 @@ const fn lfo(rate_hz: f32, shape: LfoShape) -> LfoSetting {
     }
 }
 
+/// A square-to-saw wave through a gentle low-pass that takes the edge off its buzz: a reed.
+const REED: VoiceConfig = {
+    let mut voice = voice(2.3, (adsr(0.015, 0.1, 0.85, 0.1), 1.0), 0.12, None);
+    voice.filter = low_pass(2_500.0, 0.1, 0.5);
+    voice
+};
+
+/// A dark saw with vibrato whose attack opens a low-pass as it swells: strings.
+const STRINGS: VoiceConfig = {
+    let mut voice = voice(2.7, (adsr(0.06, 0.2, 0.85, 0.35), 1.0), -0.15, Some((5.5, 0.03)));
+    voice.filter = low_pass(1_800.0, 0.1, 0.5);
+    voice.slots[3] = SlotConfig::new(Source::Eg1, 0.15, Target::Cutoff);
+    voice
+};
+
 /// Five saw copies spread wide, slowly brightening and dimming: a string pad. (Its chorus is the
 /// voice's chorus send, a setting of the mixer strip.)
 const STRING_PAD: VoiceConfig = {
@@ -120,11 +136,11 @@ const BASS: VoiceConfig = {
     let mut voice = BLANK;
     voice.morph = 3.0;
     voice.mode = VoiceMode::Mono;
-    voice.filter = low_pass(260.0, 0.45, 0.4);
+    voice.filter = low_pass(450.0, 0.45, 0.4);
     voice.envelopes[0] = adsr(0.005, 0.2, 0.8, 0.1);
     voice.envelopes[1] = exponential(adsr(0.001, 0.25, 0.2, 0.15));
     voice.slots[0] = SlotConfig::new(Source::Eg1, 1.0, Target::Level);
-    voice.slots[1] = SlotConfig::new(Source::Eg2, 0.35, Target::Cutoff);
+    voice.slots[1] = SlotConfig::new(Source::Eg2, 0.5, Target::Cutoff);
     voice
 };
 
@@ -208,23 +224,27 @@ pub const PRESETS: [Preset; 12] = [
     },
     Preset {
         name: "Flute",
-        voice: voice(0.1, adsr(0.06, 0.1, 0.9, 0.15), 0.08, Some((4.5, 0.02))),
+        // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
+        // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
+        voice: voice(0.1, (adsr(0.06, 0.1, 0.9, 0.15), 0.56), 0.08, Some((4.5, 0.02))),
     },
     Preset {
         name: "Principal",
-        voice: voice(0.7, adsr(0.02, 0.05, 0.95, 0.08), 0.15, None),
+        voice: voice(0.7, (adsr(0.02, 0.05, 0.95, 0.08), 1.0), 0.15, None),
     },
     Preset {
         name: "Reed",
-        voice: voice(2.3, adsr(0.015, 0.1, 0.85, 0.1), 0.12, None),
+        voice: REED,
     },
     Preset {
         name: "Strings",
-        voice: voice(2.7, adsr(0.12, 0.2, 0.85, 0.35), -0.15, Some((5.5, 0.03))),
+        voice: STRINGS,
     },
     Preset {
         name: "Pure",
-        voice: voice(0.0, adsr(0.01, 0.05, 1.0, 0.15), 0.0, None),
+        // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
+        // stays under Organ's peak (plans/synth-polish.md, P.4).
+        voice: voice(0.0, (adsr(0.01, 0.05, 1.0, 0.15), 0.45), 0.0, None),
     },
     Preset {
         name: "String pad",

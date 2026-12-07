@@ -1,9 +1,9 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.4; P.1: two causes in the synth are found and fixed, the page-path check and the owner's
-> listening are open; P.2 closed without a fix, the clicks no longer heard; P.3 and P.3b done) ·
-> **Last updated:** 2026-12-06
+> **Status:** In progress (step P.4, built and waiting for the owner's listening; P.1: two causes in the synth are found
+> and fixed, the page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard;
+> P.3 and P.3b done) · **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -178,12 +178,17 @@ middle C no table is read with a smaller gain than its frame's table at the firs
 
 ## P.4 Preset tuning
 
-- [ ] **Bass:** raise the base cutoff and send more of the filter envelope to it.
-- [ ] **Reed:** add a gentle low-pass to tame the buzz.
-- [ ] **Strings:** shorten the attack and let a little filter opening carry the swell.
-- [ ] **Flute and Pure:** bring them down to the other presets' loudness (5 to 7 dB above Organ after P.3), so a
-      four-voice chord stays under the limiter (P.3, the owner's fourth choice).
-- [ ] Regenerate `tests/fixtures/audio/presets.f32` only for presets that changed, saying so in the commit.
+- [x] **Bass:** raise the base cutoff and send more of the filter envelope to it: 260 to 450 Hz (about 260 Hz at C2 with
+      its key tracking, instead of 150), and the envelope from 0.35 to 0.5 (a peak of 4 octaves instead of 2.8).
+- [x] **Reed:** add a gentle low-pass to tame the buzz: 2.5 kHz, resonance 0.1, key tracking 0.5.
+- [x] **Strings:** shorten the attack and let a little filter opening carry the swell: attack 0.12 to 0.06 s, through a
+      1.8 kHz low-pass (key tracking 0.5) that envelope 1 opens by 1.2 octaves.
+- [x] **Flute and Pure:** bring them down to the other presets' loudness (5 to 7 dB above Organ after P.3), so a
+      four-voice chord stays under the limiter (P.3, the owner's fourth choice): envelope 1 raises their level to 0.56
+      (−5 dB) and 0.45 (−7 dB). Their C major chord at velocity 0.8 peaks at 0.66 and 0.67, from 1.2 and 1.5, under
+      Organ's 0.76. A new test, `tests/preset_headroom.rs`, holds every preset's chord under 0.85.
+- [x] Regenerate `tests/fixtures/audio/presets.f32` only for presets that changed, saying so in the commit: of the presets
+      it pins (String pad on), only Bass changed; the other segments differ by float rounding (3e-8).
 - [ ] The owner listens again to Bass, Reed, Strings, Flute and Pure.
 
 ## P.5 More pads
