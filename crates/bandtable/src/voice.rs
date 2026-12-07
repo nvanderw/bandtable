@@ -116,9 +116,9 @@ impl Voice {
         self.released
     }
 
-    /// Whether a new note has taken the voice and waits for the old one to fade out.
-    pub(crate) const fn is_stolen(&self) -> bool {
-        self.pending.is_some()
+    /// The patch of the note that has taken the voice and waits for the old one to fade out, if any.
+    pub(crate) fn waiting_patch(&self) -> Option<PatchId> {
+        self.pending.map(|pending| pending.params.patch)
     }
 
     pub(crate) const fn age(&self) -> u64 {

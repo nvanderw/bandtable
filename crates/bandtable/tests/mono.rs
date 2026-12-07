@@ -175,12 +175,11 @@ mod tests {
         assert_eq!(sounding(&synth).len(), 1);
     }
 
-    #[test]
-    fn a_mono_voice_that_a_note_of_another_patch_is_stealing_is_left_alone() {
-        // One voice: a note on patch 1 steals the mono patch 0's voice.
+    /// A synth of `voices` voices whose first patch is mono and whose second is poly.
+    fn mono_and_poly(voices: usize) -> Synth {
         let mut synth = Synth::new(
             SynthConfig {
-                voices: 1,
+                voices,
                 queue_capacity: 64,
                 voice: sine_voice(),
                 master_gain: 0.2,
@@ -191,20 +190,60 @@ mod tests {
         .unwrap();
         let mono = synth.patch(PatchId::FIRST).with(setting("voice_mode"), 1.0).unwrap();
         synth.set_patch(PatchId::FIRST, mono).unwrap();
-        let thief = SynthEvent {
-            frame: 1_000,
+        synth
+    }
+
+    /// A note of 330 Hz on the second, poly, patch.
+    fn poly_on(frame: u64, key: u32) -> SynthEvent {
+        SynthEvent {
+            frame,
             kind: EventKind::NoteOn {
-                key: NoteKey(9),
+                key: NoteKey(key),
                 frequency_hz: 330.0,
                 velocity: 1.0,
                 patch: PatchId::new(1).unwrap(),
             },
-        };
+        }
+    }
+
+    #[test]
+    fn a_mono_voice_that_a_note_of_another_patch_is_stealing_is_left_alone() {
+        // One voice: a note on patch 1 steals the mono patch 0's voice.
+        let mut synth = mono_and_poly(1);
         // The mono note ends at the frame the thief's fade is still running, then the thief plays on.
-        play(&mut synth, &[on(0, 1, 220.0), thief, off(1_030, 1)], 1_200);
+        play(&mut synth, &[on(0, 1, 220.0), poly_on(1_000, 9), off(1_030, 1)], 1_200);
         let held = sounding(&synth);
         assert_eq!(held.len(), 1, "{held:?}");
         assert_eq!(held[0].key, NoteKey(9), "the thief's note was not released with the mono one");
+    }
+
+    #[test]
+    fn a_mono_note_that_ends_while_the_voice_it_stole_fades_out_is_released() {
+        // Found by `cargo xtask soak`: the note started after the fade with nothing left to end it.
+        let mut synth = mono_and_poly(1);
+        play(&mut synth, &[poly_on(0, 9), on(1_000, 1, 220.0), off(1_008, 1)], 1_200);
+        let samples = play(&mut synth, &[], 48_000);
+        assert_eq!(synth.pool().active(), 0, "{:?}", synth.pool().slot(0));
+        assert!(samples[samples.len() - 1_000..].iter().all(|sample| sample.abs() < 1e-6));
+    }
+
+    #[test]
+    fn a_legato_note_while_the_voice_it_stole_fades_out_takes_the_waiting_note_s_place() {
+        // Two voices, both taken by poly notes: the first mono note steals the older one.
+        let mut synth = mono_and_poly(2);
+        // The second mono note comes before the first has begun: it starts in its place, at its own pitch,
+        // and does not take the other voice too.
+        let samples = play(
+            &mut synth,
+            &[poly_on(0, 9), poly_on(500, 8), on(1_000, 1, 200.0), on(1_010, 2, 400.0)],
+            4_800,
+        );
+        let mono: Vec<Slot> = sounding(&synth).into_iter().filter(|slot| slot.key != NoteKey(8)).collect();
+        assert_eq!(mono.len(), 1, "{mono:?}");
+        assert_eq!(mono[0].key, NoteKey(2));
+        assert!((7..=9).contains(&crossings(&samples[3_840..], 960)[0]), "not at 400 Hz");
+        play(&mut synth, &[off(4_900, 1), off(4_900, 2), off(4_900, 8)], 48_000);
+        assert_eq!(synth.pool().active(), 0);
     }
 
     #[test]

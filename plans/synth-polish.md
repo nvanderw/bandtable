@@ -1,8 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (P.1: the cause in the synth is found and fixed; the page-path check and the owner's listening are
-> open) · **Last updated:** 2026-12-06
+> **Status:** In progress (P.1: two causes in the synth are found and fixed; the page-path check and the owner's listening
+> are open) · **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -40,12 +40,18 @@ never closed.
 - [ ] The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop while
       notes sound leave nothing sounding. Not done yet; the owner's stuck note may come from there or from a cause the
       property cannot reach, so the owner listens again before this step is called done.
-- [ ] **A second cause, found by `cargo xtask soak`** (round 1): `no_stuck_notes_with_edits` fails at random case 2716
-      of 4096 (3 voices, 19 notes on four patches, 5 edits), so a voice stays held or the output does not fall silent
-      after edits while notes sound. The shrinker ran out of budget at that size (it cannot delete a list element:
-      [property-search.md](property-search.md), finding 1 and step G.1). Replay with
-      `MT_PROP_SEED=0 MT_PROP_CASES=4096 cargo test -p mt-synth --test no_stuck_notes`; the run saves the shrunk choices to
-      `tests/regressions/no_stuck_notes_with_edits.txt`, which is kept out of the committed file until the fix.
+- [x] **A second cause, found by `cargo xtask soak`** (round 1): `no_stuck_notes_with_edits` failed at random case 2716
+      of 4096 (3 voices, 19 notes on four patches, 5 edits). The shrinker ran out of budget at that size (it cannot delete
+      a list element: [property-search.md](property-search.md), finding 1 and step G.1); deleting notes and edits by hand
+      left 4 notes and one edit, Reed switched to Legato before any note. The cause: a mono note that steals a voice waits
+      for the old note to fade out (2 ms), and `VoicePool::sounding` skipped such a voice. A mono note shorter than the
+      fade was never released, and started after the fade with nothing to end it; a legato note in that time took a second
+      voice and left the first one the same way. Fixed: `sounding` finds the voice by its waiting note's patch, a rest
+      releases it, and a legato note replaces the waiting note (planned for its own pitch's tables). Regression tests:
+      `a_mono_note_that_ends_while_the_voice_it_stole_fades_out_is_released` and
+      `a_legato_note_while_the_voice_it_stole_fades_out_takes_the_waiting_note_s_place` (`tests/mono.rs`), both failing
+      without the fix, and the soak case kept in `tests/regressions/no_stuck_notes_with_edits.txt`. The three properties
+      pass 4,096 cases at seeds 0 and 7.
 
 Also fixed on the way: an envelope switched off while it released started its release again at every edit of the patch
 (`Movers::adopt`), so a knob dragged during a long release kept it going; it now keeps its slope.

@@ -8,11 +8,14 @@
 //! nothing held, releases the voice, and the next note starts one. Among notes that start on the
 //! same frame the highest wins (a chord in one voice plays its top note). Plans/synth-sounds.md,
 //! decision 1.
+//!
+//! A note that stole its voice waits for the old note to fade out, and is the patch's voice all that
+//! time: a rest then releases it and a legato note takes its place, so it never starts unowned.
 
 use crate::event_queue::NoteKey;
 use crate::note::{NoteParams, start_note};
 use crate::patch::{PATCH_COUNT, PatchId, PatchTable};
-use crate::voice_pool::VoicePool;
+use crate::voice_pool::{Sounding, VoicePool};
 use crate::wavetable::Wavetables;
 
 /// The most notes a mono patch remembers holding.
@@ -151,6 +154,8 @@ pub(crate) enum Action {
         note: Held,
         glide_seconds: Option<f32>,
     },
+    /// Put `note` in place of the note of `patch` that waits on the stolen voice in `slot`.
+    Replace { slot: usize, patch: PatchId, note: Held },
     /// Release the voice in `slot`.
     Release { slot: usize },
 }
@@ -255,6 +260,7 @@ impl Mono {
                     note,
                     glide_seconds,
                 } => pool.retarget(slot, note.key, note.frequency_hz, glide_seconds),
+                Action::Replace { slot, patch, note } => replace(pool, patches, context, (slot, patch, note)),
                 Action::Release { slot } => pool.release_slot(slot),
             }
         }
@@ -283,17 +289,34 @@ impl Mono {
             stack.settle_order();
             *action = match (stack.top(), pool.sounding(patch)) {
                 (Some(note), None) => Some(Action::Start { patch, note }),
-                (Some(note), Some((slot, key))) if key != note.key => Some(Action::Retarget {
-                    slot,
-                    note,
-                    glide_seconds: (voice.mode == VoiceMode::Legato).then_some(voice.glide_seconds),
+                (Some(note), Some(Sounding { slot, key, waiting })) if key != note.key => Some(if waiting {
+                    Action::Replace { slot, patch, note }
+                } else {
+                    Action::Retarget {
+                        slot,
+                        note,
+                        glide_seconds: (voice.mode == VoiceMode::Legato).then_some(voice.glide_seconds),
+                    }
                 }),
-                (None, Some((slot, _))) => Some(Action::Release { slot }),
+                (None, Some(Sounding { slot, .. })) => Some(Action::Release { slot }),
                 _ => None,
             };
         }
         self.dirty = 0;
         actions
+    }
+}
+
+/// Puts `note` in place of the note waiting on the stolen voice in `slot`. A note the patch can no
+/// longer play (its unison grew past what the note's pitch allows since it was held) releases the
+/// voice instead, as a rest would.
+fn replace(pool: &mut VoicePool, patches: &PatchTable, context: (&Wavetables, f32, u32), note: (usize, PatchId, Held)) {
+    let (tables, sample_rate, seed) = context;
+    let (slot, patch, held) = note;
+    let copies = patches.get(patch).voice.unison.copies;
+    match NoteParams::plan(tables, (sample_rate, seed), held, (patch, copies)) {
+        Some(params) => pool.replace_pending(slot, params, patches),
+        None => pool.release_slot(slot),
     }
 }
 

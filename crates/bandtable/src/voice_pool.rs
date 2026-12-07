@@ -33,6 +33,15 @@ pub struct Allocation {
     pub stolen: Option<NoteKey>,
 }
 
+/// The voice holding a mono patch's note.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Sounding {
+    pub(crate) slot: usize,
+    pub(crate) key: NoteKey,
+    /// Whether the note waits for the voice it stole to fade out, and so has not started.
+    pub(crate) waiting: bool,
+}
+
 /// A fixed set of voices. Allocated once; nothing here allocates afterwards.
 #[derive(Debug)]
 pub struct VoicePool {
@@ -121,19 +130,36 @@ impl VoicePool {
         true
     }
 
-    /// The voice sounding a held note of `patch`, and its note's key: the one a mono patch moves.
-    pub(crate) fn sounding(&self, patch: PatchId) -> Option<(usize, NoteKey)> {
+    /// The voice holding a note of `patch` that is not released: the one a mono patch moves. A voice
+    /// that was stolen for the patch counts while the note it took waits for the old one to fade out,
+    /// so a note-off in that time still finds it.
+    pub(crate) fn sounding(&self, patch: PatchId) -> Option<Sounding> {
         self.voices
             .iter()
             .enumerate()
-            .find(|(_, voice)| voice.patch() == patch && !voice.is_released() && !voice.is_stolen())
-            .and_then(|(slot, voice)| voice.key().map(|key| (slot, key)))
+            .find(|(_, voice)| voice.waiting_patch().unwrap_or_else(|| voice.patch()) == patch && !voice.is_released())
+            .and_then(|(slot, voice)| {
+                voice.key().map(|key| Sounding {
+                    slot,
+                    key,
+                    waiting: voice.waiting_patch().is_some(),
+                })
+            })
     }
 
     /// Moves the voice in `slot` to a legato note.
     pub(crate) fn retarget(&mut self, slot: usize, key: NoteKey, frequency_hz: f32, glide_seconds: Option<f32>) {
         if let Some(voice) = self.voices.get_mut(slot) {
             voice.retarget(key, frequency_hz, glide_seconds);
+        }
+    }
+
+    /// Puts `params` in place of the note waiting on the stolen voice in `slot`: nothing of that note
+    /// has sounded, so the voice is simply stolen again for the new one, keeping its age. The fade
+    /// carries on from where it is.
+    pub(crate) fn replace_pending(&mut self, slot: usize, params: NoteParams, patches: &PatchTable) {
+        if let Some(voice) = self.voices.get_mut(slot) {
+            voice.steal(params, voice.age(), patches);
         }
     }
 
