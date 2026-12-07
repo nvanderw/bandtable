@@ -1,89 +1,25 @@
 //! Running a property: replay the regression file, then random cases, then shrink a failure.
 //!
 //! Runs are deterministic. The seed of a property is a hash of its name, so a failure on one
-//! machine is a failure on every machine. `MT_PROP_SEED` and `MT_PROP_CASES` override the seed and
-//! the case count, to explore further; they never make a green run depend on the environment.
+//! machine is a failure on every machine.
 //!
-//! The random cases run on several threads: by default as many as the machine can run at once,
-//! or `MT_PROP_THREADS` (`1` for a debugger). Case `i` is seeded with `base + i` alone, so no case
-//! depends on another, and the failure reported is the lowest failing case, the same bit for bit as
-//! on one thread. Regression replay and shrinking stay on the calling thread.
+//! The random cases run on the threads of the [`Config`]. Case `i` is seeded with `base + i` alone,
+//! so no case depends on another, and the failure reported is the lowest failing case, the same bit
+//! for bit as on one thread. Regression replay and shrinking stay on the calling thread.
 
 use core::fmt;
 use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use crate::chacha::ChaCha8Rng;
+use crate::config::Config;
 use crate::regression;
 use crate::shrink::shrink;
 use crate::source::{Recording, Source};
-
-/// Default number of random cases per property.
-const DEFAULT_CASES: u32 = 256;
-/// Default number of replays the shrinker may spend.
-const DEFAULT_SHRINK_BUDGET: u32 = 4096;
-
-/// How a property is run.
-#[derive(Clone, Debug)]
-pub struct Config {
-    /// Number of random cases after the regression cases.
-    pub cases: u32,
-    /// Added to the hash of the property's name to give the seed of its first case.
-    pub seed_offset: u64,
-    /// Most replays the shrinker may spend.
-    pub shrink_budget: u32,
-    /// Directory holding `<name>.txt` regression files. `None` disables reading and writing.
-    pub regression_dir: Option<PathBuf>,
-    /// Threads that run the random cases; one runs them on the calling thread.
-    pub threads: NonZeroUsize,
-}
-
-/// The number of threads for the random cases: a positive `MT_PROP_THREADS` if given, otherwise
-/// what the machine can run at once (it honors CPU affinity and cgroup quotas on Linux), otherwise one.
-fn thread_count(from_env: Option<&str>, available: Option<NonZeroUsize>) -> NonZeroUsize {
-    from_env
-        .and_then(|text| text.parse::<NonZeroUsize>().ok())
-        .or(available)
-        .unwrap_or(NonZeroUsize::MIN)
-}
-
-impl Config {
-    /// The default configuration for a crate: its `tests/regressions/` directory, with `cases`,
-    /// the seed offset and the thread count overridable through `MT_PROP_CASES`, `MT_PROP_SEED` and
-    /// `MT_PROP_THREADS`.
-    #[must_use]
-    pub fn for_crate(manifest_dir: &str) -> Self {
-        let from_env = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
-        Self {
-            cases: from_env("MT_PROP_CASES")
-                .and_then(|cases| u32::try_from(cases).ok())
-                .unwrap_or(DEFAULT_CASES),
-            seed_offset: from_env("MT_PROP_SEED").unwrap_or(0),
-            shrink_budget: DEFAULT_SHRINK_BUDGET,
-            regression_dir: Some(PathBuf::from(manifest_dir).join("tests").join("regressions")),
-            threads: thread_count(
-                std::env::var("MT_PROP_THREADS").ok().as_deref(),
-                thread::available_parallelism().ok(),
-            ),
-        }
-    }
-
-    /// No regression files, a fixed case count, one thread: for the harness's own tests.
-    #[must_use]
-    pub const fn in_memory(cases: u32) -> Self {
-        Self {
-            cases,
-            seed_offset: 0,
-            shrink_budget: DEFAULT_SHRINK_BUDGET,
-            regression_dir: None,
-            threads: NonZeroUsize::MIN,
-        }
-    }
-}
 
 /// What a property may return. A panic inside the property is a failure too.
 pub trait Property {
@@ -452,19 +388,6 @@ mod tests {
         );
         assert_eq!(result, Ok(()));
         assert_eq!(evaluated.into_inner(), 257);
-    }
-
-    #[test]
-    fn the_thread_count_is_the_override_else_the_machine_else_one() {
-        let sixteen = NonZeroUsize::new(16);
-        let count = |from_env, available| thread_count(from_env, available).get();
-        assert_eq!(count(None, sixteen), 16);
-        assert_eq!(count(Some("3"), sixteen), 3);
-        assert_eq!(count(Some("1"), sixteen), 1);
-        assert_eq!(count(Some("0"), sixteen), 16, "zero threads is no override");
-        assert_eq!(count(Some("many"), sixteen), 16);
-        assert_eq!(count(None, None), 1);
-        assert_eq!(count(Some("4"), None), 4);
     }
 
     #[test]

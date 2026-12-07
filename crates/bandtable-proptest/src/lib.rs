@@ -15,13 +15,15 @@
 //! Those files are committed, and every later run replays them first (docs/testing.md).
 
 mod chacha;
+mod config;
 mod regression;
 mod runner;
 mod shrink;
 mod source;
 
 pub use chacha::ChaCha8Rng;
-pub use runner::{Config, Failure, Property, run};
+pub use config::Config;
+pub use runner::{Failure, Property, run};
 pub use source::Source;
 
 /// Runs a property over generated values and panics with a readable report if it fails.

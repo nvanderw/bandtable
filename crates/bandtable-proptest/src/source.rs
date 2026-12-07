@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn every_span_follows_its_length_draw_and_lies_in_the_trace_and_a_list_has_one_span_per_element() {
         let result = crate::runner::run(
-            &crate::runner::Config::in_memory(200),
+            &crate::config::Config::in_memory(200),
             "spans_are_well_formed",
             |source| (source.any_u64(), source.usize_in(0, 3), source.usize_in(0, 4)),
             |&(seed, min_len, extra)| {
