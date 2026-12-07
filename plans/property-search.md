@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.2; G.0, G.9, G.1 and G.8 are done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.3; G.0, G.9, G.1, G.8 and G.2 are done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -85,10 +85,12 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
   property's name, and its batch sizes are constants, never the number of threads.
 - **Regression lines keep their meaning.** No step changes what a sequence of draws generates (finding 3).
 - **The tests get no slower** (decision 3). The ceiling is the median of five runs of the whole Rust test run under
-  `cargo-nextest`, measured in G.0 and fixed in G.9 at 6.76 s, so that the time nextest saves is not spent on searching. A step
-  that adds evaluations (the search of G.4) pays for them with random cases saved in other properties, each named in the table
-  of G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step measures
-  the run before and after, as archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
+  `cargo-nextest`, measured in G.0 and fixed in G.9 at 6.76 s, so that the time nextest saves is not spent on searching. Synth
+  work on `main` had raised the run to 10.88 s before G.2, so the ceiling is now that time (the owner's choice, 2026-12-06);
+  G.2 went over it by 1.3 s, which G.4 wins back. A step that adds evaluations (the search of G.4) pays for them with random
+  cases saved in other properties, each named in the table of G.4 with its count before and after and what covers it instead
+  (`check_all!`, edge bias or a score). Each step measures the run before and after, as archive/test-speed.md did. Deeper
+  searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
   most nine files of under 350 lines; it has six beside `lib.rs` after G.8, and the steps add about two more. The three new
   tools (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
@@ -214,14 +216,48 @@ failed before that fix and both pass with it, as lines of its regression file.
 
 ## G.2 Edge-biased draws
 
-- [ ] In random mode `Source::below` returns 0 or `bound − 1` in one draw of eight, and `i64_in` also favors 0 and ±1 when
-      they are in range. The trace records only the value, so replay and shrinking are unchanged.
-- [ ] The planted corner and edge bugs are found within 256 cases at all 32 seeds (see "Read from the code": the share of
-      edge draws may have to rise for this, or the target change).
-- [ ] Every property now sees other cases. The full run and one soak round are triaged **before** this lands: each new
-      failure goes on the list of known failures (G.8) with the step that will fix it, and is fixed in a later pass
-      (decision 2). P.7 is expected to fail in most ordinary runs from here on; G.8 has put it on the list already.
-- [ ] Run time measured: lists are empty or full more often, and a full list of 120 edits is the slowest case there is.
+- [x] In random mode `Source::below` returns 0 or `bound − 1` in one draw of eight, and `i64_in` (so `i32_in` too) gives
+      one of its ends, -1, 0 or 1 in one draw of eight; a value of these outside the range is moved to its nearer end. The
+      trace records only the value, so replay and shrinking are unchanged.
+- [x] The planted corner bug is found within 256 cases at all 32 seeds. The edge bug is found at 23: the target is changed
+      for it (the owner's choice, 2026-12-06), because a higher share costs the order bug more than it gains, and G.3
+      checks a domain of the edge's size whole.
+- [x] Every property now sees other cases. The full run passes; one soak round found one new failure, which is on the list
+      of known failures (G.8), owned by synth-polish P.8.
+- [x] Run time measured: 10.88 s on `main` and 12.22 s with G.2. The ceiling moves to `main`'s time, and G.4 wins back
+      G.2's 1.3 s (the owner's choice, 2026-12-06).
+
+### After G.2 (2026-12-06, WSL2)
+
+The bench, at one edge draw in eight and, for comparison, one in four:
+
+| Planted bug | Seeds of 32 that find it in 256 cases | In 4096 | Median cases to the failure | Shrunk to the least |
+| :--- | ---: | ---: | ---: | ---: |
+| Corner, before (G.1) | 0 | 19 | 1539 | 19 of 19 |
+| Corner, 1 in 8 | 32 | 32 | 48 | 32 of 32 |
+| Corner, 1 in 4 | 32 | 32 | 23 | 32 of 32 |
+| Edge, before (G.1) | 1 | 15 | 2254 | 15 of 15 |
+| Edge, 1 in 8 | 23 | 32 | 97 | 32 of 32 |
+| Edge, 1 in 4 | 29 | 32 | 41 | 32 of 32 |
+| Order, before (G.1) | 8 | 29 | 786 | 29 of 29 |
+| Order, 1 in 8 | 5 | 27 | 1076 | 27 of 27 |
+| Order, 1 in 4 | 1 | 15 | 1215 | 15 of 15 |
+
+The threshold bug is found by none, as before. The order bug loses: its commands are inner values, and an edge draw
+spends a draw of the list on a value that is never one of them. At one in four that loss halves the seeds that find it
+in 4096 cases, for six more seeds of the edge bug, so the share stays at one in eight.
+
+The soak round (`MT_PROP_SEED=0 MT_PROP_CASES=4096`) failed in one property, `envelope_exponential_levels_and_idle`, at
+case 1683: an exponential release restarted a hair above the −80 dB floor gets a ratio of exactly 1 and never ends
+([synth-polish.md](synth-polish.md), P.8). Its line is a known failure; `KNOWN_FAILURES` is 3. Every other property passed
+its 4096 cases, including P.6 and P.7, whose random cases are reported and not failed while they have known failures.
+
+The whole Rust test run, tests built, five runs each, wall time from Windows through WSL: `main` took 10.75, 10.97, 10.89,
+10.63 and 10.88 s (median 10.88 s); with G.2, 12.37, 12.22, 12.06, 11.81 and 12.51 s (median 12.22 s). `main` was already
+above the 6.76 s of G.9 before G.2: the synth's tests of the loudness rule and the presets came since. Most of G.2's cost
+is where it was expected: `the_same_holds_when_settings_are_edited_while_notes_sound` went from 3.3 to 5.8 s (a full list
+of 120 edits now comes in one case of 16), and the alias tests of the sync, formant and pulse tables from 1.1 to 1.6 s
+more each (they draw their top pitches more often).
 
 ## G.3 All the cases of a small domain
 
@@ -253,7 +289,8 @@ asks for on toy models. Nothing is built for that here.
 - [ ] The evaluations the search adds are paid for (the law "the tests get no slower"). A property may set its own number
       of random cases, and `MT_PROP_CASES` scales it for soak in the same proportion. The table goes here: each property
       that runs fewer random cases, its count before and after, what covers it instead, and the bench or the argument that
-      shows nothing is lost. The whole run is at or under the ceiling of G.9.
+      shows nothing is lost. The whole run is at or under the ceiling (10.88 s, see the law above), so the 1.3 s G.2
+      added is won back too.
 - [ ] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
 - [ ] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says
       that every property runs 256 cases: it gives the rule for a property's own count.
@@ -451,10 +488,9 @@ Before a step relies on one:
   and to a median of 55 draws where 10 is the fewest; case 2716 kept all of its 137 draws. So "cannot delete an element" is
   true of nearly every case and not of every one: a list can still lose its last elements through its length draw.
 - **The 3.6 % for P.7** assumes the one failing corner is the only failing case of the 7,007. G.3 will say.
-- **The target of G.2 may be out of reach as written.** With an edge in one draw of eight, the planted corner comes up in
-  about one case of 84, so 256 cases miss it at about one seed in 20; the planted edge, like P.7, comes up in about one
-  case of 126 and is missed at about one seed in 8. "All 32 seeds" is then unlikely for either. G.2 measures it and sets
-  the share of edge draws or the target from the bench.
+- **The target of G.2, measured by G.2.** The reading was that, with an edge in one draw of eight, 256 cases would miss
+  the planted corner (about one case in 84) at about one seed in 20, and the planted edge (about one in 126) at one seed
+  in 8. The bench found the corner at all 32 seeds and the edge at 23, and the edge's target was changed.
 - **No cases-to-failure number exists yet** for any technique but today's; every "finds it sooner" in this plan is a
   prediction that becomes a column of the bench.
 - **Whether `-use_value_profile=1` helps** on choice sequences is not known; G.7 measures it.
@@ -490,7 +526,8 @@ property has a known failure, and a committed count together with a plan step on
 
 - [ ] The bench table shows, per class of planted bug, the cases to failure before and after, and the shrunk sizes.
 - [ ] One soak round with every step in place finds what round 1 found, in fewer evaluations; the count is recorded.
-- [ ] The whole Rust test run, as the median of five runs on the reference machine, is at or under the ceiling of G.9.
+- [ ] The whole Rust test run, as the median of five runs on the reference machine, is at or under the ceiling (10.88 s
+      since G.2; 6.76 s at G.9).
 - [ ] The list of known failures is empty, or each of its lines names an open step of a plan.
 - [ ] docs/testing.md describes edge bias, `check_all!`, scores, labels, the list of known failures and the fuzz targets,
       and when to use which.

@@ -39,6 +39,12 @@ Example-based tests come on top of these, to pin down specific musical facts.
   - Therefore a replay whose case no longer prints as the line says rewrites the comment, and the file shows as changed in
     `git status`. When a test run leaves a regression file changed, look at the diff: if the case is no longer the one that
     once failed, find its draws again for the new generator; if only the `Debug` form changed, commit the file.
+- **Random draws favor the edges.** One random draw in eight is an end of its range (so a list is empty or full, and a
+  byte is 0 or 255), and for `i64_in` and `i32_in` also -1, 0 or 1, moved into the range when outside it. A draw over
+  all of `i64` (`any_u64`) stays uniform. Only the value is recorded, so a regression line replays as before; but a seed
+  and a case number name a case only for the harness that drew it, and the committed lines are what keep their meaning.
+  A bug at an inner value of one range and the end of another, as in a 7 × 1001 grid, is still a rare case; a small domain
+  is better checked whole.
 - **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
   lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements. For text over
   an alphabet, or a list over a few values, `Source::picks` is `vec_of` with one choice per element.
@@ -91,10 +97,10 @@ Rules:
 
 ## Test speed
 
-The Rust tests take about seven seconds once built: `cargo nextest run --workspace --all-features`, which is the `test` step
-of `cargo xtask check` ([plans/archive/test-speed.md](../plans/archive/test-speed.md) brought them from 189 s to about ten
-under `cargo test`; [plans/property-search.md](../plans/property-search.md), G.0, measured 9.81 s against 6.76 s). What keeps
-them there:
+The Rust tests take about twelve seconds once built: `cargo nextest run --workspace --all-features`, which is the `test`
+step of `cargo xtask check` ([plans/archive/test-speed.md](../plans/archive/test-speed.md) brought them from 189 s to about
+ten under `cargo test`; [plans/property-search.md](../plans/property-search.md), G.0, measured 9.81 s against 6.76 s under
+nextest, and G.2 10.88 s before its edge draws and 12.22 s after). What keeps them there:
 
 - **`cargo-nextest` runs the tests**, each in a process of its own, as many at once as the machine has cores; `cargo test`
   runs one test binary after another. No test shares state with another, so both give the same results, and

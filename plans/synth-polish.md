@@ -3,7 +3,7 @@
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
 > **Status:** In progress (step P.4, built and waiting for the owner's listening; P.1: two causes in the synth are found
 > and fixed, the page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard;
-> P.3 and P.3b done) · **Last updated:** 2026-12-06
+> P.3 and P.3b done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -224,13 +224,29 @@ and at Nyquist, so the cause is not yet known.
 
 Found by `cargo xtask soak` (round 1, case 3200 of
 `every_copy_has_constant_power_and_a_spread_of_zero_puts_them_all_in_the_middle`, counterexample `(2, 1000)`: two copies,
-spread 1.0; replay with `MT_PROP_SEED=0 MT_PROP_CASES=4096`). The copy at the right edge has the angle `(1 + 1) × π/4`, which
-in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a polarity flip about 147 dB
-down. Inaudible, but the constant-power balance says both gains are ≥ 0.
+spread 1.0; `MT_PROP_SEED=0 MT_PROP_CASES=4096` replayed it before property-search G.2 changed the random draws, and the line
+in `crates/mt-synth/tests/known_failures/unison_gains.txt` replays it now). The copy at the right edge has the angle
+`(1 + 1) × π/4`, which in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a
+polarity flip about 147 dB down. Inaudible, but the constant-power balance says both gains are ≥ 0.
 
 - [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the case
       from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 put it) to
       `tests/regressions/`, lowering `KNOWN_FAILURES`.
+
+## P.8 An exponential release restarted a hair above the floor never ends
+
+Found by `cargo xtask soak` (round 1 after property-search G.2, case 1683 of `envelope_exponential_levels_and_idle`;
+replay with `MT_PROP_SEED=0 MT_PROP_CASES=4096`). Shrunk: an exponential envelope at a sustain of 40 %, three note-ons, a
+note-off and 22 samples of its 22-sample release, which leave the level at 1.00000034e-4, just above the −80 dB floor
+that ends a release. A second note-off then computes `powf(FLOOR / level, 1 / 22)`, which rounds to exactly 1.0 in `f32`:
+the level never falls, the release never ends, and the voice is never free. `release_over` from a voice steal does the
+same to a voice that is releasing. The decay has the same form (`begin_decay`), though there a ratio of 1 only holds a
+level that is already at the sustain.
+
+- [ ] Fix `release_over` (and `begin_decay` if the same can happen there) so that a stage whose ratio rounds to 1 ends at
+      once, with a unit test of that level.
+- [ ] Move the case from `crates/mt-synth/tests/known_failures/envelope_exponential_levels_and_idle.txt` (where
+      property-search G.2 put it) to `tests/regressions/`, lowering `KNOWN_FAILURES`.
 
 ## Acceptance
 

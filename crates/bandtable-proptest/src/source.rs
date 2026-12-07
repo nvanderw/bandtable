@@ -6,6 +6,11 @@ use crate::chacha::ChaCha8Rng;
 /// Past the cap every draw returns 0.
 const MAX_DRAWS: usize = 1 << 16;
 
+/// A random draw is an edge of its range in one draw of this many (plans/property-search.md, G.2):
+/// bugs gather at the ends of ranges, at empty and full lists, and at 0 and ±1, which a uniform draw
+/// from a wide range almost never gives.
+const EDGE_ONE_IN: u64 = 8;
+
 #[derive(Debug)]
 enum Mode {
     /// Fresh random draws.
@@ -79,14 +84,21 @@ impl Source {
         &self.trace
     }
 
-    /// A value in `0..bound` (0 if `bound` is 0). Smaller values are "simpler" for shrinking.
+    /// A value in `0..bound` (0 if `bound` is 0). Smaller values are "simpler" for shrinking. A random
+    /// draw is 0 or `bound - 1` more often than its share.
     pub fn below(&mut self, bound: u64) -> u64 {
+        self.draw(bound, None)
+    }
+
+    /// A draw in `0..bound`. In random mode one draw in [`EDGE_ONE_IN`] is an edge: 0, `bound - 1`,
+    /// or one of `inner` if given. The trace records only the value, so replay is unchanged.
+    fn draw(&mut self, bound: u64, inner: Option<[u64; 3]>) -> u64 {
         if bound == 0 || self.trace.len() >= MAX_DRAWS {
             self.trace.push(0);
             return 0;
         }
         let value = match &mut self.mode {
-            Mode::Random(rng) => rng.below(bound),
+            Mode::Random(rng) => random_draw(rng, bound, inner),
             Mode::Replay { choices, cursor } => {
                 let recorded = choices.get(*cursor).copied().unwrap_or(0);
                 *cursor = cursor.saturating_add(1);
@@ -117,6 +129,8 @@ impl Source {
     }
 
     /// An `i64` in `low..=high`, shrinking toward `low`. Panics-free: if `high < low`, returns `low`.
+    /// A random draw is an end of the range, or -1, 0 or 1 (each moved into the range), more often
+    /// than its share; over all of `i64` it is [`Source::any_u64`], which is uniform.
     pub fn i64_in(&mut self, low: i64, high: i64) -> i64 {
         let span = i128::from(high).saturating_sub(i128::from(low)).saturating_add(1);
         let Ok(count) = u64::try_from(span) else {
@@ -128,7 +142,9 @@ impl Source {
                 low.wrapping_add_unsigned(offset)
             };
         };
-        low.wrapping_add_unsigned(self.below(count))
+        // A count of 0 (`high` is `low - 1`) draws nothing, and `clamp` would panic on it.
+        let near_zero = (low <= high).then(|| [-1, 0, 1].map(|value: i64| value.clamp(low, high).abs_diff(low)));
+        low.wrapping_add_unsigned(self.draw(count, near_zero))
     }
 
     /// An `i32` in `low..=high`, shrinking toward `low`.
@@ -193,6 +209,22 @@ impl Source {
     }
 }
 
+/// A random value in `0..bound` (`bound > 0`): uniform, except that one draw in [`EDGE_ONE_IN`] is
+/// 0, `bound - 1`, or one of `inner`, each as likely.
+fn random_draw(rng: &mut ChaCha8Rng, bound: u64, inner: Option<[u64; 3]>) -> u64 {
+    if rng.below(EDGE_ONE_IN) != 0 {
+        return rng.below(bound);
+    }
+    let edges = if inner.is_some() { 5 } else { 2 };
+    match (rng.below(edges), inner) {
+        (0, _) => 0,
+        (2, Some([first, _, _])) => first,
+        (3, Some([_, second, _])) => second,
+        (4, Some([_, _, third])) => third,
+        _ => bound.saturating_sub(1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +257,31 @@ mod tests {
         }
         assert_eq!(source.i64_in(5, 4), 5);
         assert_eq!(source.i64_in(7, 7), 7);
+    }
+
+    #[test]
+    fn a_random_draw_is_an_edge_far_more_often_than_its_share() {
+        let mut source = Source::random(ChaCha8Rng::from_seed(5));
+        let draws: Vec<u64> = (0..4000).map(|_| source.below(1_000_000)).collect();
+        let count = |edge: u64| draws.iter().filter(|draw| **draw == edge).count();
+        // One draw in 16 for each end: about 250 of 4000, where a uniform draw gives none.
+        assert!((150..=350).contains(&count(0)), "{}", count(0));
+        assert!((150..=350).contains(&count(999_999)), "{}", count(999_999));
+    }
+
+    #[test]
+    fn a_random_signed_draw_favors_the_ends_and_zero_and_one_either_side_of_it() {
+        let mut source = Source::random(ChaCha8Rng::from_seed(6));
+        let draws: Vec<i64> = (0..4000).map(|_| source.i64_in(-1_000_000, 1_000_000)).collect();
+        let count = |edge: i64| draws.iter().filter(|draw| **draw == edge).count();
+        // One draw in 40 for each of the five: about 100 of 4000.
+        for edge in [-1_000_000, -1, 0, 1, 1_000_000] {
+            assert!((50..=150).contains(&count(edge)), "{edge}: {}", count(edge));
+        }
+        // Outside the range, 0 and ±1 are moved to its nearer end.
+        let mut above = Source::random(ChaCha8Rng::from_seed(7));
+        assert!((0..2000).all(|_| (5..=9).contains(&above.i64_in(5, 9))));
+        assert_eq!(above.i64_in(5, 4), 5);
     }
 
     #[test]
