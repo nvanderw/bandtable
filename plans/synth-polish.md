@@ -54,7 +54,8 @@ never closed.
       without the fix, and the soak case kept in `tests/regressions/no_stuck_notes_with_edits.txt`. The three properties
       pass 4,096 cases at seeds 0 and 7. Without the fix, the shrinker of property-search G.1 brings the case down from
       137 draws to 19: one voice, two notes at 1199 ms (one of 1 ms on patch 3, one of 0 ms on patch 0) and one edit at
-      0 ms (patch 3, setting 107, to 25 %), choices `0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`.
+      0 ms (patch 3, setting 107, to 25 %), choices `0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`; that case is kept
+      in the same regression file.
 
 Also fixed on the way: an envelope switched off while it released started its release again at every edit of the patch
 (`Movers::adopt`), so a knob dragged during a long release kept it going; it now keeps its slope.
@@ -216,8 +217,8 @@ and at Nyquist, so the cause is not yet known.
 
 - [ ] Find the cause: measure the decay per frequency band of that case, and over a sweep of the high/low decay ratio.
 - [ ] Fix it, or limit the ratio the settings accept if the one-pole filter cannot do better, with the owner's choice.
-- [ ] Put the choices above back in `crates/mt-synth/tests/regressions/reverb_any_settings_decay.txt`, and pass a deep run
-      (`MT_PROP_CASES=4096`) of the property.
+- [ ] Move the case from `crates/mt-synth/tests/known_failures/reverb_any_settings_decay.txt` (where property-search G.8
+      put it) to `tests/regressions/`, lower `KNOWN_FAILURES`, and pass a deep run (`MT_PROP_CASES=4096`) of the property.
 
 ## P.7 A hard-panned unison copy gets a tiny negative gain
 
@@ -227,8 +228,9 @@ spread 1.0; replay with `MT_PROP_SEED=0 MT_PROP_CASES=4096`). The copy at the ri
 in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a polarity flip about 147 dB
 down. Inaudible, but the constant-power balance says both gains are ≥ 0.
 
-- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and keep the shrunk
-      case the replay saves in `crates/mt-synth/tests/regressions/unison_gains.txt`.
+- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the case
+      from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 put it) to
+      `tests/regressions/`, lowering `KNOWN_FAILURES`.
 
 ## Acceptance
 

@@ -1,4 +1,5 @@
-//! Running a property: replay the regression file, then random cases, then shrink a failure.
+//! Running a property: replay the regression file and the known failures, then random cases, then
+//! shrink a failure.
 //!
 //! Runs are deterministic. The seed of a property is a hash of its name, so a failure on one
 //! machine is a failure on every machine.
@@ -204,12 +205,61 @@ fn replay_regressions<T: fmt::Debug, R: Property>(
     Ok(())
 }
 
-/// Runs a property. Regression cases come first, then `config.cases` random ones, on
-/// `config.threads` threads.
+/// Replays every line of the known failures at `path`, and returns whether there are any.
+///
+/// A known failure is a case that fails today and waits for its fix in a step of a plan
+/// (docs/testing.md). Each line must still fail: when one passes, its bug is fixed, and the test
+/// fails until the line is moved to the regression file, where it is replayed forever.
+fn replay_known_failures<T: fmt::Debug, R: Property>(
+    path: &Path,
+    name: &str,
+    generate: &impl Fn(&mut Source) -> T,
+    property: &impl Fn(&T) -> R,
+) -> Result<bool, Failure> {
+    let lines = regression::read(path);
+    for (number, line) in lines.iter().enumerate() {
+        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
+        if evaluation.failure.is_none() {
+            return Err(Failure {
+                name: name.to_owned(),
+                counterexample: evaluation.counterexample,
+                message: format!(
+                    "this known failure passes now. If the counterexample below is the case its line describes, the bug is \
+                     fixed: move the line from {} to tests/regressions/{name}.txt and lower KNOWN_FAILURES \
+                     (docs/testing.md). If it is another case, the generator changed, and the failing case must be found again",
+                    path.display()
+                ),
+                choices: evaluation.recording.trace,
+                origin: format!("known failure {}", number.saturating_add(1)),
+            });
+        }
+    }
+    Ok(!lines.is_empty())
+}
+
+/// Says that a random case of a property with a known failure failed. The harness cannot tell a
+/// second bug from the known one, so the case is neither shrunk (a shrink costs thousands of
+/// replays in every run) nor recorded (a recorded line would fail the next run). Its draws are
+/// printed in the form of a file line, so that a person can keep the case.
+#[expect(
+    clippy::print_stderr,
+    reason = "a passing test's only trace of the case; seen when the runner shows the output of passing tests"
+)]
+fn report_failure_beside_a_known_one(name: &str, case: u32, drawn: &[u64]) {
+    let words: Vec<String> = drawn.iter().map(u64::to_string).collect();
+    eprintln!(
+        "property `{name}` has a known failure, and its random case {case} fails too (not shrunk, not recorded). choices: {}",
+        words.join(" ")
+    );
+}
+
+/// Runs a property. Regression cases come first, then its known failures, then `config.cases`
+/// random ones, on `config.threads` threads.
 ///
 /// # Errors
 ///
-/// Returns the shrunk [`Failure`] for the first case that does not satisfy the property.
+/// Returns the shrunk [`Failure`] for the first case that does not satisfy the property, or the
+/// known failure that passes.
 pub fn run<T: fmt::Debug, R: Property>(
     config: &Config,
     name: &str,
@@ -224,11 +274,19 @@ pub fn run<T: fmt::Debug, R: Property>(
     if let Some(path) = &regression_path {
         replay_regressions(path, name, &generate, &property)?;
     }
+    let has_known_failure = match &config.known_failure_dir {
+        Some(directory) => replay_known_failures(&directory.join(format!("{name}.txt")), name, &generate, &property)?,
+        None => false,
+    };
 
     let base_seed = name_hash(name).wrapping_add(config.seed_offset);
     let Some((case, drawn)) = lowest_failing_case(config, base_seed, &generate, &property) else {
         return Ok(());
     };
+    if has_known_failure {
+        report_failure_beside_a_known_one(name, case, &drawn.trace);
+        return Ok(());
+    }
     let shrunk = shrink(drawn, config.shrink_budget, |candidate| {
         let replayed = evaluate(Source::replay(candidate.to_vec()), &generate, &property);
         replayed.failure.map(|_| replayed.recording)
@@ -406,6 +464,47 @@ mod tests {
         let again = run(&replay_only, "recorded", generator, property).unwrap_err();
         assert_eq!(again.counterexample, "777");
         assert!(again.origin.starts_with("regression"));
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn a_known_failure_must_still_fail_and_lets_the_random_cases_fail_beside_it() {
+        let directory = std::env::temp_dir().join(format!("mt-proptest-known-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("small.txt");
+        std::fs::write(&path, "900 # plans/some-plan.md X.1: too large\n").unwrap();
+        let config = Config {
+            known_failure_dir: Some(directory.clone()),
+            regression_dir: Some(directory.join("regressions")),
+            ..Config::in_memory(300)
+        };
+        let number = |source: &mut Source| source.below(1000);
+        // While the bug is there: the line fails, every random case fails too, and the run passes
+        // without writing a regression line.
+        assert_eq!(run(&config, "small", number, |_| false), Ok(()));
+        assert!(!directory.join("regressions").exists());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "900 # plans/some-plan.md X.1: too large\n"
+        );
+        // Once it is fixed: the line passes, and the run fails until the line is moved.
+        let fixed = run(&config, "small", number, |_| true).unwrap_err();
+        assert_eq!(fixed.origin, "known failure 1");
+        assert!(fixed.message.contains("tests/regressions/small.txt"));
+        // A property without a file of known failures fails on its random cases as ever, and so
+        // does one whose file holds no case.
+        assert!(run(&config, "other", number, |_| false).is_err());
+        std::fs::write(directory.join("empty.txt"), "# no case yet\n[900] # not a line of draws\n").unwrap();
+        let unprotected = run(&config, "empty", number, |_| false).unwrap_err();
+        assert!(unprotected.origin.starts_with("random case"));
+        // Of several lines, the one that passes is named.
+        std::fs::write(
+            directory.join("two.txt"),
+            "900 # plans/some-plan.md X.1\n100 # plans/some-plan.md X.2\n",
+        )
+        .unwrap();
+        let second = run(&config, "two", number, |value| *value < 800).unwrap_err();
+        assert_eq!(second.origin, "known failure 2");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

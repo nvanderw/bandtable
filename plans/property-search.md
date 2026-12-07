@@ -1,14 +1,17 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.8; G.0, G.9 and G.1 are done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.2; G.0, G.9, G.1 and G.8 are done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
 over the whole of a small domain, uphill on a number the property measures, and along code paths a fuzzer has not yet
 seen. It also repairs the shrinker, which today cannot reduce the failures the search already finds.
 
-## What exists today
+## What existed before G.0
+
+G.1 has since replaced the shrinker's restart after every success, and G.8 the custom of keeping a failing line out of the
+regression files.
 
 - **131 `check!` call sites in 69 files.** A generator is `Fn(&mut Source) -> T`; every draw is a bounded integer and the
   list of draws (the choice sequence) is all the harness records. Case `i` of a property is seeded with the hash of its
@@ -87,8 +90,8 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
   of G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step measures
   the run before and after, as archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
-  most nine files of under 350 lines; it has five beside `lib.rs` today, and the steps add about three. The three new tools
-  (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
+  most nine files of under 350 lines; it has six beside `lib.rs` after G.8, and the steps add about two more. The three new
+  tools (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
 - **A failure found on the way does not stop the plan** (decision 2). It goes on the list of known failures (G.8) with the
   plan step that will fix it, and the step that found it lands.
 
@@ -205,8 +208,9 @@ The corner and the edge are unchanged: 2 draws, 18 and 16 replays at the median,
 | After | 19 | 1 voice, 2 notes, 1 edit | 11 s |
 
 After: `Scenario { voices: 1, notes: [(1199, 1, 200, 3, 1), (1199, 0, 200, 0, 1)], edits: [(0, 3, 107, 25)] }`, choices
-`0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`. The shrinker accepts any failure, so this may be another cause than
-the one case 2716 first showed; synth-polish P.1 has to say.
+`0 1 0 1 1199 0 3 0 0 0 1199 0 0 0 0 0 3 107 25`. The shrinker accepts any failure, so this could have been another
+cause than the one case 2716 first showed. Either way the fix of synth-polish P.1's second cause covers it: both cases
+failed before that fix and both pass with it, as lines of its regression file.
 
 ## G.2 Edge-biased draws
 
@@ -304,19 +308,44 @@ Decision 2. Today a failure that soak finds is written down in a plan and its li
 file, so nothing checks that it still fails, and nothing notices when it is fixed. G.2 will also find failures within the 256
 cases of a normal run, where leaving a line out is not enough.
 
-- [ ] `tests/known_failures/<property>.txt` beside `tests/regressions/`: choice sequences in the same form, each with a
+- [x] `tests/known_failures/<property>.txt` beside `tests/regressions/`: choice sequences in the same form, each with a
       comment naming the plan step that will fix it.
-- [ ] A line of that file is replayed in every run and **must fail**. When it passes, the test fails with "fixed: move this
-      line to `tests/regressions/`", so a fix cannot land without the line becoming a regression test.
-- [ ] While a property has a known failure, its random cases still run, and a failure among them is reported in the test's
+- [x] A line of that file is replayed in every run and **must fail**. When it passes, the test fails and says to move the
+      line to `tests/regressions/`, so a fix cannot land without the line becoming a regression test.
+- [x] While a property has a known failure, its random cases still run, and a failure among them is reported in the test's
       output. It does not fail the run, it is not shrunk, and nothing is written to `tests/regressions/`: a shrink costs
       up to 4096 replays, and a recorded line would fail the next run. The harness cannot tell a second bug in that
       property from the first, and this is the price: it is recorded here per property, and it ends when the line is moved.
-- [ ] `cargo xtask check` holds the ratchet. The number of lines over all `tests/known_failures/` files may not exceed a
-      count committed in one file, which a commit may lower and a step that records a new failure raises; and every line
-      names a plan file and a step.
-- [ ] The three failures of soak round 1 move to this list while they are open, and docs/testing.md describes the list in
+      The output of a passing test is hidden, so the report (the case's number and its draws) is read with
+      `cargo nextest run -p <crate> --success-output final`.
+- [x] `cargo xtask check` holds the ratchet, in its `arch` target, which CI already runs on every change under `crates/`:
+      the number of lines over all `tests/known_failures/` files must equal `KNOWN_FAILURES` in
+      `xtask/src/arch/known_failures.rs`, every line is draws the harness can read (it skips any other line without a
+      word), and every line names a plan file that exists and a step. "Must equal" is stricter than the planned "may
+      not exceed": a fix that removes a line has to lower the number in the same commit, or the number could later hide
+      a new failure.
+- [x] The three failures of soak round 1 move to this list while they are open, and docs/testing.md describes the list in
       place of "keep the regression line out of the committed file".
+
+The known failures, all in `mt-synth` and all owned by [synth-polish.md](synth-polish.md) (`KNOWN_FAILURES` is 2):
+
+| Property | Lines | Owner | Its random cases |
+| :--- | ---: | :--- | :--- |
+| `unison_gains` | 1 | P.7 | A second bug in the gains of unison copies would go unseen |
+| `reverb_any_settings_decay` | 1 | P.6 | A second bug in the reverb's decay or its finiteness would go unseen |
+
+With these in place the two properties pass a round of 4096 cases, each reporting its failing case (1118 and 3200), so
+`cargo xtask soak` no longer stops at round 1 on them. An ordinary run replays two more cases (one burst through the
+reverb, one unison case), and a failing random case of these properties now costs no shrink.
+
+What this step does not guard, to be weighed when a generator of these properties changes (G.3 means to make
+`unison_gains` a `check_all!`, which must then honor known failures or wait for P.7; G.6 reworks the stuck-note
+scenario): a known line's draws mean what today's generator makes of them, as a regression line's do, and no `Debug` form
+is kept beside them. The failure message tells the fixer to compare the counterexample with the line's description.
+
+The stuck note's second cause (synth-polish P.1) was a third known failure while this step was built, with two lines: the
+case as G.1 shrinks it, and case 2716 as it was. Its fix reached `main` first, so when the branch was rebased onto `main`
+both lines went to `tests/regressions/no_stuck_notes_with_edits.txt` and `KNOWN_FAILURES` went from 4 to 2.
 
 ## G.9 `cargo-nextest`
 

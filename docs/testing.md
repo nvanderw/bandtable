@@ -123,8 +123,33 @@ them there:
 that no earlier round tried. It stops at the first failure and prints the two variables that replay that round; the shrunk case
 is saved to the crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C;
 `cargo xtask soak --rounds N` stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change
-that found it: record it in a plan with its choices, and keep the regression line out of the committed file until the fix, so
-every other run stays green.
+that found it: it becomes a known failure. A property that has one is in effect not searched by soak until it is fixed (see
+"The price" below).
+
+## Known failures
+
+A failing case that will be fixed in another change is written down where the tests can see it, and not only in a plan.
+
+- **The list.** `tests/known_failures/<property>.txt` in the property's crate, beside `tests/regressions/`: the draws of the
+  case, then `#`, the plan file and the step that will fix it, and a few words, as in
+  `1 1000 # plans/synth-polish.md P.7: a tiny negative gain`. Take the draws from the line the failing run wrote to
+  `tests/regressions/` (numbers separated by spaces, without the brackets and commas of the report), and delete that line
+  there.
+- **A known failure must still fail.** Every run replays the line. When it passes, the test fails and says to move the line
+  to `tests/regressions/`, so a fix cannot land without its case becoming a regression test.
+  - First look at the counterexample the failure prints. The draws mean what today's generator makes of them: if the case
+    is no longer the one the line describes, the generator changed, nothing was fixed, and the failing case must be found
+    again.
+  - To finish a removal: move the line, delete the file in `tests/known_failures/` when its last line goes, lower
+    `KNOWN_FAILURES`, run the tests once (the replay writes the case's `Debug` form in place of the plan reference), and
+    commit the regression file.
+- **The price.** While a property has a known failure, a failure among its random cases does not fail the run: the harness
+  cannot tell a second bug from the first. The case is not shrunk and not recorded; its number and its draws go to the
+  test's output, which is hidden for a passing test. `cargo nextest run -p <crate> --success-output final` shows it:
+  look for "has a known failure". So fix known failures soon.
+- **The ratchet.** `cargo xtask check arch` counts the lines against `KNOWN_FAILURES` in `xtask/src/arch/known_failures.rs`
+  and checks that each names a plan file that exists and a step. The fix that removes a line lowers the number, and the
+  plan step that records a new one raises it. It cannot go up by accident, and it cannot stay up after a fix.
 
 ## Module verification matrix
 

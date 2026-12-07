@@ -25,6 +25,9 @@ pub struct Config {
     pub shrink_budget: u32,
     /// Directory holding `<name>.txt` regression files. `None` disables reading and writing.
     pub regression_dir: Option<PathBuf>,
+    /// Directory holding `<name>.txt` files of known failures: cases that fail today and are owned
+    /// by a step of a plan (docs/testing.md). `None` disables reading.
+    pub known_failure_dir: Option<PathBuf>,
     /// Threads that run the random cases; one runs them on the calling thread.
     pub threads: NonZeroUsize,
 }
@@ -39,19 +42,21 @@ fn thread_count(from_env: Option<&str>, available: Option<NonZeroUsize>) -> NonZ
 }
 
 impl Config {
-    /// The default configuration for a crate: its `tests/regressions/` directory, with `cases`,
-    /// the seed offset and the thread count overridable through `MT_PROP_CASES`, `MT_PROP_SEED` and
-    /// `MT_PROP_THREADS`.
+    /// The default configuration for a crate: its `tests/regressions/` and `tests/known_failures/`
+    /// directories, with `cases`, the seed offset and the thread count overridable through
+    /// `MT_PROP_CASES`, `MT_PROP_SEED` and `MT_PROP_THREADS`.
     #[must_use]
     pub fn for_crate(manifest_dir: &str) -> Self {
         let from_env = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
+        let tests = PathBuf::from(manifest_dir).join("tests");
         Self {
             cases: from_env("MT_PROP_CASES")
                 .and_then(|cases| u32::try_from(cases).ok())
                 .unwrap_or(DEFAULT_CASES),
             seed_offset: from_env("MT_PROP_SEED").unwrap_or(0),
             shrink_budget: DEFAULT_SHRINK_BUDGET,
-            regression_dir: Some(PathBuf::from(manifest_dir).join("tests").join("regressions")),
+            regression_dir: Some(tests.join("regressions")),
+            known_failure_dir: Some(tests.join("known_failures")),
             threads: thread_count(
                 std::env::var("MT_PROP_THREADS").ok().as_deref(),
                 thread::available_parallelism().ok(),
@@ -59,7 +64,7 @@ impl Config {
         }
     }
 
-    /// No regression files, a fixed case count, one thread: for the harness's own tests.
+    /// No files, a fixed case count, one thread: for the harness's own tests.
     #[must_use]
     pub const fn in_memory(cases: u32) -> Self {
         Self {
@@ -67,6 +72,7 @@ impl Config {
             seed_offset: 0,
             shrink_budget: DEFAULT_SHRINK_BUDGET,
             regression_dir: None,
+            known_failure_dir: None,
             threads: NonZeroUsize::MIN,
         }
     }

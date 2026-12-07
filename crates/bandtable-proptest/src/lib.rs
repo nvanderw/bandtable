@@ -12,7 +12,8 @@
 //! for free, and no per-type shrinker is written (the approach of Hypothesis and Minithesis).
 //!
 //! A shrunk failing sequence is saved to `tests/regressions/<name>.txt` in the crate under test.
-//! Those files are committed, and every later run replays them first (docs/testing.md).
+//! Those files are committed, and every later run replays them first (docs/testing.md). A failure
+//! that waits for its fix is kept in `tests/known_failures/<name>.txt`, where it must still fail.
 
 mod chacha;
 mod config;
@@ -28,7 +29,8 @@ pub use source::Source;
 
 /// Runs a property over generated values and panics with a readable report if it fails.
 ///
-/// `check!(name, generator, property)` uses the calling crate's `tests/regressions/` directory.
+/// `check!(name, generator, property)` uses the calling crate's `tests/regressions/` and
+/// `tests/known_failures/` directories.
 /// The generator is `Fn(&mut Source) -> T`. The property is `Fn(&T) -> R`, where `R` is `bool`,
 /// `()` or `Result<(), E: Display>`. A panic inside the property counts as a failure. Both are
 /// `Sync`, because the random cases run on several threads.
