@@ -184,6 +184,13 @@ impl Source {
     pub fn bytes(&mut self, max_len: usize) -> Vec<u8> {
         self.vec_of(0, max_len, Self::u8)
     }
+
+    /// Up to `max_len` elements of `items`, each chosen on its own: text over an alphabet, or a list
+    /// over a few values. Empty if `items` is empty.
+    pub fn picks<T: Copy>(&mut self, max_len: usize, items: &[T]) -> Vec<T> {
+        let chosen = self.vec_of(0, max_len, |inner| inner.choose(items).copied());
+        chosen.into_iter().flatten().collect()
+    }
 }
 
 #[cfg(test)]
@@ -260,6 +267,15 @@ mod tests {
             },
         );
         assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn picks_draws_a_length_and_then_one_choice_for_each_element() {
+        let mut source = Source::replay(vec![3, 2, 0, 1]);
+        assert_eq!(source.picks(5, &['a', 'b', 'c']), vec!['c', 'a', 'b']);
+        assert_eq!(source.trace(), [3, 2, 0, 1]);
+        assert_eq!(source.into_recording().spans.len(), 3);
+        assert_eq!(Source::replay(vec![3, 2, 0, 1]).picks::<u8>(5, &[]), Vec::new());
     }
 
     #[test]

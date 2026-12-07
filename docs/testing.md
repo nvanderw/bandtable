@@ -40,7 +40,8 @@ Example-based tests come on top of these, to pin down specific musical facts.
     `git status`. When a test run leaves a regression file changed, look at the diff: if the case is no longer the one that
     once failed, find its draws again for the new generator; if only the `Debug` form changed, commit the file.
 - **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
-  lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements.
+  lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements. For text over
+  an alphabet, or a list over a few values, `Source::picks` is `vec_of` with one choice per element.
 
 ## Tests are deterministic and platform independent
 

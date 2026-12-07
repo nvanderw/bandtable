@@ -185,8 +185,8 @@ properties are built on; a part is named after it is drawn, so that it can be de
 - the measures of `arbitrary_layout`, whose elements make no draws, so lowering the length already removes them;
 - the mutation loops of the `mt-io` fixture tests, where each step's bounds depend on what the earlier steps left.
 
-A second follow-up, also the owner's choice: `Source` gains a helper for "up to N picks from a slice", which thirteen of
-these generators spell out by hand.
+A second follow-up, also the owner's choice and also a commit of its own: `Source::picks` gives up to N picks from a
+slice, which thirteen of these generators spelled out by hand. It makes the same draws as they did.
 
 ### After G.1 (2026-12-06, WSL2)
 
