@@ -1,8 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.3b, the bass floor, waits for the owner's listening; P.1: two causes in the synth are
-> found and fixed, the page-path check and the owner's listening are open; P.2 parked for the live path; P.3 done) ·
+> **Status:** In progress (step P.4; P.1: two causes in the synth are found and fixed, the page-path check and the owner's
+> listening are open; P.2 closed without a fix, the clicks no longer heard; P.3 and P.3b done) ·
 > **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
@@ -59,18 +59,19 @@ Also fixed on the way: an envelope switched off while it released started its re
 
 ## P.2 The clicks in Marimba I
 
-- [ ] Reproduce in a test: render that score's Marimba I part with the Bell preset (and download it as a WAV) and find the
-      sample of the click; say whether it is live-only or also in the download.
-- [ ] Find the cause (candidates: voice stealing in a dense passage; the FM index cap moving in steps with the pitch; a
-      kernel switch; a very short note whose release starts at once).
-- [ ] Fix it, and add a regression test (a discontinuity detector over a render of the case).
+**Closed without a fix (2026-12-06).** After P.3 and P.3b the owner no longer hears the clicks, and closed the step.
 
-**What a first search found (2026-12-06), parked.** A render of the piece as the download makes it (Fejér, Bell on Marimba
+- [x] Reproduce in a test: not in the download (below); the live path was not tested.
+- [x] ~~Find the cause~~: voice stealing, the FM index cap and a kernel switch are ruled out in the download; nothing else
+      was found.
+- [x] ~~Fix it, and add a regression test~~: nothing to fix while the clicks cannot be heard.
+
+**What the search found (2026-12-06).** A render of the piece as the download makes it (Fejér, Bell on Marimba
 I, the other parts as they start) has no discontinuity near 9 s by a linear-prediction residual: the sharpest events are
 the Bell's own 1 ms attacks at each onset. Voice stealing (at most 20 of 24 voices busy; 256 voices change nothing), the
 FM index cap and a kernel switch are ruled out, and a 128-frame block costs about 5% of its budget natively. The owner
-listened to the render with the Bell as it is and with 4 ms attacks: both sound fine. So the click is likely in the page's
-live path only; the next step is a test through `player.ts` and `schedule.ts` (seek, loop, kernel from the URL).
+listened to the render with the Bell as it is and with 4 ms attacks: both sound fine. If the clicks come back, the next
+place to look is the page's live path: a test through `player.ts` and `schedule.ts` (seek, loop, kernel from the URL).
 
 ## P.3 Equal loudness across the wavetable
 
@@ -172,7 +173,8 @@ middle C no table is read with a smaller gain than its frame's table at the firs
       Tests: below middle C a falling frame reads the floor's gain at every table and a rising one keeps its own, middle C
       and above read as stored, and the leveling test checks the stored gains; the rest of the synth's tests pass.
 - [x] Docs: the bass floor in docs/synth.md.
-- [ ] The owner listens: Maple Leaf Rag's bass on Pure against Brass, Bass and Switched-On.
+- [x] The owner listens: Maple Leaf Rag's bass on Pure against Brass, Bass and Switched-On (2026-12-06: "sounds so great
+      overall").
 
 ## P.4 Preset tuning
 
