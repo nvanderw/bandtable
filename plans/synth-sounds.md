@@ -1,7 +1,8 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.6, S.7 and S.8 done; S.9's presets are built and wait for the owner's ears) · **Last updated:** 2026-12-06
+> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md) **Status:** In
+> progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.6, S.7 and S.8 done; S.9's presets are built and wait for
+> the owner's ears) · **Last updated:** 2026-12-06
 
 The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
 against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
@@ -130,7 +131,7 @@ played without aliasing:
 
 - [x] [S.0 The sound editor](#s0-the-sound-editor)
 - [x] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
-      ([here](#exponential-envelopes-and-choice-settings-piano-voice-v3))
+      ([exponential envelopes and choice settings](#exponential-envelopes-and-choice-settings-piano-voice-v3))
 - [x] [S.1 Resonant filter](#s1-resonant-filter)
 - [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
 - [x] [S.3 Noise and modulation slots](#s3-noise-and-modulation-slots)
@@ -291,7 +292,8 @@ after the oscillator.
 - **Settings** are the table above, numbers 16 to 26 (`filter_mode` 16 … `filter_env_depth` 26); `filter_resonance` maps to
   the damping k = √2·(1 − r) + 0.04, so 1 is a quality factor of 25, short of self-oscillation. `ABI_VERSION` is 7.
 - **Coefficients are computed per sample** with a tangent and a power of two (not every 16 samples): the cost is small enough
-  (below) that the interpolation was not worth its extra state. The cutoff and resonance glide through the voice's `Live` state.
+  (below) that the interpolation was not worth its extra state. The cutoff and resonance glide through the voice's `Live`
+  state.
 - **Render cost** (native release, `examples/render_budget.rs`, 24 voices and the church reverb): 45.9 µs a block without the
   filter, 72.8 µs with a resonant low-pass and its envelope on every voice, 2.7 % of the 2,667 µs budget. The WASM module grew
   from 73 KB to 114 KB (the libm functions the filter links), within the 200 KiB budget.
@@ -346,8 +348,8 @@ notes.
 - **The pulse** is `κ·(saw(φ) − saw(φ + w)) / (2·max(w, 1 − w))`, with κ read off the tables at a quarter cycle so it holds for
   every kernel. Below tables of about 16 harmonics a narrow pulse's ripple is a larger share of its height than the square's
   (twice the edges), so the peak property is tested from there up; the equality with the square at ½ holds at every table.
-- **Unison** is `unison.rs` (`Bank`): the count is read at note start, detune and spread glide. Placement is a balance around the
-  patch's pan, not a pan offset (decision of the build: (1, 1) at the middle, so a spread of 0 is the mono sound, and the
+- **Unison** is `unison.rs` (`Bank`): the count is read at note start, detune and spread glide. Placement is a balance around
+  the patch's pan, not a pan offset (decision of the build: (1, 1) at the middle, so a spread of 0 is the mono sound, and the
   patch's smoothed gains stay the one place a voice is panned). Every voice now renders into two scratch buffers; a voice with
   one copy writes the same sample to both. The filter has a second state for a voice with copies.
 - **The alias test** takes a list of pitches (every peak must be a harmonic of some copy) and covers pulses of six widths at
@@ -466,10 +468,10 @@ MODULATION   4 of 6 slots used
   per-note sources (velocity, key, random). Envelope and LFO modules carry a badge ("→ n"); hovering or focusing it
   highlights its routes, targets and grid row. The tab is rebuilt when a route is added or removed, not when an amount moves.
 - **Render cost** (native release, 24 voices and the church reverb): about 92 µs a block with no feature in use (3.5 % of the
-  budget; the LFO 2, the router and the table bookkeeping run every sample), 199 µs with the filter, **362 µs (13.6 %) with seven
-  copies, a pulse, the filter and its envelope on every voice**. The route loop is skipped when no slot is routed. WASM runs a
-  few times slower than native, so the worst case is expected near but under decision 9's 50 %; it is not measured in WASM, and
-  the next steps re-run `examples/render_budget.rs`. The WASM module is 132 KB of its 200 KiB.
+  budget; the LFO 2, the router and the table bookkeeping run every sample), 199 µs with the filter,
+  **362 µs (13.6 %) with seven copies, a pulse, the filter and its envelope on every voice**. The route loop is skipped when no
+  slot is routed. WASM runs a few times slower than native, so the worst case is expected near but under decision 9's 50 %; it
+  is not measured in WASM, and the next steps re-run `examples/render_budget.rs`. The WASM module is 132 KB of its 200 KiB.
 
 ## S.4 Chorus and tempo-synced delay
 
@@ -537,10 +539,10 @@ routed to the output level and the wavetable position, customizable.
 **Decisions (taken with the owner, 2026-12-05).** Capacity 4 envelopes, 4 LFOs and 16 slots. A voice sounds until every
 envelope routed to the level has finished its release; with none routed, a note-off fades it out in 5 ms.
 
-- **The model.** `VoiceConfig` holds `envelopes: [EgConfig; 4]` and a like array of four `LfoSetting`s, each with an `on` switch (an
-  off one is 0 and costs nothing), the sixteen `slots`, and the plain settings `morph`, `level`, `noise`, `pulse_width`,
-  `filter` and `unison`. Gone: the loudness and wavetable envelopes, `morph_depth`, `lfo_depth`, the filter's envelope and its
-  depth, and `lfo2`. `Source` is None, `Eg1`–`Eg4`, `Lfo1`–`Lfo4`, velocity, key, random.
+- **The model.** `VoiceConfig` holds `envelopes: [EgConfig; 4]` and a like array of four `LfoSetting`s, each with an `on`
+  switch (an off one is 0 and costs nothing), the sixteen `slots`, and the plain settings `morph`, `level`, `noise`,
+  `pulse_width`, `filter` and `unison`. Gone: the loudness and wavetable envelopes, `morph_depth`, `lfo_depth`, the filter's
+  envelope and its depth, and `lfo2`. `Source` is None, `Eg1`–`Eg4`, `Lfo1`–`Lfo4`, velocity, key, random.
 - **The level is a target like the rest.** The output level is `level` (default 0) plus what the slots add, clamped to 0 – 1,
   times the velocity. The default patch routes envelope 1 to Level (amount 1) and to Wavetable (amount 0.2).
 - **What ends a voice** (`movers.rs`, `fades.rs`): the envelopes with a route to the level that are on; a stolen voice fades
@@ -636,16 +638,16 @@ envelope, LFO 1 and the slots all move through a family.
 **Done as built:** `wavetable/families.rs`, setting 110 (`wave_family`, appended; the Wave module has a Family choice),
 `ABI_VERSION` 15 (`synth_wave_preview` takes the family first). Departures: (1) frames are stored as extra frames of
 `Wavetables`, built by the same builder after the classic shapes, and **allocated the first time a patch asks for them**
-(`Synth::set_patch`), the one control-plane allocation after `new`; a voice sounds classic until the build is done;
-(2) the tilt's top slope is −2 dB per octave; (3) sync frames are 0.5 of a ratio apart (15 frames, 6.9 MB per set) and
-crossfading two neighbors stays within 1.1 of the table's peak of the exact table between them (1.02 measured): a hard-synced
-saw changes its shape fast with the ratio, so the crossfade is a blend of two sync sounds, not the sound between them;
-closing it to a quarter would take 71 frames and 32 MB; (4) the alias test reference is the loudest harmonic, not the
-fundamental, since sync and tilt put the energy higher. **Budgets:** nothing is built until a patch selects a family;
-`synth_new` is 6.3 ms in WASM (6.7 before; a classic patch is unchanged); the first draw of a family in WASM takes 33 ms
-(Sync), and the page's preview synth then holds 7 MB more per family; the longest render call during a family's background build is 0.55 ms of the 2.67 ms quantum in WASM (a review asked);
-the worst-case render is 23.3 % of the quantum in WASM
-(24.4 % native), the same as before families. WASM module 173 KB of 200 KiB.
+(`Synth::set_patch`), the one control-plane allocation after `new`; a voice sounds classic until the build is done; (2) the
+tilt's top slope is −2 dB per octave; (3) sync frames are 0.5 of a ratio apart (15 frames, 6.9 MB per set) and crossfading two
+neighbors stays within 1.1 of the table's peak of the exact table between them (1.02 measured): a hard-synced saw changes its
+shape fast with the ratio, so the crossfade is a blend of two sync sounds, not the sound between them; closing it to a quarter
+would take 71 frames and 32 MB; (4) the alias test reference is the loudest harmonic, not the fundamental, since sync and tilt
+put the energy higher. **Budgets:** nothing is built until a patch selects a family; `synth_new` is 6.3 ms in WASM (6.7 before;
+a classic patch is unchanged); the first draw of a family in WASM takes 33 ms (Sync), and the page's preview synth then holds 7
+MB more per family; the longest render call during a family's background build is 0.55 ms of the 2.67 ms quantum in WASM (a
+review asked); the worst-case render is 23.3 % of the quantum in WASM (24.4 % native), the same as before families. WASM module
+173 KB of 200 KiB.
 
 ## S.7 Glide and mono mode
 

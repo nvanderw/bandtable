@@ -8,7 +8,8 @@ Fixes and tuning from the owner's listening check of the presets (2026-12-06). B
 
 ## What the owner heard
 
-- A single note sometimes sticks on during playback, **a steady tone**, in various presets, tied to no voice; **Stop** clears it.
+- A single note sometimes sticks on during playback, **a steady tone**, in various presets, tied to no voice; **Stop** clears
+  it.
 - **Clicking** in the "Marimba I" part with the Bell preset near 9 s of
   `#score=pdmx-classical/mozart/QmeMbPwtPPiSG2atikqZG4vCxPyuuR9bWGmjt5J9rpmv4W&t=12.848&kernel=fejer`.
 - Sine waves sound much quieter than the other shapes (Flute, Pure).

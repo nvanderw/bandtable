@@ -1,7 +1,7 @@
 # Piano voice track: a piano fitted from recordings, in the wavetable synth
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (V.3 and V.4 done; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-05
+> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md) **Status:** In
+> progress (V.3 and V.4 done; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-05
 
 This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and
 scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
@@ -164,11 +164,11 @@ that plan also adds the choice settings the curve is the first of
       times; retriggering from any level starts from that level (no click); every note reaches idle.
 - [x] Golden audio unchanged.
 
-**Done as built:** `Curve` and `AdsrConfig::curve` in `mt-synth/src/envelope.rs`; `amp_curve` (14) and `morph_curve` (15) in the
-patch table; `ABI_VERSION` 6. An exponential release takes `release_seconds` to fall from the level at note-off to the −80 dB
-floor, as the linear one takes it to fall to zero, so the time is the same in both curves and the dB per second is lower
-when released from a lower level. A sustain slider moved on a held note still glides linearly. Rounding can leave the
-last sample of the release a hair above the floor, so the release ends within one sample of its time.
+**Done as built:** `Curve` and `AdsrConfig::curve` in `mt-synth/src/envelope.rs`; `amp_curve` (14) and `morph_curve` (15) in
+the patch table; `ABI_VERSION` 6. An exponential release takes `release_seconds` to fall from the level at note-off to the −80
+dB floor, as the linear one takes it to fall to zero, so the time is the same in both curves and the dB per second is lower
+when released from a lower level. A sustain slider moved on a held note still glides linearly. Rounding can leave the last
+sample of the release a hair above the floor, so the release ends within one sample of its time.
 
 ## V.4 Tables from any spectrum, by inverse FFT
 
@@ -202,11 +202,10 @@ kernel, where a tapered build took 5,000 to 8,000 and Dirichlet's running sum 1,
 takes 57 blocks (0.15 s at 48 kHz, was 0.9 s), and its worst block is about as heavy as before (33 to 47 % of the budget with
 the worst-case voices playing, against 30 to 45 %). **Measured** (native release, 48 kHz): building all 112 tables takes
 **4.1 ms for every kernel** (a table about 36 µs), against 1.7 ms for Dirichlet's running sum and 6.3 ms for a tapered kernel
-before, so the default kernel's startup is slower by 2.4 ms and the tapered ones faster. In WASM (Node's V8, the built
-module), `synth_new`, which builds the default kernel's tables, takes **6.7 ms, from 2.7 ms**; the module is 163,906 bytes,
-from 164,193. Memory: the tables are unchanged
-(112 × 4,097 `f32`, 1.83 MB); the builder's scratch is 0.92 MB of `f64` plus 98 KB for the transform, 66 KB more than the running
-sum's.
+before, so the default kernel's startup is slower by 2.4 ms and the tapered ones faster. In WASM (Node's V8, the built module),
+`synth_new`, which builds the default kernel's tables, takes **6.7 ms, from 2.7 ms**; the module is 163,906 bytes, from
+164,193. Memory: the tables are unchanged (112 × 4,097 `f32`, 1.83 MB); the builder's scratch is 0.92 MB of `f64` plus 98 KB
+for the transform, 66 KB more than the running sum's.
 
 **Departures, deferred to V.5, where the first spectrum that needs them arrives:**
 

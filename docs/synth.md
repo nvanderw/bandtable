@@ -6,27 +6,30 @@ The rules for `mt-synth` and everything on the audio render path.
 
 - **Stereo, with patches.** Each note names one of 16 patches (`mt-synth/src/patch`), and the synth mixes each voice into left
   and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ, so a
-  centred voice is −3 dB on each side. A host gives each musical voice its own patch, so the two hands of a piano piece can differ; only a score with more voices than patches (a symphony) is gathered by part (staff or instrument), the voices of one part sharing a patch (`mt_playback::playback::PatchLayout`).
+  centred voice is −3 dB on each side. A host gives each musical voice its own patch, so the two hands of a piano piece can
+  differ; only a score with more voices than patches (a symphony) is gathered by part (staff or instrument), the voices of one
+  part sharing a patch (`mt_playback::playback::PatchLayout`).
 
 - **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (the wavetable position, level, noise, pulse
-  width, filter and unison, up to four envelopes and four LFOs, and sixteen modulation slots). `mt-synth/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI
-  addresses settings by its numbers and `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is
-  never added anywhere else first. A setting's scale is linear, logarithmic, integer or a choice; the last two take whole
-  numbers only (`Patch::with` refuses any other), and a choice's labels are written by codegen, so the page shows it as a
-  segmented control without hard-coding a label.
+  width, filter and unison, up to four envelopes and four LFOs, and sixteen modulation slots). `mt-synth/src/patch/params.rs`
+  is the one table of patch settings (number, key, range, scale); the C ABI addresses settings by its numbers and
+  `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is never added anywhere else first. A
+  setting's scale is linear, logarithmic, integer or a choice; the last two take whole numbers only (`Patch::with` refuses any
+  other), and a choice's labels are written by codegen, so the page shows it as a segmented control without hard-coding a
+  label.
 
 - **An envelope's decay and release are linear or exponential** (`eg1_curve` … `eg4_curve`). Linear is today's sound bit for
   bit. Exponential falls by equal decibels per sample (a string's decay) and ends at the −80 dB floor: the decay at the
   sustain level, the release at silence. The attack stays linear, and a retrigger starts from the current level either way.
 
-- **The filter** (`filter_*`, `mt-synth/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin, *The Art
-  of VA Filter Design*, ch. 4; Simper's arrangement): low-pass, band-pass or high-pass, one per voice, after the oscillator
-  and before the level. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
-  setting, key tracking from the frequency the synth receives relative to middle C, velocity, what the modulation slots add;
-  a filter envelope is an envelope routed to the cutoff) and converted to hertz once per sample, clamped to [20 Hz, 0.45 × the sample rate]. The cutoff and resonance glide over
-  the smoothing time like the wavetable position. The trapezoidal form is the analog filter at a pre-warped cutoff, so the
-  response the editor draws (`synth_filter_response`, the same code path as the page's other previews) is the analytic one,
-  and a test holds it to the rendered filter within 0.5 dB.
+- **The filter** (`filter_*`, `mt-synth/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin,
+  *The Art of VA Filter Design*, ch. 4; Simper's arrangement): low-pass, band-pass or high-pass, one per voice, after the
+  oscillator and before the level. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
+  setting, key tracking from the frequency the synth receives relative to middle C, velocity, what the modulation slots add; a
+  filter envelope is an envelope routed to the cutoff) and converted to hertz once per sample, clamped to [20 Hz, 0.45 × the
+  sample rate]. The cutoff and resonance glide over the smoothing time like the wavetable position. The trapezoidal form is the
+  analog filter at a pre-warped cutoff, so the response the editor draws (`synth_filter_response`, the same code path as the
+  page's other previews) is the analytic one, and a test holds it to the rendered filter within 0.5 dB.
 
 - **The pulse** (`pulse_width`) plays at the square position of the morph: a saw minus a copy of itself shifted by the width,
   read from the same band-limited saw table, so it obeys both Nyquist limits at every width, has no DC, and is scaled so its
@@ -39,32 +42,33 @@ The rules for `mt-synth` and everything on the audio render path.
   clicks a sounding note); detune and spread glide. The table is chosen for the highest copy (the note's frequency times the
   ratio of a 50-cent detune), so no harmonic of any copy passes Nyquist; `tests/alias_spectrum.rs` holds it.
   **Every voice renders in stereo** into a left and a right scratch buffer: a voice with one copy writes the same sample to
-  both, bit for bit as before. The copies are placed by a constant-power balance (1, 1 at the middle, so a spread of 0 sounds as
-  the mono voice does) and both channels then go through the patch's gain and pan: the spread is the width of the image
+  both, bit for bit as before. The copies are placed by a constant-power balance (1, 1 at the middle, so a spread of 0 sounds
+  as the mono voice does) and both channels then go through the patch's gain and pan: the spread is the width of the image
   around where the patch puts the voice. The filter keeps one state for a voice with one copy and two (sharing coefficients)
   for a voice with copies.
 
-- **Noise and modulation** (`noise.rs`, `lfo.rs`, `modulation.rs`, `router.rs`, `movers.rs`). `noise` mixes white noise (xoshiro128**,
-  Blackman & Vigna 2018) with the oscillator before the filter. A note's generator is seeded from `SynthConfig::seed` and the
-  note's key alone, never from the pool voice it lands in or the frame it is scheduled at, so a score has the same noise in
-  the page, in the download and under a smaller pool. **Nothing is wired in.** A patch has up to four envelopes
-  (`eg1_*` … `eg4_*`: attack, decay, sustain, release, curve) and four LFOs (`lfo1_*` … `lfo4_*`: rate, shape, fade-in), each
-  with an `_on` switch; one that is off is 0 and costs nothing. An LFO's shape is sine, triangle, square, saw, or sample and
-  hold, which draws from the note's generator.
-  Sixteen slots route a source (an envelope, an LFO, velocity, the key, a value drawn once per note) to a target (pitch,
-  wavetable, pulse width, cutoff, resonance, noise, level, pan) by a signed amount, so any source can feed any target by any
-  share (a fifth of an envelope is an amount of 0.2). The default patch is one envelope routed to the level and, a little, to
-  the wavetable position. `SOURCES` and `TARGETS` are tables in Rust,
+- **Noise and modulation** (`noise.rs`, `lfo.rs`, `modulation.rs`, `router.rs`, `movers.rs`). `noise` mixes white noise
+  (xoshiro128**, Blackman & Vigna 2018) with the oscillator before the filter. A note's generator is seeded from
+  `SynthConfig::seed` and the note's key alone, never from the pool voice it lands in or the frame it is scheduled at, so a
+  score has the same noise in the page, in the download and under a smaller pool. **Nothing is wired in.** A patch has up to
+  four envelopes (`eg1_*` … `eg4_*`: attack, decay, sustain, release, curve) and four LFOs (`lfo1_*` … `lfo4_*`: rate, shape,
+  fade-in), each with an `_on` switch; one that is off is 0 and costs nothing. An LFO's shape is sine, triangle, square, saw,
+  or sample and hold, which draws from the note's generator. Sixteen slots route a source (an envelope, an LFO, velocity, the
+  key, a value drawn once per note) to a target (pitch, wavetable, pulse width, cutoff, resonance, noise, level, pan) by a
+  signed amount, so any source can feed any target by any share (a fifth of an envelope is an amount of 0.2). The default patch
+  is one envelope routed to the level and, a little, to the wavetable position. `SOURCES` and `TARGETS` are tables in Rust,
   written by codegen with their labels, units and full scales. Each source is computed once per sample and each target is a
   sum, clamped into range after it. A slot with no source or an amount of zero adds nothing, bit for bit. An amount glides;
-  when a slot's source or target changes while a note sounds, the amount ramps to zero, the routing switches and it ramps
-  back, so a change never steps. The routing has one level: sources move settings, never other sources.
+  when a slot's source or target changes while a note sounds, the amount ramps to zero, the routing switches and it ramps back,
+  so a change never steps. The routing has one level: sources move settings, never other sources.
+
 - **The level is the amplitude, and what keeps a voice sounding.** The output level is the `level` setting plus what the slots
   add to it (clamped to 0 – 1), times the velocity. The default `level` is 0, so a voice is silent unless something raises
   it: envelope 1 is routed to it. A voice sounds, after a note-off, until every envelope routed to the level has finished its
   release. With none routed, the note-off fades the voice out over 5 ms instead (`fades.rs`), so a drone patch ends without a
   click. A voice that a new note steals fades out over its patch's steal fade (2 ms), and the new note's envelopes start from
   zero.
+
 - **FM** (`fm.rs`, `fm_level`, `fm_ratio`, `fm_index`): a sine carrier at the note's frequency, its phase moved by a sine at
   `fm_ratio` times that (Chowning 1973), crossfaded into the oscillator by `fm_level`. At level 0 it does not run, so the
   sound is bit for bit what it was. The index is also a modulation target (FM index, full scale 10), so any envelope or LFO
@@ -72,6 +76,7 @@ The rules for `mt-synth` and everything on the audio render path.
   as often as the pitch is applied the index is capped to the largest one whose sidebands stay under 0.45 of the sample
   rate at the frequency the voice sounds now; low notes keep their whole index and high notes lose brightness. A carrier at
   Nyquist is silent. The alias-spectrum test covers ratios of ¼ to 3½ and indices to 10 at every octave.
+
 - **Mono and legato** (`mono.rs`, `glide.rs`; `voice_mode`, `glide`). A patch in Mono or Legato mode gives its notes one
   voice. Its note-ons and note-offs only change a stack of the notes held (8, the oldest forgotten beyond that); after every
   event of a frame is applied (`Synth::render` settles after each batch), the newest note still held sounds. A note-on on
@@ -81,12 +86,14 @@ The rules for `mt-synth` and everything on the audio render path.
   semitones from the note's own frequency, added to the pitch the routes give: at once in Mono, linearly in log frequency
   over `glide` seconds in Legato, so it arrives on time whatever the interval. The band limit, the FM carrier and the
   unison all follow it; the filter's key tracking keeps the pitch the note started at. Poly patches never touch this.
+
 - **Analog drift** (`drift.rs`, `drift`): a slow, bounded wander of each unison copy's pitch (up to ±6 cents at 1) and of the
   filter's cutoff (up to ⅙ octave). Each copy and the cutoff has a channel of white noise through a one-pole low-pass of
   about 0.5 Hz, scaled so three standard deviations reach the bound and clamped to it, so the bound always holds. Its own
   generator is seeded from the synth's seed and the note's key with a salt, so the wander is the same in the page and in
   the download and never moves the noise or the LFOs' draws. At 0 nothing runs and the output is bit for bit what it was.
   The table for the note allows for the drift of its highest copy.
+
 - **Wave families** (`wavetable/families.rs`, `wave_family`): Classic (sine, triangle, square, saw: the default, and read by
   the code with the pulse as before), **Sync** (a saw reset at ratios 1 to 8 of the master, 15 frames; its Fourier series is
   closed form, with a sine and a cosine part for each harmonic because the tearing edge has its own phases), **Formant**
@@ -99,11 +106,13 @@ The rules for `mt-synth` and everything on the audio render path.
   Memory: about 6.9 MB for each of the two table sets per Sync family (15 frames) and about 3.7 MB for Formant or Tilt (8),
   none until a patch selects it. The tilt's top slope is −2 dB per octave, not +3: the tables are read by linear
   interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
+
 - **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
   principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass and
   "Switched-On", a mono modular line for chorales). A preset leaves gain, pan and the effect sends (the mixer strip) as they
   are. `tests/golden_audio.rs` pins the synthesizer presets in `tests/fixtures/audio/presets.f32`; regenerate it with
   `UPDATE_GOLDEN=1` and say why in the commit. The worst case costs about a quarter of a render quantum, in WASM as native.
+
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
   unison copy, and the most its pitch routes can add, from their set amounts). A table with fewer harmonics is taken at once; a
@@ -161,14 +170,15 @@ The rules for `mt-synth` and everything on the audio render path.
   The kernel is global, not per voice. Dirichlet is the default and today's sound (to within a millionth: the golden audio is
   unchanged within its tolerance). Another kernel is built in the spare table set a few rows per render call
   (`BUILD_ROWS_PER_RENDER`, a row being one table's transform or its scaling: 224 rows, about 0.15 s at 48 kHz), then the
-  voices crossfade to it over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C ABI sets it by number
-  (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels to
-  `web/src/generated/synth_params.ts`.
+  voices crossfade to it over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C
+  ABI sets it by number (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels
+  to `web/src/generated/synth_params.ts`.
 
 - **The download sounds like the page.** The page's WAV link carries one `sound=` parameter (unpadded base64url of JSON, by
   setting name; `crates/mt-server/src/routes/sound.rs`), written from everything the transport has sent to the synth: the
-  kernel, the reverb, the chorus and delay (`effects`, from version 2) and every patch setting, mute and solo included. A setting that reaches the synth through the transport
-  therefore reaches the download. Never add a second path by which the page changes the sound.
+  kernel, the reverb, the chorus and delay (`effects`, from version 2) and every patch setting, mute and solo included. A
+  setting that reaches the synth through the transport therefore reaches the download. Never add a second path by which the
+  page changes the sound.
 
 - **Band-limiting has two Nyquist limits.** Both are property-tested.
   - Output: the wavetable chosen for a frequency f contains no harmonic h with h·f > sr/2. This preserves the invariant of the
