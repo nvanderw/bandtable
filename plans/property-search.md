@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (findings recorded; eight open questions wait for the owner) · **Last updated:** 2026-12-06
+> **Status:** Not started (the owner's decisions are recorded; G.0 is next) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -70,10 +70,10 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 | Labels and required coverage (`cover` in QuickCheck) | **G.5** | Tells whether a generator reaches the states a property is about |
 | A simulator of the synth's control surface, with swarm testing (Groce et al., ISSTA 2012) | **G.6** | Deterministic simulation testing scaled to our case: one seed fixes the whole schedule |
 | Coverage-guided fuzzing of generators (Zest: Padhye et al., ISSTA 2019; HypoFuzz) | **G.7** | libFuzzer mutates the choice sequence, so every input is a valid scenario; it is already approved for `fuzz/` |
-| Our own coverage feedback inside the test binaries | Not planned | Needs compiler instrumentation and `unsafe` callbacks in `mt-proptest`; decide after G.7 shows what coverage buys |
+| Our own coverage feedback inside the test binaries | No (decision 7) | Needs compiler instrumentation and `unsafe` callbacks in `mt-proptest`. Coverage stays in `fuzz/`; if G.7 shows that coverage matters, the labels of G.5 become a coarse map for the search of G.4 |
 | Concolic or symbolic execution (KLEE-style) | No | No maintained tool for Rust; solvers handle floating-point DSP badly; libFuzzer's comparison feedback (`-use_value_profile=1`) gives parsers most of the benefit |
-| Bounded model checking (Kani) | Not planned | A real proof tool for `Rational` overflow and the like, but a new tool that needs the owner's approval; G.3 covers the small domains first |
-| Mutation testing (`cargo-mutants`) | Open question | Does not search inputs: it breaks the code and checks that a property notices. A one-off measurement of how strong the properties are; a new tool |
+| Bounded model checking (Kani) | **G.12** | A real proof tool for `Rational` overflow and the like, which no enumeration reaches; after G.3 has shown which laws are left |
+| Mutation testing (`cargo-mutants`) | **G.11** | Does not search inputs: it breaks the code and checks that a property notices. It measures how strong the properties are |
 | Deterministic simulation of a concurrent system (FoundationDB, TigerBeetle) | No | The core has no threads or clocks to simulate: the synth is a pure function of its calls, and `mt_server::routes::handle` is socket-free. The orders that matter are orders of calls, which G.6 generates |
 
 ## Laws every step keeps
@@ -81,10 +81,21 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 - **Determinism.** A property fails on every machine or on none, whatever the thread count. Any search is seeded from the
   property's name, and its batch sizes are constants, never the number of threads.
 - **Regression lines keep their meaning.** No step changes what a sequence of draws generates (finding 3).
-- **The run stays near ten seconds.** Each step measures `cargo test --workspace --all-features` before and after, as
-  archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
+- **The tests get no slower** (decision 3). The ceiling is the median of five runs of the whole Rust test run under
+  `cargo-nextest`, measured at the end of G.9, so that the time nextest saves is not spent on searching. A step that adds
+  evaluations (the search of G.4) pays for them with random cases saved in other properties, each named in the table of
+  G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step measures
+  the run before and after, as archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
-  most nine files of under 350 lines; it has five beside `lib.rs` today, and the steps add about three.
+  most nine files of under 350 lines; it has five beside `lib.rs` today, and the steps add about three. The three new tools
+  (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
+- **A failure found on the way does not stop the plan** (decision 2). It goes on the list of known failures (G.8) with the
+  plan step that will fix it, and the step that found it lands.
+
+## The order
+
+G.0, G.9, G.1, G.8, G.2, G.3, G.4, G.5, G.10, G.6, G.7, G.11, G.12. The numbers of G.0 to G.7 are kept because other plans
+cite them. The whole plan runs before Phase 1 step 1.11 (decision 8).
 
 ## G.0 A bench of planted bugs
 
@@ -95,9 +106,12 @@ is built from bugs planted in the harness's own tests, one per class.
       (a smooth score over six byte draws that fails in a region of about one case in 10⁵), and an **order** (a list of
       up to 30 commands that fails only when three given commands occur in order, with other elements between).
 - [ ] For each, over 32 seed offsets: the cases to the first failure (or "none in 4096") and the length of the shrunk
-      sequence. The table goes in this plan as the baseline, and each later step adds its column.
+      sequence. The table goes in this plan as the baseline, and each later step adds its column. The measurement is an
+      `#[ignore]`d test, outside the timed run; the tests that always run hold each planted bug to its description.
 - [ ] The same two numbers for the three real failures while they are still open, replayed with
-      `MT_PROP_SEED=0 MT_PROP_CASES=4096`.
+      `MT_PROP_SEED=0 MT_PROP_CASES=4096` on a commit before the fix of P.1, which is already on the synth-polish branch.
+- [ ] The time of the whole Rust test run on the reference machine, five runs, recorded here under `cargo test` and under
+      `cargo-nextest`.
 
 ## G.1 A shrinker that knows where the elements are
 
@@ -112,7 +126,9 @@ First, because synth-polish P.1 has a failure nobody can read.
 - [ ] Case 2716 of `no_stuck_notes_with_edits` (if still open) is shrunk again, and its size before and after is recorded
       here and in synth-polish P.1.
 - [ ] A regression line records the `Debug` form of its case as a comment, and a replay whose case no longer prints the
-      same fails with "the generator changed" (finding 3). Open question 5: this also fires when a type's `Debug` changes.
+      same warns "the generator changed" (finding 3). It warns and does not fail (decision 5), because a renamed field
+      changes the `Debug` form too. The lines of the six files of today have no such comment: each gets one, written once
+      by a replay, in this step. The warning is seen because G.9 shows the output of passing tests at the end of a run.
 
 ## G.2 Edge-biased draws
 
@@ -120,7 +136,8 @@ First, because synth-polish P.1 has a failure nobody can read.
       they are in range. The trace records only the value, so replay and shrinking are unchanged.
 - [ ] The planted corner bug is found within 256 cases at all 32 seeds.
 - [ ] Every property now sees other cases. The full run and one soak round are triaged **before** this lands: each new
-      failure is fixed or, with the owner, recorded in a plan. P.7 is expected to fail and is fixed first (open question 2).
+      failure goes on the list of known failures (G.8) with the step that will fix it, and is fixed in a later pass
+      (decision 2). P.7 is expected to fail in an ordinary run from here on; G.8 has put it on the list already.
 - [ ] Run time measured: lists are empty or full more often, and a full list of 120 edits is the slowest case there is.
 
 ## G.3 All the cases of a small domain
@@ -141,7 +158,8 @@ asks for on toy models. Nothing is built for that here.
 
 - [ ] A property may return a report that carries a score to maximize beside its verdict. Properties that return `bool`,
       `()` or a `Result` run exactly as today.
-- [ ] After its random cases, a property with scores gets as many evaluations again of search: fixed batches of mutants of
+- [ ] After its 256 random cases, a property with scores gets 256 evaluations of search, in every run and not only under
+      soak (decision 3): fixed batches of mutants of
       the best few cases, evaluated in parallel, the winner chosen by score and then by lowest number. The mutations: move a
       draw by one, set it to an edge, redraw it, redraw everything after it, and duplicate or delete an element (the spans
       of G.1). `Source` records the bound of each draw so that a mutant stays in range. Starting values, to be tuned on
@@ -149,8 +167,13 @@ asks for on toy models. Nothing is built for that here.
 - [ ] The planted threshold bug is found within 512 evaluations at all 32 seeds; uniform cases find it at none.
 - [ ] First users: the reverb decay (the shortfall in decibels), the limiter and
       `whatever_the_routes_the_output_stays_finite_and_bounded` (the peak), the filter (the peak after the input ends).
+- [ ] The evaluations the search adds are paid for (the law "the tests get no slower"). A property may set its own number
+      of random cases, and `MT_PROP_CASES` scales it for soak in the same proportion. The table goes here: each property
+      that runs fewer random cases, its count before and after, what covers it instead, and the bench or the argument that
+      shows nothing is lost. The whole run is at or under the ceiling of G.9.
 - [ ] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
-- [ ] docs/testing.md says when a score helps and when it cannot (finding 5).
+- [ ] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says
+      that every property runs 256 cases: it gives the rule for a property's own count.
 
 ## G.5 Labels
 
@@ -176,7 +199,8 @@ does more: it schedules inside a moving window, stops, seeks, loops, and changes
       some cases are dense in one interaction.
 - [ ] `check_all!` over every sequence of up to four commands from a small alphabet (one patch, two keys, mono and poly). The
       first cause of the stuck note needed three commands.
-- [ ] If the owner makes it a law (open question 1): the same commands rendered in other block lengths give the same samples.
+- [ ] The same commands rendered in other block lengths give the same samples, bit for bit (the law of G.10, here over the
+      whole control surface). A state that still leaks across a block boundary is fixed here or put on the list of G.8.
 - [ ] The first cause of P.1, put back in a scratch build, is found by each of the three; the cases needed are recorded.
 
 The page's own path (`player.ts` and `schedule.ts` over the real WASM) stays with synth-polish P.1 and the random walks of
@@ -194,6 +218,105 @@ The page's own path (`player.ts` and `schedule.ts` over the real WASM) stays wit
       `tests/regressions/` and seeing `cargo test` fail on it.
 - [ ] Measured against soak on the bench's order bug, built as a target: executions per second and time to the failure.
       `fuzz/README.md` gains the targets and `-use_value_profile=1`.
+
+## G.8 A list of known failures that can only shrink
+
+Decision 2. Today a failure that soak finds is written down in a plan and its line is kept out of the committed regression
+file, so nothing checks that it still fails, and nothing notices when it is fixed. G.2 will also find failures within the 256
+cases of a normal run, where leaving a line out is not enough.
+
+- [ ] `tests/known_failures/<property>.txt` beside `tests/regressions/`: choice sequences in the same form, each with a
+      comment naming the plan step that will fix it.
+- [ ] A line of that file is replayed in every run and **must fail**. When it passes, the test fails with "fixed: move this
+      line to `tests/regressions/`", so a fix cannot land without the line becoming a regression test.
+- [ ] While a property has a known failure, its random cases still run, and a failure among them is reported in the test's
+      output. It does not fail the run, it is not shrunk, and nothing is written to `tests/regressions/`: a shrink costs
+      up to 4096 replays, and a recorded line would fail the next run. The harness cannot tell a second bug in that
+      property from the first, and this is the price: it is recorded here per property, and it ends when the line is moved.
+- [ ] `cargo xtask check` holds the ratchet. The number of lines over all `tests/known_failures/` files may not exceed a
+      count committed in one file, which a commit may lower and a step that records a new failure raises; and every line
+      names a plan file and a step.
+- [ ] The three failures of soak round 1 move to this list while they are open, and docs/testing.md describes the list in
+      place of "keep the regression line out of the committed file".
+
+## G.9 `cargo-nextest`
+
+Asked for by the owner on 2026-12-06. Measured that day under WSL2 on this branch, tests already built, 1028 tests in 36
+binaries: `cargo test --workspace --all-features` took 9.6 to 9.8 s (three runs), and
+`cargo nextest run --workspace --all-features` took 6.3 to 6.5 s (four runs; 4.5 to 4.7 s of it running tests).
+
+- [ ] The `test` step of `cargo xtask check` and the rounds of `cargo xtask soak` run `cargo nextest run`, with the install
+      command as the step's requirement, as `cargo-deny` has.
+- [ ] `.config/nextest.toml` sets `success-output = "final"`: what a passing test prints is shown at the end of the run.
+      Tests print nothing today, and the warning of G.1, the report of G.8 and the shares of G.5 would otherwise be seen
+      by nobody. CI installs the tool (`xtask/src/ci/spec.rs`), as it installs `cargo-deny`.
+- [ ] The ceiling of the law "the tests get no slower": the median of five runs, recorded here.
+- [ ] nextest runs each test in a process of its own and runs no doc-tests. Checked: no test relies on state shared with
+      another test (fixtures are built once per test already), and the regression files are still written and replayed.
+      docs/testing.md says that a crate with its first doc example also needs `cargo test --doc`.
+- [ ] docs/build-and-check.md, docs/testing.md and docs/dependencies.md name the tool, its install command and the measured
+      times.
+
+## G.10 The samples do not depend on the block length
+
+Decision 1: a law of the synth. One test holds it today for notes alone
+(`the_result_does_not_depend_on_how_the_blocks_are_cut`). `render` cuts each call into segments of at most 128 frames that
+start where the call starts, not on a grid of frames, so whatever happens once per segment or once per call depends on the
+cut. Read from the code (not yet seen in a failing run), that is:
+
+| State | Where | Why the cut matters |
+| :--- | :--- | :--- |
+| Gain and pan smoothing | `Smoothed::advance`, `Rack::mix_into` | Moves a share of the *remaining* distance per segment: two segments of 64 frames end elsewhere than one of 128. The ramp inside a segment is summed from a step of its own |
+| Table building | `KernelSwitch::advance_build` | `BUILD_ROWS_PER_RENDER` rows per call of `render`, for a switch of kernel and for a wave family a patch asks for |
+| End of the kernel crossfade | `KernelSwitch::advance_fade` | The tables are swapped at the end of the segment in which the fade completes |
+| Table choice of a voice | `follow_band` | Once per segment, from a pitch reach that changes per sample during a glide |
+| Level feeds | `Movers::refresh_feeds` | Once per segment, from amounts that glide; it decides when an edited voice ends |
+| Chorus idle skip | `Chorus::needed` | Counts quiet time by segment lengths, and its LFO stands still while skipped |
+| Delay idle skip | `Rack`, `needed` and `settle` | Decided once per segment; a running delay gives tiny echoes where a skipped one gives zeros |
+
+The reverb, the limiter, the per-sample glides, the LFOs, the envelopes, the drift and the cutting at event frames were read
+and show no dependence.
+
+- [ ] Every update at control rate is tied to a count of frames, as the pitch update already is (`PITCH_PERIOD_MASK`), and
+      not to the start of a segment (the owner's choice, over doing them every sample). The chorus and the delay count
+      their idle state per sample.
+- [ ] Smoothing is a ramp counted in frames, computed from state that is carried across segments: the same gain at the
+      same frame however the frames are cut.
+- [ ] Table building advances by frames rendered, and the crossfade starts and ends at frames that the cut does not move. A
+      call of 128 frames still builds no more rows than today, so the cost of one audio callback keeps its bound.
+- [ ] The property, with a small generator of its own (notes, `set_patch`, `set_kernel`, and drawn block lengths): rendered
+      whole and rendered in pieces, the samples are the same bit for bit. Each row of the table above has a case that
+      failed before its fix. G.6 repeats the check over the whole control surface.
+- [ ] docs/synth.md states the law beside "Rendering is deterministic", and its paragraphs that describe updates "once per
+      segment" are rewritten. Golden audio that changes is recorded again, and the change is listed for the owner's ear.
+
+## G.11 `cargo-mutants`
+
+Decision 4. After G.3, so that the converted properties are what gets measured.
+
+- [ ] Run on `mt-core` and `mt-theory` first (small, fast to test, and a missed mutant there is a musical bug), under WSL2.
+      Then `mt-proptest` itself, and `mt-synth` only if the time allows: a rebuild and a test run per mutant.
+- [ ] Run on the tool's own copy of the tree, never `--in-place`, and with nextest as the test tool: every caught mutant
+      makes a property fail, and a failing property shrinks its case and writes a regression line, which must not land
+      in the repository. In `mt-synth` a caught mutant can cost a full shrink.
+- [ ] The table goes here: mutants per crate, caught, missed, timed out. Each missed mutant is sorted into "equivalent
+      code", "a property is missing" (the property is written), or "a known gap" with its reason.
+- [ ] The install command and how to run it go in docs/build-and-check.md. It is not a step of `cargo xtask check`.
+
+## G.12 Kani
+
+Decision 6. After G.3 has shown which laws enumeration leaves unproven.
+
+- [ ] Kani installed under WSL2 (it brings its own pinned toolchain; Linux and macOS only), with the install command in
+      docs/build-and-check.md. First of all, `cargo kani` compiles `mt-core`, which is Rust 2024 on our own pinned
+      toolchain. If it does not, that is recorded here and the step stops.
+- [ ] First proofs, in `mt-core`, the small ones first: the reductions of `Tpc` and intervals stay in range. Then
+      `Rational` arithmetic either gives the exact result or reports overflow, for all inputs within the widest bound on
+      which Kani finishes (64-bit multiplication and a loop for the greatest common divisor are hard for its solver); the
+      bound and the time are recorded. The list of harnesses and what each proves goes here.
+- [ ] Where the harnesses live and how they are kept out of a normal build is decided with the owner before the first one
+      is committed (a `#[cfg(kani)]` module needs a line in `[workspace.lints]` for the unknown `cfg`).
+- [ ] Not a step of `cargo xtask check` unless a proof runs in seconds; the times are recorded here.
 
 ## Out of scope
 
@@ -220,28 +343,32 @@ Checked in the code: `mt-synth` has no `testing` feature yet (only `mt-core` has
 `Synth::finish_builds` are public, so both are commands of G.6; `Tpc::arbitrary` draws a 35-value range seven times in eight
 and ±100,000 otherwise, about 200,000 cases in all, which is under the cap of G.3.
 
-## Open questions for the owner
+## The owner's decisions (2026-12-06)
 
-1. **Is block-length independence a law of the synth?** docs/synth.md says rendering is deterministic for an event list, a
-   rate and a seed. If the samples must also not depend on how the frames are split into render calls, that is a strong
-   check for G.6; if settings are smoothed per block, it is not a law, and the document should say so.
-2. **Edge-biased draws change the cases of every property at once.** New failures are likely. Fix them all before G.2 lands,
-   or land it with the failures recorded as soak's were?
-3. **A property with a score costs twice the evaluations.** Acceptable inside the ten seconds, or search only under soak?
-4. **`cargo-mutants`, once**, to measure how many planted code changes the properties notice? It is a new tool.
-5. **Should a regression line fail when its case no longer prints the same** (G.1)? It catches a changed generator, and it
-   also fires on a changed `Debug` form, where the line must be found again by hand.
-6. **Kani** (bounded model checking) for proofs such as "`Rational` arithmetic cannot overflow unnoticed": wanted at some
-   point? It is a new tool, and G.3 is tried first either way.
-7. **Our own coverage feedback**, if G.7 shows that coverage finds what nothing else does: it would put a few `unsafe`
-   callbacks for the compiler's instrumentation in `mt-proptest`, the third exception to `unsafe_code = "deny"`. Acceptable
-   in principle, or does coverage stay in `fuzz/`?
-8. **The order.** G.1 is first because synth-polish P.1 waits for it, and G.2 needs P.7 fixed. Should G.1 to G.3 run before
-   Phase 1 step 1.11, or wait until the synth-polish fixes are in?
+1. **Block-length independence is a law of the synth.** The samples do not depend on how the frames are split into render
+   calls. The synth does not hold it yet; G.10 makes it so.
+2. **A step lands with its failures recorded.** Failures found while this plan runs go on a list that can only shrink (G.8)
+   and are fixed in another pass.
+3. **A property with a score gets its search in every run**, twice the evaluations (256 random cases and 256 of search),
+   and the tests as a whole get no slower: the time comes from random sampling that a better search makes unnecessary in
+   other properties, named one by one. The ceiling is the time under nextest, so that nextest's saving is not spent.
+4. **`cargo-mutants`: yes** (G.11).
+5. **A regression line records the `Debug` form of its case, and a replay that prints differently warns.** It does not
+   fail.
+6. **Kani: yes** (G.12).
+7. **No coverage feedback of our own.** Coverage stays in `fuzz/`; no `unsafe` in `mt-proptest`. If G.7 shows that coverage
+   matters, the labels of G.5 serve the search of G.4 as a coarse map.
+8. **This plan runs before Phase 1 step 1.11.**
+
+Also on that day the owner asked for `cargo-nextest` in place of `cargo test` (G.9), and after a review of this plan chose:
+control-rate updates tied to a count of frames for G.10; random cases that run but are neither shrunk nor recorded while a
+property has a known failure, and a committed count together with a plan step on every line, for G.8.
 
 ## Acceptance
 
 - [ ] The bench table shows, per class of planted bug, the cases to failure before and after, and the shrunk sizes.
 - [ ] One soak round with every step in place finds what round 1 found, in fewer evaluations; the count is recorded.
-- [ ] `cargo test --workspace --all-features` stays within 12 s on the reference machine.
-- [ ] docs/testing.md describes edge bias, `check_all!`, scores, labels and the fuzz targets, and when to use which.
+- [ ] The whole Rust test run, as the median of five runs on the reference machine, is at or under the ceiling of G.9.
+- [ ] The list of known failures is empty, or each of its lines names an open step of a plan.
+- [ ] docs/testing.md describes edge bias, `check_all!`, scores, labels, the list of known failures and the fuzz targets,
+      and when to use which.
