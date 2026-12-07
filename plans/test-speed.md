@@ -1,8 +1,8 @@
 # Test speed
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (T.1 to T.6 implemented: 189.1 s to 9.7 s; `cargo xtask check` passes through `wasm`, and its web
-> steps wait for `node` in WSL) · **Last updated:** 2026-12-06
+> **Status:** In progress (T.1 to T.7 implemented: 189.1 s to 9.7 s, and `cargo xtask soak`; `cargo xtask check` passes
+> through `wasm`, and its web steps wait for Node 26 in WSL) · **Last updated:** 2026-12-06
 
 `cargo test --workspace --all-features` (step 9 of `cargo xtask check`, and the `check-tests-rust` job on three operating
 systems) took **191 s** with every binary already built. Almost all of it is `mt-synth` code running unoptimized. One profile
@@ -99,8 +99,8 @@ Acceptance:
 - [x] `cargo test --workspace --all-features` passes and takes under 20 s on the reference WSL2 machine (warm cache):
       16.7 s, from 189.1 s (mean of three runs).
 - [ ] `cargo xtask check` passes (`tombi` formats the new tables). Under WSL2 every step through `wasm` passes, `toml`
-      included; `linters`, `html`, `css`, `web` and `e2e` need `node` inside WSL, which the reference machine lacks. This
-      track changes no file under `web/` or `tools/linters/`.
+      included; `linters`, `html`, `css`, `web` and `e2e` need Node 26 inside WSL (the Node 22 from Ubuntu's packages
+      cannot run the linters' `.ts` tests). This track changes no file under `web/` or `tools/linters/`.
 - [x] docs/build-and-check.md (or docs/testing.md) says which crates are optimized in the dev profile and why
       (docs/testing.md, "Test speed").
 
@@ -198,7 +198,7 @@ Acceptance:
       (`thread_count`; `0` or text that is not a number is no override). The count is the new `Config::threads`;
       `Config::in_memory` uses one.
 - [ ] `cargo xtask check` passes with no change at any call site beyond what the `Sync` bound forces. No call site needed a
-      change. Every step through `wasm` passes; the web steps wait for `node` inside WSL (see T.1).
+      change. Every step through `wasm` passes; the web steps wait for Node 26 inside WSL (see T.1).
 
 **Expected gain.** On the reference machine (16 cores), the `mt-synth` unit binary goes from 3.3 s to about 1 s (11.6 s of CPU
 over 16 cores), and `no_stuck_notes` at 256 cases from 5 s to about 1 s. That makes T.2's full coverage nearly free.
@@ -221,8 +221,10 @@ roughly doubles with each doubling of the count and CI's 3–4-core runners are 
       cases never reach, all recorded in plans/synth-polish.md: the reverb decay (P.6), a tiny negative unison gain (P.7)
       and a stuck note under edits (P.1, `no_stuck_notes_with_edits`, case 2716).
 - [x] docs/testing.md says how and when to soak, and what to do with what it finds.
-- [ ] A scheduled CI job running `cargo xtask soak --rounds 1`: needs a scheduled trigger in the CI generator
-      (`xtask/src/ci/`), which only knows pull requests and pushes today. Not built; the owner's choice.
+
+Not done, by the owner's choice: a scheduled CI job running `cargo xtask soak --rounds 1`. It would need a scheduled trigger
+in the CI generator (`xtask/src/ci/`), and a round can fail on recorded bugs nobody is fixing yet; soaking stays a local
+command.
 
 ## Considered and not proposed
 
