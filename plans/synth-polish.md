@@ -76,6 +76,19 @@ A sine peaks at 1 as every shape does, but sounds much quieter than a square or 
 - [ ] Build them as presets (the table in `patch/presets.rs`), pinned in the golden file `presets.f32`, with alias checks.
 - [ ] The owner listens to them.
 
+## P.6 The reverb decays too slowly when its two decay times differ greatly
+
+Found by the reverb property `any_settings_stay_finite_and_die_away` at 2048 cases per property (plans/test-speed.md,
+the deep run). With low decay 6.31 s, high decay 0.1 s, size 1.37, pre-delay 0.04 s and level 0.33 (choices
+`0 85 159 0 102 222`), the tail of a burst falls only 60.0 dB in twice the low decay time, where about 120 dB is expected:
+the room rings about twice as long as it was set to. The one-pole loop filter in `Reverb::tune` has the right gain at DC
+and at Nyquist, so the cause is not yet known.
+
+- [ ] Find the cause: measure the decay per frequency band of that case, and over a sweep of the high/low decay ratio.
+- [ ] Fix it, or limit the ratio the settings accept if the one-pole filter cannot do better, with the owner's choice.
+- [ ] Put the choices above back in `crates/mt-synth/tests/regressions/reverb_any_settings_decay.txt`, and pass a deep run
+      (`MT_PROP_CASES=4096`) of the property.
+
 ## Acceptance
 
 - [ ] No stuck notes: the property in P.1 holds and the owner no longer hears one over a long listening session.

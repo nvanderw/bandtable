@@ -298,6 +298,8 @@ fn householder(values: [f32; LINES]) -> [f32; LINES] {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+    use alloc::string::String;
     use alloc::vec::Vec;
 
     use super::super::{REVERB_PARAMS, REVERB_PRESETS};
@@ -479,8 +481,12 @@ mod tests {
     }
 
     /// A burst through a reverb with these setting values (in table order, switched on): the
-    /// output stays finite, and twice the longest decay time later it is 60 dB below its peak.
-    fn stays_finite_and_decays(values: &[f32; 6]) -> bool {
+    /// output stays finite, and twice the longest decay time after the burst has ended and the
+    /// pre-delay has passed, it is 60 dB below its peak. A decay time (RT60) counts from when the
+    /// source stops, so the window starts there; counted from time zero, a 0.2 s room was checked
+    /// before one decay time had passed.
+    fn stays_finite_and_decays(values: &[f32; 6]) -> Result<(), String> {
+        const BURST: usize = 200;
         let mut settings = ReverbSettings::default();
         for (spec, value) in REVERB_PARAMS.iter().zip(values) {
             settings = settings.with(spec.id, *value).unwrap();
@@ -490,10 +496,10 @@ mod tests {
         let mut reverb = Reverb::new(rate);
         reverb.set(settings).unwrap();
         let longest = settings.decay_low.max(settings.decay_high);
-        let frames = floor_index(f64::from(rate * longest * 2.0));
+        let frames = BURST.saturating_add(floor_index(f64::from(rate * (settings.pre_delay + longest * 2.0))));
         let levels: Vec<f32> = (0..frames)
             .map(|index| {
-                let input = if index < 200 { 0.5 } else { 0.0 };
+                let input = if index < BURST { 0.5 } else { 0.0 };
                 let [left, right] = reverb.process([input, input]);
                 if left.is_finite() && right.is_finite() {
                     left.abs().max(right.abs())
@@ -504,7 +510,13 @@ mod tests {
             .collect();
         let peak = levels.iter().copied().fold(0.0_f32, f32::max);
         let last = levels.iter().rev().take(200).copied().fold(0.0_f32, f32::max);
-        peak.is_finite() && last <= peak * 1e-3
+        if peak.is_finite() && last <= peak * 1e-3 {
+            return Ok(());
+        }
+        let below_db = 20.0 * libm::log10f(peak / last);
+        Err(format!(
+            "peak {peak:e}, last {last:e}: {below_db:.1} dB below the peak after {frames} frames, not 60"
+        ))
     }
 
     #[test]
