@@ -75,7 +75,39 @@ K-weighting of ITU-R BS.1770 at the frequencies they have in that table's pitch 
 and costs nothing while rendering. The headroom comes from **bringing the bright shapes down**: no table rises above
 today's peak of 1, and the master or preset levels make up what is lost.
 
-- [x] Decide the rule with the owner (above).
+**What a measurement found (2026-12-06), so the choice is open again.** Each frame's level relative to the sine's, at peak
+1 as the tables are today, with notes from 27.5 Hz to 3.5 kHz at 48 kHz:
+
+- **K-weighted RMS says the opposite of what the owner hears.** The saw is 1.6 to 3.6 dB *below* the sine and the square
+  0.6 to 4.3 dB above. Matching on it would make the saw louder still. An energy meter misses spectral loudness summation:
+  energy spread over many critical bands sounds louder than the same energy in one (Zwicker & Fastl, *Psychoacoustics*,
+  ch. 8), which is why a sine sounds weak.
+- **A bare per-band power law (N′ ∝ E^0.23) is no better.** It puts the saw about 38 dB above the sine, because without a
+  threshold of hearing and the spread of excitation between bands, nearly empty bands still add loudness. A sound model
+  would be ISO 532-1 (Zwicker's method), which has both, and needs an assumed listening level.
+- **Some frames are far quieter than the sine by energy at peak 1**: the flattest Tilt frames (−9 to −30 dB) and the
+  brightest Formant frames (−5 to −33 dB at high notes), whose peaks dwarf their RMS. Matching them under "nothing above
+  a peak of 1" would turn every other sound down as far, so they either stay quieter or their peaks come down
+  (Schroeder phases shared by every frame of a family, which keeps the crossfades between frames exact).
+- Sync frames at whole ratios (7 and 8) are silent for notes high enough that no multiple of the ratio fits under Nyquist
+  (3.5 kHz at 48 kHz): band-limited and correct, but the morph dips there.
+
+**The owner's second choice (2026-12-06), which replaces the first:**
+
+- **Loudness by ISO 532-1** (Zwicker's method for stationary sounds), our own implementation, computed for each table when
+  it is built: the table's harmonics at the pitch band it serves, as one-third-octave band levels at an assumed listening
+  level (a full-scale sine at about 70 dB SPL), give its loudness in sones. Every table is scaled to the loudness of the
+  sine's table in the same band, and never above a peak of 1: the bright shapes come down.
+- **The quiet frames get lower peaks:** the Tilt and Formant families take Schroeder phases (Schroeder 1970), one phase per
+  harmonic shared by every frame of the family, so a crossfade between frames is still exactly the table of the
+  interpolated spectrum. With their peaks lowered they can reach the common loudness under a peak of 1.
+
+The steps:
+
+- [x] Decide the rule with the owner (above); reopened by the measurement and decided again.
+- [ ] The loudness model: ISO 532-1 stationary loudness from one-third-octave levels, checked against the standard's
+      published test signals within their tolerance.
+- [ ] Schroeder phases for Tilt and Formant, with the crossfade and alias tests still passing.
 - [ ] Write the rule in docs/synth.md.
 - [ ] Apply it so that moving the Wavetable knob does not change the volume, for the classic shapes and the families.
 - [ ] Test: the RMS (or the chosen loudness) of every shape is within 1 dB of the others; the golden audio is regenerated, with
