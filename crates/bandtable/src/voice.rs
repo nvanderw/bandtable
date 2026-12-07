@@ -291,13 +291,14 @@ impl Voice {
             self.bank.set_pitch(offsets.pitch_semitones);
             self.bank.set_drift(self.movers.drift_cents());
             let pitch = (self.base_hz, offsets.pitch_semitones);
+            self.band.hear(tables, self.base_hz * exp2f(offsets.pitch_semitones / 12.0));
             self.fm
                 .retune(pitch, (live.fm_level, live.fm_ratio), live.fm_index + offsets.fm_index);
         }
         self.ticks = self.ticks.wrapping_add(1);
         let morph = (live.morph + offsets.wavetable).clamp(0.0, MAX_MORPH);
         let width = (live.pulse_width + offsets.pulse_width).clamp(0.05, 0.95);
-        let wave = Wave::new(config.family, morph, width);
+        let wave = Wave::new(config.family, morph, width).at(self.band.level());
         let [left, right] = self.bank.next((tables, fade), self.band.read(), wave);
         self.band.advance();
         let [left, right] = self.fm.mix([left, right], (live.fm_level, live.fm_ratio), tables.sine());

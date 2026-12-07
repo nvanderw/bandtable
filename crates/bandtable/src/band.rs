@@ -5,8 +5,11 @@
 //! it can reach. The voice checks once per segment: a table with fewer harmonics is taken at once,
 //! a brighter one only when the note would still fit it with a margin, so a vibrato never switches
 //! tables back and forth. The switch crossfades, reading both tables, as the kernel switch does.
+//!
+//! The tables are read with their loudness gains at the pitch the note sounds at, which the voice
+//! gives every few samples (`wavetable/levels.rs`): the gain moves with the pitch, not with the table.
 
-use crate::wavetable::Wavetables;
+use crate::wavetable::{Level, Wavetables};
 
 /// A table switch takes this many samples, as the weight of the new table rises.
 const BLEND_SAMPLES: f32 = 64.0;
@@ -19,18 +22,33 @@ const BRIGHTER_MARGIN: f32 = 1.2;
 /// the weight of the new one.
 pub(crate) type TableRead = (usize, Option<(usize, f32)>);
 
-/// The table a note reads and, while it moves to another, the one it leaves.
+/// The table a note reads and, while it moves to another, the one it leaves; and where the note's
+/// pitch falls among the tables' reference notes.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Band {
     index: usize,
     /// The table being left and the weight of the new one, while the switch runs.
     blend: Option<(usize, f32)>,
+    level: Level,
 }
 
 impl Band {
     /// A note that starts on table `index`.
-    pub(crate) const fn at(index: usize) -> Self {
-        Self { index, blend: None }
+    pub(crate) fn at(index: usize) -> Self {
+        Self {
+            index,
+            ..Self::default()
+        }
+    }
+
+    /// Follows the pitch the note sounds at, `frequency_hz`, for the tables' gains.
+    pub(crate) fn hear(&mut self, tables: &Wavetables, frequency_hz: f32) {
+        self.level = tables.levels().level_at(frequency_hz);
+    }
+
+    /// Where the note's pitch falls among the tables' reference notes.
+    pub(crate) const fn level(&self) -> Level {
+        self.level
     }
 
     /// The table in use and the blend with the one it leaves, for the oscillators to read.

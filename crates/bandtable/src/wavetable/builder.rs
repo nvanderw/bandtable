@@ -9,13 +9,15 @@
 //! construction.
 //!
 //! The work is done one shape at a time in a preallocated `f64` scratch area, because a shape's
-//! tables are all scaled by one over the largest peak among them; then it is scaled and narrowed
-//! into the output. Nothing here allocates after [`TableBuilder::new`].
+//! tables are all scaled by one over the largest peak among them; each is narrowed into the output
+//! with the gain that brings it to the sine's loudness (`leveling.rs`). Nothing here allocates after
+//! [`TableBuilder::new`].
 
 use alloc::vec::Vec;
 
 use super::families::WaveFamily;
 use super::kernel::Kernel;
+use super::leveling::{reference_notes_hz, table_gain};
 use super::synthesis::Synthesis;
 #[cfg(test)]
 use super::tables::Shape;
@@ -37,6 +39,8 @@ enum Phase {
 pub(crate) struct TableBuilder {
     kernel: Kernel,
     highest: [u16; TABLE_COUNT],
+    /// The note each table is leveled at.
+    notes: [f64; TABLE_COUNT],
     /// One shape's tables as `f64`, before scaling: `TABLE_COUNT × TABLE_SIZE`.
     scratch: Vec<f64>,
     synthesis: Synthesis,
@@ -60,6 +64,7 @@ impl TableBuilder {
         Self {
             kernel,
             highest: harmonic_ladder(),
+            notes: reference_notes_hz(&harmonic_ladder()),
             scratch: alloc::vec![0.0; TABLE_COUNT * TABLE_SIZE],
             synthesis: Synthesis::new(),
             wanted: [false; 3],
@@ -185,22 +190,35 @@ impl TableBuilder {
         true
     }
 
-    /// Scales scratch table `self.table` by one over the shape's peak, over *every* table, not
-    /// just the fullest: a short partial sum overshoots more than a long one (Gibbs: 1 + 1/3 of
-    /// a square peaks 2 % above the full series), and a table above ±1 would be clipped by the
-    /// master clamp, which creates the aliasing the tables avoid. Writes it, with its guard
-    /// sample, into `target`.
+    /// Scales scratch table `self.table` and writes it, with its guard sample, into `target`. First
+    /// by one over the shape's peak over *every* table, not just the fullest: a short partial sum
+    /// overshoots more than a long one (Gibbs: 1 + 1/3 of a square peaks 2 % above the full series).
+    /// Its gain is the one that gives it the loudness of the sine at the notes it serves
+    /// (`leveling.rs`), never taking it above ±1: a louder table would be clipped by the limiter's
+    /// ceiling, which creates the aliasing the tables avoid. A table that holds only rounding (a sync
+    /// frame whose harmonics all lie past it) has a gain of 1, and stays silent.
     fn narrow_table(&self, target: &mut Wavetables) {
-        let scale = if self.peak > 0.0 { 1.0 / self.peak } else { 1.0 };
+        let shape_scale = if self.peak > 0.0 { 1.0 / self.peak } else { 1.0 };
         let Some(from) = self.table.checked_mul(TABLE_SIZE) else {
             return;
         };
         let Some(source) = self.scratch.get(from..from.saturating_add(TABLE_SIZE)) else {
             return;
         };
-        if let Some(frame) = self.current() {
-            target.write_scaled_table(frame, self.table, source, scale);
-        }
+        let (Some((family, frame)), Some(highest), Some(note)) = (
+            self.current(),
+            self.highest.get(self.table).copied(),
+            self.notes.get(self.table).copied(),
+        ) else {
+            return;
+        };
+        let power = |harmonic: u16| {
+            let (sine, cosine) = family.coefficient(frame, harmonic);
+            let weight = self.kernel.weight(harmonic, highest) * shape_scale;
+            (sine * sine + cosine * cosine) * weight * weight / 2.0
+        };
+        let gain = table_gain(power, (highest, note), peak_of(source, 0.0) * shape_scale);
+        target.write_scaled_table((family, frame), self.table, source, (shape_scale, gain));
     }
 }
 
@@ -245,10 +263,12 @@ mod tests {
         sum
     }
 
-    /// An independent, naive build: every table summed on its own, in order, then scaled.
+    /// An independent, naive build: every table summed on its own, in order, then scaled by the
+    /// shape's peak, with the gain that brings it to the sine's loudness.
     fn reference(kernel: Kernel) -> Wavetables {
         let mut out = Wavetables::empty(kernel);
         let highest = harmonic_ladder();
+        let notes = reference_notes_hz(&highest);
         for shape in Shape::ALL {
             let tables: Vec<Vec<f64>> = highest
                 .iter()
@@ -256,8 +276,10 @@ mod tests {
                 .collect();
             let peak = tables.iter().fold(0.0_f64, |peak, table| peak_of(table, peak));
             let scale = if peak > 0.0 { 1.0 / peak } else { 1.0 };
-            for (index, table) in tables.iter().enumerate() {
-                out.write_scaled_table((WaveFamily::Classic, shape.position()), index, table, scale);
+            for ((index, table), (top, note)) in tables.iter().enumerate().zip(highest.into_iter().zip(notes)) {
+                let power = |h: u16| (shape.amplitude(h) * kernel.weight(h, top) * scale).powi(2) / 2.0;
+                let gain = table_gain(power, (top, note), peak_of(table, 0.0) * scale);
+                out.write_scaled_table((WaveFamily::Classic, shape.position()), index, table, (scale, gain));
             }
         }
         out
@@ -384,6 +406,114 @@ mod tests {
             worst = worst.max(above);
         }
         worst
+    }
+
+    /// The gain a built table is read with at its own reference note.
+    fn gain_of(built: &Wavetables, (family, frame, index): (WaveFamily, usize, usize)) -> f32 {
+        let note = reference_notes_hz(&harmonic_ladder())[index];
+        let levels = built.levels();
+        levels.gain((family, frame), levels.level_at(crate::cast::narrow(note)), index)
+    }
+
+    #[test]
+    fn at_any_pitch_and_rate_the_table_read_with_its_gain_stays_within_one() {
+        let built = with_families(Kernel::Dirichlet);
+        let peaks: Vec<Vec<Vec<f32>>> = WaveFamily::ALL
+            .into_iter()
+            .map(|family| {
+                (0..family.frames())
+                    .map(|frame| peaks_of_frame(&built, (family, frame)))
+                    .collect()
+            })
+            .collect();
+        mt_proptest::check!(
+            "leveled_read_within_one",
+            |source| {
+                let family = source.usize_in(0, WaveFamily::ALL.len() - 1);
+                let frame = source.usize_in(0, WaveFamily::ALL[family].frames() - 1);
+                let rate = [44_100.0_f32, 48_000.0, 96_000.0][source.usize_in(0, 2)];
+                (
+                    family,
+                    frame,
+                    rate,
+                    f32::from(u16::try_from(source.usize_in(20, 20_000)).unwrap()),
+                )
+            },
+            |&(family, frame, rate, hz)| {
+                let index = built.table_index_for(hz, rate).unwrap();
+                let levels = built.levels();
+                let gain = levels.gain((WaveFamily::ALL[family], frame), levels.level_at(hz), index);
+                gain * peaks[family][frame][index] <= 1.0 + 1.0e-6
+            }
+        );
+    }
+
+    /// The gain, dB, that would give a built table, read with its gain, the sine's loudness at the
+    /// notes it serves, and its peak so read; `None` for a table of only rounding.
+    fn gain_still_wanted(
+        built: &Wavetables,
+        synthesis: &mut Synthesis,
+        (family, frame, index): (WaveFamily, usize, usize),
+    ) -> Option<(f64, f32)> {
+        let table = built.frame_table(family, frame, index);
+        let magnitudes = synthesis.magnitudes(table);
+        if magnitudes.iter().all(|magnitude| *magnitude < 1.0e-6) {
+            return None;
+        }
+        let read_gain = gain_of(built, (family, frame, index));
+        // Below 1e-6 a harmonic is the rounding of the f32 samples, not part of the table.
+        let power = |h: u16| {
+            let magnitude = magnitudes[usize::from(h)];
+            if magnitude < 1.0e-6 {
+                0.0
+            } else {
+                (magnitude * f64::from(read_gain)).powi(2) / 2.0
+            }
+        };
+        let note = reference_notes_hz(&harmonic_ladder())[index];
+        let gain = table_gain(power, (harmonic_ladder()[index], note), 0.0);
+        let peak = table.iter().fold(0.0_f32, |p, s| p.max(s.abs())) * read_gain;
+        Some((20.0 * libm::log10(gain), peak))
+    }
+
+    /// Whether a table that still wants `gain` dB, with this `peak`, is leveled: at the sine's loudness,
+    /// or short of it only because it is at its ceiling of one.
+    fn is_leveled((gain, peak): (f64, f32)) -> bool {
+        peak <= 1.0 + 1.0e-6 && (gain.abs() < 0.05 || (gain > 0.0 && peak > 1.0 - 1.0e-4))
+    }
+
+    #[test]
+    fn every_table_has_the_sine_s_loudness_unless_that_would_take_it_above_one() {
+        let ladder = harmonic_ladder();
+        let mut synthesis = Synthesis::new();
+        let tables = WaveFamily::ALL.into_iter().flat_map(|family| {
+            (0..family.frames()).flat_map(move |frame| (0..TABLE_COUNT).map(move |index| (family, frame, index)))
+        });
+        // A rung shared with the next table is never played.
+        let played: Vec<_> = tables
+            .filter(|(_, _, index)| ladder.get(index.saturating_add(1)) != ladder.get(*index))
+            .collect();
+        for kernel in [Kernel::Dirichlet, Kernel::Gaussian] {
+            let built = with_families(kernel);
+            for at in played.iter().copied() {
+                let wanted = gain_still_wanted(&built, &mut synthesis, at);
+                assert!(wanted.is_none_or(is_leveled), "{kernel:?} {at:?}: {wanted:?} (dB, peak)");
+            }
+        }
+    }
+
+    #[test]
+    fn the_master_gain_makes_up_the_saw_s_cut_at_middle_c() {
+        // The saw's gain as a note of middle C reads it.
+        let tables = Wavetables::new(Kernel::Dirichlet);
+        let levels = tables.levels();
+        let read = tables.table_index_for(261.63, 48_000.0).unwrap();
+        let gain = levels.gain((WaveFamily::Classic, Shape::Saw.position()), levels.level_at(261.63), read);
+        let cut_db = 20.0 * libm::log10(f64::from(gain));
+        assert!(
+            (cut_db + super::super::leveling::WAVETABLE_MAKE_UP_DB).abs() < 0.05,
+            "{cut_db}"
+        );
     }
 
     /// The peak of each of a frame's tables.

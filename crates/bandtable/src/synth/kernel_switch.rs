@@ -7,9 +7,9 @@ use crate::wavetable::{Fade, Kernel, TableBuilder, TableSet, WaveFamily, Wavetab
 
 /// The most rows of table building a [`super::Synth::render`] call does during a switch of kernel.
 ///
-/// A row is one table's inverse FFT (about 100 µs) or the scaling of one table (about 10 µs), so a
-/// call costs at most about 0.4 ms, and a build's 224 rows take 56 calls, about 0.15 s of
-/// 128-frame blocks at 48 kHz.
+/// A row is one table's inverse FFT (about 100 µs) or the scaling of one table with its loudness search
+/// (about 90 µs), so a call costs at most about 0.4 ms, and a build's 224 rows take 56 calls, about
+/// 0.15 s of 128-frame blocks at 48 kHz.
 pub const BUILD_ROWS_PER_RENDER: usize = 4;
 
 /// The crossfade from the old tables to the new ones, in seconds.

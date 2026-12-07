@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use super::builder::TableBuilder;
 use super::families::WaveFamily;
 use super::kernel::Kernel;
+use super::levels::Levels;
 use crate::cast::{floor_index, index_to_f64, narrow};
 
 /// Samples per cycle in every table (a guard sample is stored after them).
@@ -83,6 +84,8 @@ pub struct Wavetables {
     families: [Vec<f32>; 3],
     /// Whether each of those families has been built (its storage may exist before).
     built: [bool; 3],
+    /// Each table's loudness gain, applied as it is read.
+    levels: Levels,
     highest: [u16; TABLE_COUNT],
     /// The summation kernel the tables were built with.
     kernel: Kernel,
@@ -163,6 +166,7 @@ impl Wavetables {
             tables: alloc::vec![0.0; ALL_TABLES_LEN],
             families: [Vec::new(), Vec::new(), Vec::new()],
             built: [false; 3],
+            levels: Levels::new(),
             highest: harmonic_ladder(),
             kernel,
         }
@@ -178,6 +182,12 @@ impl Wavetables {
         if slot.is_empty() {
             *slot = alloc::vec![0.0; family.frames().saturating_mul(TABLE_COUNT).saturating_mul(STRIDE)];
         }
+        self.levels.allocate(family);
+    }
+
+    /// Each table's loudness gain, to be applied as it is read.
+    pub(crate) const fn levels(&self) -> &Levels {
+        &self.levels
     }
 
     /// Whether the family's tables are built and can be read (the classic shapes always are).
@@ -221,13 +231,14 @@ impl Wavetables {
     }
 
     /// Scales `source` by `scale`, narrows into table `index` of frame `frame` of `family`, and
-    /// sets the guard sample. Does nothing if the family has no storage.
+    /// sets the guard sample and the table's loudness gain and ceiling. Does nothing if the family has
+    /// no storage.
     pub(super) fn write_scaled_table(
         &mut self,
         (family, frame): (WaveFamily, usize),
         index: usize,
         source: &[f64],
-        scale: f64,
+        (scale, gain): (f64, f64),
     ) {
         let Some(range) = Self::table_range(frame, index) else {
             return;
@@ -238,13 +249,16 @@ impl Wavetables {
         let Some(out) = storage.and_then(|samples| samples.get_mut(range)) else {
             return;
         };
+        let mut peak = 0.0_f32;
         for (slot, value) in out.iter_mut().zip(source) {
             *slot = narrow(value * scale);
+            peak = peak.max(slot.abs());
         }
         let guard = out.first().copied().unwrap_or(0.0);
         if let Some(last) = out.get_mut(TABLE_SIZE) {
             *last = guard;
         }
+        self.levels.set((family, frame), index, (narrow(gain), peak));
     }
 
     /// Flat index range for table `index` of frame `frame`, or `None` if `index` is out of range.
@@ -261,10 +275,11 @@ impl Wavetables {
         Some(from..to)
     }
 
-    /// Whether every sample of both sets is equal bit for bit.
+    /// Whether every sample and gain of the classic shapes of both sets is equal bit for bit.
     #[cfg(test)]
     pub(crate) fn same_samples(&self, other: &Self) -> bool {
-        self.tables.len() == other.tables.len()
+        self.levels.same_classic(&other.levels)
+            && self.tables.len() == other.tables.len()
             && self
                 .tables
                 .iter()
@@ -272,14 +287,14 @@ impl Wavetables {
                 .all(|(left, right)| left.to_bits() == right.to_bits())
     }
 
-    /// The largest difference between a sample of these tables and the same sample of `other`'s.
+    /// The largest difference between a sample or a gain of these tables and the same of `other`'s.
     #[cfg(test)]
     pub(crate) fn largest_difference(&self, other: &Self) -> f32 {
         self.tables
             .iter()
             .zip(&other.tables)
             .map(|(left, right)| (left - right).abs())
-            .fold(0.0, f32::max)
+            .fold(self.levels.largest_difference(&other.levels), f32::max)
     }
 
     /// The highest harmonic that table `index` holds.
@@ -341,25 +356,9 @@ mod tests {
         assert_eq!(usize::from(MAX_HARMONIC).checked_mul(8), Some(TABLE_SIZE));
     }
 
-    #[test]
-    fn every_table_has_a_guard_sample_and_none_exceeds_one_while_the_loudest_peaks_at_one() {
-        let tables = tables();
-        for shape in Shape::ALL {
-            let mut loudest = 0.0_f32;
-            for index in 0..TABLE_COUNT {
-                let table = tables.table(shape, index);
-                assert_eq!(table.len(), TABLE_SIZE + 1);
-                assert_eq!(table[0].to_bits(), table[TABLE_SIZE].to_bits());
-                let peak = table.iter().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-                assert!(peak <= 1.0 + 1e-6, "{shape:?} table {index} peaks at {peak}");
-                loudest = loudest.max(peak);
-            }
-            assert!((loudest - 1.0).abs() < 1e-5, "{shape:?} loudest peak {loudest}");
-        }
-        assert_eq!(tables.table(Shape::Saw, TABLE_COUNT).len(), 0);
-    }
-
-    /// No table of `shape` exceeds one, and the loudest peaks at one.
+    /// Every table of `shape` has its guard sample and none exceeds one, and the loudest peaks at one.
+    /// The sine's tables peak at exactly one and keep a gain of exactly one: theirs is the loudness the
+    /// others are brought to (`leveling.rs`), bit for bit.
     fn assert_peak_rule(tables: &Wavetables, shape: Shape) {
         let kernel = tables.kernel();
         let peaks: Vec<f32> = (0..TABLE_COUNT)
@@ -376,11 +375,25 @@ mod tests {
         );
         let loudest = peaks.iter().fold(0.0_f32, |loudest, peak| loudest.max(*peak));
         assert!((loudest - 1.0).abs() < 1e-5, "{kernel:?} {shape:?} loudest peak {loudest}");
+        if shape == Shape::Sine {
+            let levels = tables.levels();
+            let gain = |hz: f32| levels.gain((WaveFamily::Classic, 0), levels.level_at(hz), 0);
+            assert!(
+                peaks.iter().all(|peak| peak.to_bits() == 1.0_f32.to_bits()),
+                "{kernel:?}: {peaks:?}"
+            );
+            assert!(
+                [20.0, 261.63, 4000.0, 20_000.0]
+                    .into_iter()
+                    .all(|hz| gain(hz).to_bits() == 1.0_f32.to_bits())
+            );
+        }
     }
 
     #[test]
     fn under_every_kernel_no_table_exceeds_one_and_the_loudest_of_each_shape_peaks_at_one() {
         for tables in every_kernel() {
+            assert_eq!(tables.table(Shape::Saw, TABLE_COUNT).len(), 0);
             for shape in Shape::ALL {
                 assert_peak_rule(&tables, shape);
             }
@@ -540,7 +553,8 @@ mod tests {
         // so only the plain sum is expected to hold the limit at a measurable size.
         let present_at_limit = shape != Shape::Saw
             || if tables.kernel() == Kernel::Dirichlet {
-                harmonic_size(table, limit) > 1e-4
+                // A saw's harmonic at the limit is 1/limit of its fundamental.
+                harmonic_size(table, limit) > 0.5 * harmonic_size(table, 1) / index_to_f64(limit)
             } else {
                 harmonic_size(table, 1) > 1e-3
             };

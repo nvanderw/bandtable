@@ -2,7 +2,8 @@
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
 > **Status:** In progress (P.1: two causes in the synth are found and fixed; the page-path check and the owner's listening
-> are open) · **Last updated:** 2026-12-06
+> are open; P.3: every table at the sine's loudness by ISO 532-1, waiting for the owner's listening) · **Last updated:**
+> 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -102,24 +103,58 @@ today's peak of 1, and the master or preset levels make up what is lost.
   harmonic shared by every frame of the family, so a crossfade between frames is still exactly the table of the
   interpolated spectrum. With their peaks lowered they can reach the common loudness under a peak of 1.
 
+**What ISO 532-1 then showed, and the owner's third choice (2026-12-06).** By the model the sine is the quietest sound at
+a peak of 1, by far: a saw needs −14 dB at middle C, a square −17, and every frame of every family comes down too (−27 dB
+for a saw at 41 Hz, where a sine is barely audible). So the quiet Tilt and Formant frames reach the target without help,
+and the Schroeder phases are dropped. The owner kept a gain **per pitch band** (not one per frame) and chose that the
+default master gain **make up the whole cut** of a saw at middle C (13.47 dB), so the bright presets keep their level and
+the sine-like ones (Flute, Pure, Organ, Principal) are 8 to 13 dB louder. FM is not under the table rule, so the FM pair
+is turned down by the same make-up and Bell is as loud as before (the owner's choice).
+
+**The review's findings and the owner's fourth choice (2026-12-06).** With the gain built into each table's samples, a
+voice's level stepped at every switch of table (about 1.5 dB a table for a saw in the bass), so a glide was heard as a
+staircase, and the sound editor drew a saw at a quarter of the sine's height. The owner chose to keep the gains **beside
+the tables** and have the voice read them **at its own pitch**, interpolated between the reference notes, so the level is
+smooth and the tables keep their shapes' peaks. Measured headroom with the full make-up: a four-voice chord at velocity 0.8
+peaks at 0.67 to 0.79 on the default patch and Organ, under the limiter's 0.9; only Flute (1.2) and Pure (1.5) go over,
+and both sit 5 to 7 dB above Organ at any make-up. The owner kept the **full make-up** and moved the trim of Flute and
+Pure to P.4.
+
 The steps:
 
-- [x] Decide the rule with the owner (above); reopened by the measurement and decided again.
-- [ ] The loudness model: ISO 532-1 stationary loudness from one-third-octave levels, checked against the standard's
-      published test signals within their tolerance.
-- [ ] Schroeder phases for Tilt and Formant, with the crossfade and alias tests still passing.
-- [ ] Write the rule in docs/synth.md.
-- [ ] Apply it so that moving the Wavetable knob does not change the volume, for the classic shapes and the families.
-- [ ] Test: the RMS (or the chosen loudness) of every shape is within 1 dB of the others; the golden audio is regenerated, with
-      the reason in the commit.
+- [x] Decide the rule with the owner (above); reopened twice by measurements and decided again.
+- [x] The loudness model (`wavetable/loudness.rs`): ISO 532-1 stationary loudness from one-third-octave levels, giving the
+      standard's test signal 1 (83.296 sone) to within 0.001; a 1 kHz tone doubles in loudness every 10 dB; loudness never
+      falls as a level rises (property); spread energy is louder than the same energy in one band.
+- [x] ~~Schroeder phases for Tilt and Formant~~: not needed (above).
+- [x] Write the rule in docs/synth.md.
+- [x] Apply it (`wavetable/leveling.rs`, the builder's scaling row): each table, after the shape's peak scaling, gets the
+      gain that gives it a full-scale sine's loudness at its reference note, never above a peak of 1, for the classic
+      shapes and the families. A table played above 12.5 kHz and a table of only rounding have a gain of 1. The default
+      master gain rises by `WAVETABLE_MAKE_UP_DB`, and the FM pair comes down by as much. A build takes about 14 ms instead
+      of 4 (the search costs about 90 µs a table; a render call during a kernel switch still costs at most about 0.4 ms).
+- [x] Keep the gains beside the tables (`wavetable/levels.rs`) and read them at the voice's pitch, followed every four
+      samples and interpolated in log frequency between the reference notes; each frame of a morph with its own gain, the
+      pulse with the square's, a family not built yet with the classic shapes'; the sound editor's drawing without gains.
+      Each table also keeps its ceiling, one over its peak, and a read takes the smaller of the gain and the ceiling of
+      the table actually read (chosen for the note's reach and at the synth's own rate), so none is read past 1.
+- [x] Test: every table of every family, under Dirichlet and Gaussian, read with its gain at its reference note, is within
+      0.05 dB of the sine's loudness unless it is at a peak of 1 and still quieter; no table so read exceeds 1; the tables
+      keep their shapes' peak rule and the sine's gain is exactly 1; at any family, frame, pitch and rate (44.1, 48 and
+      96 kHz) the table read with its gain stays within 1; the gain moves less than 0.0025 a cent of pitch; a
+      wave at a level is read with each frame's gain; the make-up is pinned to the saw's gain at middle C. The golden audio
+      (`chord_progression.f32`, `presets.f32`) is regenerated.
+- [ ] The owner listens: the Wavetable knob at an even level, and Flute and Pure against the bright presets.
 
 ## P.4 Preset tuning
 
 - [ ] **Bass:** raise the base cutoff and send more of the filter envelope to it.
 - [ ] **Reed:** add a gentle low-pass to tame the buzz.
 - [ ] **Strings:** shorten the attack and let a little filter opening carry the swell.
+- [ ] **Flute and Pure:** bring them down to the other presets' loudness (5 to 7 dB above Organ after P.3), so a
+      four-voice chord stays under the limiter (P.3, the owner's fourth choice).
 - [ ] Regenerate `tests/fixtures/audio/presets.f32` only for presets that changed, saying so in the commit.
-- [ ] The owner listens again to Bass, Reed and Strings.
+- [ ] The owner listens again to Bass, Reed, Strings, Flute and Pure.
 
 ## P.5 More pads
 

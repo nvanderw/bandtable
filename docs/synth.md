@@ -96,16 +96,16 @@ The rules for `mt-synth` and everything on the audio render path.
 
 - **Wave families** (`wavetable/families.rs`, `wave_family`): Classic (sine, triangle, square, saw: the default, and read by
   the code with the pulse as before), **Sync** (a saw reset at ratios 1 to 8 of the master, 15 frames; its Fourier series is
-  closed form, with a sine and a cosine part for each harmonic because the tearing edge has its own phases), **Formant**
-  (8 frames of three humps fixed in harmonic number) and **Tilt** (8 frames from −12 to −2 dB per octave). The morph's 0 – 3
-  is spread over a family's frames, neighbors crossfaded; each frame is one inverse FFT per table, peak-normalized by
-  itself, and obeys both Nyquist limits under every kernel. A family is built **on demand**: `Synth::set_patch` gives its
-  storage (the one allocation of the control plane after `new`), the build runs over the render calls like a kernel switch,
-  and a voice that asks for it sounds as the classic shapes until it is built. A host that renders a whole piece calls
-  `Synth::finish_builds`, and `wave_preview` builds the family it draws at once (a preview synth never renders audio).
-  Memory: about 6.9 MB for each of the two table sets per Sync family (15 frames) and about 3.7 MB for Formant or Tilt (8),
-  none until a patch selects it. The tilt's top slope is −2 dB per octave, not +3: the tables are read by linear
-  interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
+  closed form, with a sine and a cosine part for each harmonic because the tearing edge has its own phases), **Formant** (8
+  frames of three humps fixed in harmonic number) and **Tilt** (8 frames from −12 to −2 dB per octave). The morph's 0 – 3 is
+  spread over a family's frames, neighbors crossfaded; each frame is one inverse FFT per table, normalized by its own peak and
+  read with its gain for the sine's loudness (below), and obeys both Nyquist limits under every kernel. A family is built
+  **on demand**: `Synth::set_patch` gives its storage (the one allocation of the control plane after `new`), the build runs
+  over the render calls like a kernel switch, and a voice that asks for it sounds as the classic shapes until it is built. A
+  host that renders a whole piece calls `Synth::finish_builds`, and `wave_preview` builds the family it draws at once (a
+  preview synth never renders audio). Memory: about 6.9 MB for each of the two table sets per Sync family (15 frames) and about
+  3.7 MB for Formant or Tilt (8), none until a patch selects it. The tilt's top slope is −2 dB per octave, not +3: the tables
+  are read by linear interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
 
 - **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
   principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass and
@@ -156,19 +156,47 @@ The rules for `mt-synth` and everything on the audio render path.
   - the weight is divided by w(1), so harmonic 1 has weight 1: the fundamental keeps its Dirichlet level, a sine is identical
     under every kernel, and high notes do not lose 3 to 6 dB;
   - 0 ≤ w ≤ 1 and w does not increase with h;
-  - the shape's peak rule below holds per kernel (the peak over every table of a shape is 1), so the scale of a shape depends
-    on the kernel;
+  - the shape's peak rule holds per kernel (the peak over every table of a shape is 1, and every sine table peaks at
+    exactly 1), so the scale of a shape depends on the kernel;
   - both Nyquist limits below hold.
+
+  **Every table has the sine's loudness** (`wavetable/loudness.rs`, `wavetable/leveling.rs`, `wavetable/levels.rs`;
+  plans/synth-polish.md, P.3). At the same peak a saw sounds about 14 dB louder than a sine around middle C: its energy is
+  spread over many critical bands, and loudness sums across them (Zwicker & Fastl, *Psychoacoustics*, ch. 8). An energy or
+  K-weighted meter misses this and ranks the saw *below* the sine, so the rule uses the loudness of ISO 532-1:2017 for
+  stationary sounds (Zwicker's method, free field), our own implementation, which gives the standard's test signal 1
+  (83.296 sone) to within 0.001. Each table has a *gain*, kept beside its samples: its harmonics at the note it serves (its
+  *reference note*, the geometric middle of its range at a reference rate of 48 kHz) are summed into one-third-octave bands
+  at a listening level where a full-scale sine is 70 dB SPL, and the gain that gives it the loudness of a full-scale sine
+  at that note is found by bisection. The gain never takes a table above a peak of 1, so the sine (gain exactly 1) is the
+  loudest any table can be and the brighter shapes come down, by about 14 dB for a saw at middle C and more in the bass,
+  where a sine is barely audible; at the top a table with few harmonics may stay a little quieter. A table played above
+  12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics all lie past it), have a gain of 1.
+
+  A voice reads its shapes with their gains **at its own pitch**, interpolated in log frequency between the reference notes
+  on either side and followed every four samples, so its level is smooth as the pitch glides or wavers. A gain in the
+  samples would step at every switch of table instead, by up to about 1.5 dB a table for a saw in the bass. The table read
+  is chosen for the note's highest reach and at the synth's own rate, so it may be brighter than the two the gain comes
+  from (above 48 kHz it also holds harmonics past hearing); each table keeps its ceiling, one over its peak, and a read
+  takes the smaller of the gain and the ceiling, so no table is read past 1 at any pitch or rate. Each frame of a
+  morph or family is read with its own gain; the pulse, read from the saw's table, takes the square's; a family not built
+  yet sounds as the classic shapes, with their gains. The sound editor's drawing reads the tables without gains, so it
+  shows the shape at full height. The default master gain makes up the saw's cut at middle C (`WAVETABLE_MAKE_UP_DB`,
+  13.47 dB), so a saw at middle C plays at the level of an unleveled saw and a sine that much louder. With it a four-voice
+  chord of the default patch at velocity 0.8 peaks at about 0.7 to 0.8, under the limiter's 0.9; denser textures, and the
+  presets that sit above the others' loudness, reach the limiter. The FM pair has no tables to level; its output is lowered
+  by the same make-up, so its level does not depend on it.
 
   **Each table is one inverse FFT** (`wavetable/synthesis.rs`, plans/piano-voice.md, V.4): the spectrum's amplitude for each
   harmonic times the kernel's weight for the table's highest harmonic, at that harmonic's bin of a 4,096-point transform
   whose imaginary part is the sine series. The transform is linear, so this is the same table as summing the sines (a test
   holds it within 1e-9 for random spectra and every kernel; the tables, within 1e-6 of the old sum), crossfading two tables
   of one highest harmonic is exactly the table of the interpolated spectrum, and every spectrum shares the phase of a sine
-  series. A table costs about 36 µs; the whole build, 112 tables, about 4 ms for every kernel.
+  series. A table costs about 36 µs and its loudness search about 90 µs; the whole build, 112 tables, about 14 ms for every
+  kernel.
 
-  The kernel is global, not per voice. Dirichlet is the default and today's sound (to within a millionth: the golden audio is
-  unchanged within its tolerance). Another kernel is built in the spare table set a few rows per render call
+  The kernel is global, not per voice. Dirichlet is the default: the plain truncated sum, which its tables match to within
+  a millionth. Another kernel is built in the spare table set a few rows per render call
   (`BUILD_ROWS_PER_RENDER`, a row being one table's transform or its scaling: 224 rows, about 0.15 s at 48 kHz), then the
   voices crossfade to it over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C
   ABI sets it by number (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels

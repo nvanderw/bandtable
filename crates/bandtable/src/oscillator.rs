@@ -2,7 +2,7 @@
 //! morphing between the shapes (like the TS `getBlendedSample`).
 
 use crate::cast::{floor_index, index_to_f64, narrow};
-use crate::wavetable::{Fade, Shape, TABLE_SIZE, WaveFamily, Wavetables};
+use crate::wavetable::{Fade, Level, Shape, TABLE_SIZE, WaveFamily, Wavetables};
 
 /// The highest morph position: 0 is a sine, 1 a triangle, 2 a square, 3 a saw.
 pub(crate) const MAX_MORPH: f32 = 3.0;
@@ -121,7 +121,8 @@ fn pulse_sample(tables: &Wavetables, table_index: usize, width: f32, phase: f64)
     to_square * difference / (2.0 * width.max(1.0 - width))
 }
 
-/// What an oscillator reads: where in which family of wave frames, and the pulse's width.
+/// What an oscillator reads: where in which family of wave frames, the pulse's width, and the
+/// pitch whose loudness gains the frames are read with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wave {
     /// The wavetable position, 0 to [`MAX_MORPH`], spread over the family's frames.
@@ -129,17 +130,39 @@ pub(crate) struct Wave {
     /// The pulse width, for the classic square (a width of one half is the square itself).
     pub(crate) width: f32,
     pub(crate) family: WaveFamily,
+    /// Where the note's pitch falls among the tables' reference notes, so each frame is read with its
+    /// gain there (plans/synth-polish.md, P.3); `None` reads the frames as they are stored, as the
+    /// sound editor's drawing of the wave does.
+    level: Option<Level>,
 }
 
 impl Wave {
-    /// Position `morph` of `family`, the classic square a pulse of `width`.
+    /// Position `morph` of `family`, the classic square a pulse of `width`, read as stored.
     pub(crate) const fn new(family: WaveFamily, morph: f32, width: f32) -> Self {
-        Self { morph, width, family }
+        Self {
+            morph,
+            width,
+            family,
+            level: None,
+        }
     }
 
-    /// The classic shapes at `morph`, the square a pulse of `width`.
+    /// The classic shapes at `morph`, the square a pulse of `width`, read as stored.
     pub(crate) const fn classic(morph: f32, width: f32) -> Self {
         Self::new(WaveFamily::Classic, morph, width)
+    }
+
+    /// The same wave read with each frame's loudness gain at `level`.
+    pub(crate) const fn at(self, level: Level) -> Self {
+        Self {
+            level: Some(level),
+            ..self
+        }
+    }
+
+    /// The gain table `read` of frame `frame` of `family` is read with.
+    fn gain(&self, tables: &Wavetables, frame: (WaveFamily, usize), read: usize) -> f32 {
+        self.level.map_or(1.0, |level| tables.levels().gain(frame, level, read))
     }
 }
 
@@ -154,7 +177,10 @@ fn family_sample(tables: &Wavetables, table_index: usize, wave: Wave, phase: f64
     let position = wave.morph.clamp(0.0, MAX_MORPH) / MAX_MORPH * narrow(index_to_f64(last));
     let lower = floor_index(f64::from(position)).min(last.saturating_sub(1));
     let weight = position - narrow(index_to_f64(lower));
-    let at = |frame: usize| lookup(tables.frame_table(wave.family, frame, table_index), phase);
+    let at = |frame: usize| {
+        lookup(tables.frame_table(wave.family, frame, table_index), phase)
+            * wave.gain(tables, (wave.family, frame), table_index)
+    };
     let first = at(lower);
     Some(first + (at(lower.saturating_add(1)) - first) * weight)
 }
@@ -172,12 +198,15 @@ pub(crate) fn morphed_sample(tables: &Wavetables, table_index: usize, wave: Wave
     let lower = floor_index(f64::from(position)).min(2);
     let weight = position - narrow(index_to_f64(lower));
     let shape_at = |offset: usize| Shape::ALL.get(lower.saturating_add(offset)).copied().unwrap_or(Shape::Saw);
+    // The classic family's frames are its shapes, also for a family not built yet; a pulse is read
+    // with the square's gain.
     let read = |shape: Shape| {
-        if shape == Shape::Square && (width - SQUARE_WIDTH).abs() > PULSE_EPSILON {
+        let sample = if shape == Shape::Square && (width - SQUARE_WIDTH).abs() > PULSE_EPSILON {
             pulse_sample(tables, table_index, width, phase)
         } else {
             lookup(tables.table(shape, table_index), phase)
-        }
+        };
+        sample * wave.gain(tables, (WaveFamily::Classic, shape.position()), table_index)
     };
     let first = read(shape_at(0));
     let second = read(shape_at(1));
@@ -229,6 +258,23 @@ mod tests {
         // Out-of-range positions clamp to the ends.
         assert!((at(-4.0) - at(0.0)).abs() < 1e-9);
         assert!((at(9.0) - at(3.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_wave_at_a_level_is_read_with_each_shape_s_gain_there() {
+        let tables = Wavetables::default();
+        let level = tables.levels().level_at(110.0);
+        let (index, phase) = (20, 0.3);
+        let gain = |shape: Shape| tables.levels().gain((WaveFamily::Classic, shape.position()), level, index);
+        let stored = |morph| morphed_sample(&tables, index, Wave::classic(morph, SQUARE_WIDTH), phase);
+        let read = |morph| morphed_sample(&tables, index, Wave::classic(morph, SQUARE_WIDTH).at(level), phase);
+        assert!(gain(Shape::Saw) < 0.5 && gain(Shape::Sine).to_bits() == 1.0_f32.to_bits());
+        assert!((read(3.0) - stored(3.0) * gain(Shape::Saw)).abs() < 1e-6);
+        let (triangle, square) = (stored(1.0) * gain(Shape::Triangle), stored(2.0) * gain(Shape::Square));
+        assert!((read(1.5) - triangle.midpoint(square)).abs() < 1e-6);
+        // A family not built yet sounds as the classic shapes, with their gains.
+        let sync = Wave::new(WaveFamily::Sync, 3.0, SQUARE_WIDTH).at(level);
+        assert_eq!(morphed_sample(&tables, index, sync, phase).to_bits(), read(3.0).to_bits());
     }
 
     /// A phase from a number of thousandths of a cycle.

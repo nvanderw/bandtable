@@ -2,10 +2,13 @@
 
 use core::fmt;
 
+use libm::pow;
+
+use crate::cast::narrow;
 use crate::event_queue::{EventKind, NoteKey, SynthEvent};
 use crate::patch::{Patch, PatchId};
 use crate::voice_config::VoiceConfig;
-use crate::wavetable::Kernel;
+use crate::wavetable::{Kernel, WAVETABLE_MAKE_UP_DB};
 
 /// Lowest supported audio sample rate in hertz. Keeps reverb delay lines and damping filters well
 /// away from underflow (`low + high > 0`).
@@ -14,6 +17,11 @@ pub const MIN_SAMPLE_RATE: f32 = 1_000.0;
 /// Highest supported audio sample rate in hertz. Covers standard and high-rate PCM while bounding
 /// startup delay-line allocations.
 pub const MAX_SAMPLE_RATE: f32 = 768_000.0;
+
+/// The master gain an unleveled saw at middle C would be mixed at; the default is this raised by the
+/// make-up for the tables' loudness gains (plans/synth-polish.md, P.3), so a saw at middle C plays at
+/// it, and a sine, whose gain is 1, that much louder.
+const BASE_MASTER_GAIN: f64 = 0.15;
 
 /// How a synth is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,7 +48,7 @@ impl Default for SynthConfig {
         Self {
             voices: 24,
             queue_capacity: 8192,
-            master_gain: 0.15,
+            master_gain: narrow(BASE_MASTER_GAIN * pow(10.0, WAVETABLE_MAKE_UP_DB / 20.0)),
             voice: VoiceConfig::default(),
             kernel: Kernel::default(),
             seed: 0x5EED_0001,

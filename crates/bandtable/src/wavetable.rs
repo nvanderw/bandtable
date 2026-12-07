@@ -11,8 +11,11 @@
 //!   images are about 36 dB below it. So no table holds a harmonic above `N/8` = 512.
 //!
 //! **Summation kernels** (plans/archive/player.md, P.13) choose how much of each harmonic a table keeps;
-//! see [`Kernel`]. Every kernel obeys both limits and the peak rule below, and keeps the
-//! fundamental at weight 1.
+//! see [`Kernel`]. Every kernel obeys both limits, and keeps the fundamental at weight 1.
+//!
+//! **Equal loudness** (plans/synth-polish.md, P.3): every table has a gain that brings it to the
+//! loudness of the sine at the notes it serves, by ISO 532-1, and never past a peak of 1; a note reads
+//! its shape's gain at its own pitch (docs/synth.md).
 //!
 //! There are 28 tables per shape, with highest harmonics spaced in thirds of an octave from 1 to
 //! 512. Indexing tables by *highest* harmonic rather than harmonic count keeps odd-harmonic shapes
@@ -21,11 +24,16 @@
 mod builder;
 mod families;
 mod kernel;
+mod leveling;
+mod levels;
+mod loudness;
 mod synthesis;
 mod tables;
 
 pub(crate) use builder::TableBuilder;
 pub use families::WaveFamily;
 pub use kernel::Kernel;
+pub(crate) use leveling::WAVETABLE_MAKE_UP_DB;
+pub(crate) use levels::Level;
 pub(crate) use tables::{Fade, TableSet};
 pub use tables::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

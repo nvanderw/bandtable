@@ -1,0 +1,3 @@
+# Shrunk failing cases for `leveled_read_within_one`. Committed on purpose: each line is replayed
+# before any random case. See mt-proptest.
+0 1 2 3138

@@ -12,10 +12,12 @@
 //! the frequency the voice sounds now: low notes keep their whole index, high notes lose brightness
 //! instead of aliasing.
 
-use libm::cbrtf;
+use libm::{cbrtf, pow};
 
+use crate::cast::narrow;
 use crate::finish::mix_fm;
 use crate::oscillator::lookup;
+use crate::wavetable::WAVETABLE_MAKE_UP_DB;
 
 /// The highest frequency a sideband may reach, as a share of the sample rate (Nyquist is 0.5).
 const LIMIT_SHARE: f32 = 0.45;
@@ -72,16 +74,20 @@ pub(crate) struct Fm {
     /// The index in use: the wanted one, capped.
     index: f32,
     sample_rate: f32,
+    /// The pair's level against the wavetables': it cancels the master gain's make-up for their
+    /// loudness gains, which do not apply to FM, so an FM voice's level does not depend on it.
+    gain: f32,
 }
 
 impl Fm {
-    pub(crate) const fn new(sample_rate: f32) -> Self {
+    pub(crate) fn new(sample_rate: f32) -> Self {
         Self {
             carrier: 0.0,
             modulator: 0.0,
             step: 0.0,
             index: 0.0,
             sample_rate,
+            gain: narrow(pow(10.0, -WAVETABLE_MAKE_UP_DB / 20.0)),
         }
     }
 
@@ -114,7 +120,8 @@ impl Fm {
         if level <= 0.0 {
             return [left, right];
         }
-        mix_fm([left, right], level.min(1.0), self.next(sine, ratio))
+        let sample = self.next(sine, ratio) * self.gain;
+        mix_fm([left, right], level.min(1.0), sample)
     }
 
     /// The next sample, −1 to 1, from the shared sine table.
