@@ -40,6 +40,11 @@ never closed.
 - [ ] The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop while
       notes sound leave nothing sounding. Not done yet; the owner's stuck note may come from there or from a cause the
       property cannot reach, so the owner listens again before this step is called done.
+- [ ] **A second cause, found by `cargo xtask soak`** (round 1): `no_stuck_notes_with_edits` fails at random case 2716
+      of 4096 (3 voices, 19 notes on four patches, 5 edits), so a voice stays held or the output does not fall silent
+      after edits while notes sound. The shrinker ran out of budget at that size. Replay with
+      `MT_PROP_SEED=0 MT_PROP_CASES=4096 cargo test -p mt-synth --test no_stuck_notes`; the run saves the shrunk choices to
+      `tests/regressions/no_stuck_notes_with_edits.txt`, which is kept out of the committed file until the fix.
 
 Also fixed on the way: an envelope switched off while it released started its release again at every edit of the patch
 (`Movers::adopt`), so a knob dragged during a long release kept it going; it now keeps its slope.
@@ -88,6 +93,17 @@ and at Nyquist, so the cause is not yet known.
 - [ ] Fix it, or limit the ratio the settings accept if the one-pole filter cannot do better, with the owner's choice.
 - [ ] Put the choices above back in `crates/mt-synth/tests/regressions/reverb_any_settings_decay.txt`, and pass a deep run
       (`MT_PROP_CASES=4096`) of the property.
+
+## P.7 A hard-panned unison copy gets a tiny negative gain
+
+Found by `cargo xtask soak` (round 1, case 3200 of
+`every_copy_has_constant_power_and_a_spread_of_zero_puts_them_all_in_the_middle`, counterexample `(2, 1000)`: two copies,
+spread 1.0; replay with `MT_PROP_SEED=0 MT_PROP_CASES=4096`). The copy at the right edge has the angle `(1 + 1) × π/4`, which
+in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a polarity flip about 147 dB
+down. Inaudible, but the constant-power balance says both gains are ≥ 0.
+
+- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and keep the shrunk
+      case the replay saves in `crates/mt-synth/tests/regressions/unison_gains.txt`.
 
 ## Acceptance
 
