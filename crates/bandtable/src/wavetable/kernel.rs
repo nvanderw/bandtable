@@ -1,4 +1,4 @@
-//! Summation kernels: how much of each harmonic a wavetable keeps (plans/player.md, P.13).
+//! Summation kernels: how much of each harmonic a wavetable keeps (plans/archive/player.md, P.13).
 //!
 //! A table cut off at its highest harmonic `M` is the ideal waveform convolved with the Dirichlet
 //! kernel, which overshoots a jump by about 9 % (the Gibbs phenomenon). A summation kernel

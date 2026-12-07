@@ -131,7 +131,7 @@ impl Adsr {
         }
     }
 
-    /// Takes new times and a new sustain level, from the next stage on (plans/player.md, P.7).
+    /// Takes new times and a new sustain level, from the next stage on (plans/archive/player.md, P.7).
     ///
     /// A running attack or release keeps its slope; the next stage uses the new times. A held
     /// note does not jump to a new sustain level: it glides there over the decay time, as a decay

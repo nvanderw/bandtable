@@ -1,4 +1,4 @@
-//! The synth as a C ABI for the browser's `AudioWorklet` (plans/phase-0.md, 0.10).
+//! The synth as a C ABI for the browser's `AudioWorklet` (plans/archive/phase-0.md, 0.10).
 //!
 //! Layering (docs/workspace.md): depends only on `mt-synth`. The logic (seconds to frames, status
 //! codes, the fixed render buffer) is in the safe [`engine`] module and is tested natively; the

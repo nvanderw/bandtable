@@ -21,7 +21,7 @@ pub const RENDER_QUANTUM: usize = 128;
 ///
 /// The loader refuses a module with another version, so a page and a module built from different
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
-/// (plans/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
+/// (plans/archive/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
 /// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8). Version 5:
 /// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13). Version 6: choice settings
 /// and the envelope curves (piano-voice V.3). Version 7: the filter's settings and

@@ -1,4 +1,4 @@
-//! Builds the wavetables of one kernel in bounded steps (plans/player.md, P.13).
+//! Builds the wavetables of one kernel in bounded steps (plans/archive/player.md, P.13).
 //!
 //! Each table is one inverse FFT of its shape's spectrum, weighted by the kernel
 //! (`synthesis.rs`, plans/piano-voice.md, V.4). A [`TableBuilder`] does the work of a kernel as a

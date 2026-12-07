@@ -1,4 +1,4 @@
-//! Alias-spectrum tests (plans/phase-0.md, 0.9): render steady tones through the whole synth and
+//! Alias-spectrum tests (plans/archive/phase-0.md, 0.9): render steady tones through the whole synth and
 //! check in the frequency domain that nothing but the tone's own harmonics is audible.
 //!
 //! The spectrum uses a 4-term Blackman–Harris window (sidelobes below −92 dB), so leakage of a
@@ -126,7 +126,7 @@ mod tests {
         (20.0 * (worst / loudest).log10(), real(worst_bin) / bins_per_hz)
     }
 
-    /// Checks the tone under every summation kernel (plans/player.md, P.13): the output Nyquist
+    /// Checks the tone under every summation kernel (plans/archive/player.md, P.13): the output Nyquist
     /// limit holds for each. `frequencies_hz` are the pitches the voice sounds.
     fn check_voice(frequency_hz: f32, voice: &VoiceConfig, frequencies_hz: &[f64]) {
         for kernel in Kernel::ALL {

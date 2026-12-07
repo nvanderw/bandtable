@@ -10,7 +10,7 @@
 //!   `k·N ± h`, attenuated by about `(h/N)²`. At `h = N/8` there are 8 samples per cycle and the
 //!   images are about 36 dB below it. So no table holds a harmonic above `N/8` = 512.
 //!
-//! **Summation kernels** (plans/player.md, P.13) choose how much of each harmonic a table keeps;
+//! **Summation kernels** (plans/archive/player.md, P.13) choose how much of each harmonic a table keeps;
 //! see [`Kernel`]. Every kernel obeys both limits and the peak rule below, and keeps the
 //! fundamental at weight 1.
 //!

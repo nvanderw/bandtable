@@ -83,7 +83,7 @@ A sine peaks at 1 as every shape does, but sounds much quieter than a square or 
 
 ## P.6 The reverb decays too slowly when its two decay times differ greatly
 
-Found by the reverb property `any_settings_stay_finite_and_die_away` at 2048 cases per property (plans/test-speed.md,
+Found by the reverb property `any_settings_stay_finite_and_die_away` at 2048 cases per property (plans/archive/test-speed.md,
 the deep run). With low decay 6.31 s, high decay 0.1 s, size 1.37, pre-delay 0.04 s and level 0.33 (choices
 `0 85 159 0 102 222`), the tail of a burst falls only 60.0 dB in twice the low decay time, where about 120 dB is expected:
 the room rings about twice as long as it was set to. The one-pole loop filter in `Reverb::tune` has the right gain at DC

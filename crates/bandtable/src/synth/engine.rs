@@ -100,7 +100,7 @@ impl Synth {
         self.kernels.active()
     }
 
-    /// Asks for another summation kernel (plans/player.md, P.13). The tables are built in the
+    /// Asks for another summation kernel (plans/archive/player.md, P.13). The tables are built in the
     /// background of the next render calls ([`super::BUILD_ROWS_PER_RENDER`] rows each), then the
     /// sound crossfades to them over 5 ms; [`Synth::kernel`] reports the switch when it is done. A
     /// request made during a build starts the build again. Allocates nothing.
@@ -120,7 +120,7 @@ impl Synth {
         self.reverb.settings()
     }
 
-    /// Changes the reverb (plans/player.md, P.8). Switching it on or off ramps in about 50 ms;
+    /// Changes the reverb (plans/archive/player.md, P.8). Switching it on or off ramps in about 50 ms;
     /// a new size clears its tail. Allocates nothing.
     ///
     /// # Errors

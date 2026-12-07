@@ -1,5 +1,5 @@
 //! Named starting points for a patch's sound. Each is a whole [`VoiceConfig`] inside every range
-//! of the parameter table; the page offers them in each voice's menu (plans/player.md, P.7).
+//! of the parameter table; the page offers them in each voice's menu (plans/archive/player.md, P.7).
 //!
 //! They are named after the family of sound they resemble: a single wavetable voice can only
 //! suggest a flute or a reed, not imitate one. Each is one envelope routed to the level and to the

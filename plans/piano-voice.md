@@ -30,7 +30,7 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
 
 - **Stretch belongs to the instrument, not the temperament.** It is a synth patch setting computed from the frequency the
   synth receives, never a change to `mt-core::tuning`, whose law that octaves are exactly 2:1 in every temperament stays
-  (plans/player.md, P.11). A piano tuned in meantone still has wide octaves.
+  (plans/archive/player.md, P.11). A piano tuned in meantone still has wide octaves.
 
 - **Measure what can be measured; search only the rest.** One fitted curve, B for every key, drives both settings. The stretch
   is derived from B by a tuning rule, not read off the Railsback chart; the recorded piano's own fundamentals check the

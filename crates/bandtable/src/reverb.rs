@@ -1,5 +1,5 @@
 //! A stereo reverberator: a feedback delay network after Jot and Chaigne (1991), with pre-delay
-//! and early reflections (plans/player.md, P.8).
+//! and early reflections (plans/archive/player.md, P.8).
 //!
 //! **The late tail.** Eight delay lines of mutually prime lengths feed back into each other
 //! through a Householder matrix `A = I − (2/N)·11ᵀ`, which is orthogonal (so the loop alone

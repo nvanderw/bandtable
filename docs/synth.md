@@ -148,11 +148,11 @@ The rules for `mt-synth` and everything on the audio render path.
 - Rendering is deterministic for a given event list, sample rate and seed. Golden-audio tests compare against reference buffers
   with a tolerance, never bit-exact float equality across platforms.
 
-- **A summation kernel weights the harmonics of every table** (`mt-synth/src/wavetable/kernel`, plans/player.md, P.13). A table
-  cut off at harmonic M is the ideal waveform convolved with the Dirichlet kernel, which rings at a jump (the Gibbs phenomenon,
-  about 18 % of the half-height of a square). A tapering kernel (Fejér, Lanczos σ, raised cosine, Jackson, Gaussian) weights
-  harmonic h by w(h) instead, reaching 0 at the first harmonic the table leaves out. Table invariants, all property-tested for
-  every kernel:
+- **A summation kernel weights the harmonics of every table** (`mt-synth/src/wavetable/kernel`, plans/archive/player.md, P.13).
+  A table cut off at harmonic M is the ideal waveform convolved with the Dirichlet kernel, which rings at a jump (the Gibbs
+  phenomenon, about 18 % of the half-height of a square). A tapering kernel (Fejér, Lanczos σ, raised cosine, Jackson,
+  Gaussian) weights harmonic h by w(h) instead, reaching 0 at the first harmonic the table leaves out. Table invariants, all
+  property-tested for every kernel:
   - the weight is divided by w(1), so harmonic 1 has weight 1: the fundamental keeps its Dirichlet level, a sine is identical
     under every kernel, and high notes do not lose 3 to 6 dB;
   - 0 ≤ w ≤ 1 and w does not increase with h;
@@ -185,4 +185,4 @@ The rules for `mt-synth` and everything on the audio render path.
     original TS synth.
   - Table: an N-sample table holds no harmonic above N/8. A table can represent at most N/2 harmonics. At N/8 there are at
     least 8 samples per cycle of the highest harmonic. Linear interpolation's images of that harmonic are then about 36 dB
-    below it ([plans/phase-0.md](../plans/phase-0.md), 0.9).
+    below it ([plans/archive/phase-0.md](../plans/archive/phase-0.md), 0.9).

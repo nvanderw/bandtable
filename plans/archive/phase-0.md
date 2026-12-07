@@ -1,17 +1,17 @@
 # Phase 0 plan: workspace, IR, importers, synth port, piano roll
 
-> **Parent:** [META-PLAN.md §8, Phase 0](../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) · **Index:**
-> [plans/README.md](README.md) **Status:** Done (all 13 steps; the manual browser check of 0.12 was completed by the owner) ·
-> **Last updated:** 2026-11-27
+> **Parent:** [META-PLAN.md §8, Phase 0](../../META-PLAN.md#8-roadmap-each-phase-ends-on-a-measurable-exit-criterion) ·
+> **Index:** [plans/README.md](../README.md) **Status:** Done (all 13 steps; the manual browser check of 0.12 was completed by
+> the owner) · **Last updated:** 2026-11-27
 
 **Exit criterion:** any Bach chorale loads, displays and plays.
 
 ## How to work through this plan
 
 - Each step is one commit on `main`, made after `cargo xtask check` passes
-  ([docs/build-and-check.md](../docs/build-and-check.md)).
-- That commit ticks the step's boxes and updates the status line above and [plans/README.md](README.md)
-  ([docs/git-workflow.md](../docs/git-workflow.md)).
+  ([docs/build-and-check.md](../../docs/build-and-check.md)).
+- That commit ticks the step's boxes and updates the status line above and [plans/README.md](../README.md)
+  ([docs/git-workflow.md](../../docs/git-workflow.md)).
 - If a step grows too big for its section, split it into a subplan under `plans/phase-0/`.
 
 Type and module names are proposals. Change them freely, but keep the invariants, and update this plan when you do.
@@ -43,8 +43,8 @@ The synth track (0.9–0.10) depends only on 0.1, so it can be done in parallel 
 
 ## Module layout (by feature)
 
-Each directory is a feature module with a `mod.rs` ([docs/code-style.md](../docs/code-style.md)). This is the target layout at
-the end of Phase 0. Each step creates its part.
+Each directory is a feature module with a `mod.rs` ([docs/code-style.md](../../docs/code-style.md)). This is the target layout
+at the end of Phase 0. Each step creates its part.
 
 ```text
 Cargo.toml  rust-toolchain.toml  clippy.toml  rustfmt.toml  deny.toml  .cargo/config.toml
@@ -80,7 +80,7 @@ fuzz/                 fuzz_targets/ (outside the workspace; needs nightly)
   - Each starts with a module doc comment stating its responsibility and the crates it may depend on (docs/workspace.md).
   - Phase 1+ crates are not created yet.
 
-**Lint and format configuration** ([docs/linting.md](../docs/linting.md))
+**Lint and format configuration** ([docs/linting.md](../../docs/linting.md))
 
 - `[workspace.lints]` holds the full rustc and clippy list. Every crate has `[lints] workspace = true`.
 - `clippy.toml`: the `allow-unwrap-in-tests`, `allow-expect-in-tests`, `allow-panic-in-tests` and
@@ -986,8 +986,8 @@ Directory: `web/`. Stack: Vite + TypeScript, no framework, organized by feature.
 - The page is always opened as `http://localhost:<port>`. That is a secure context, which AudioWorklet requires.
 - The attribution from `ScoreView` is always visible under the piano roll.
 
-**Tooling** ([docs/linting.md](../docs/linting.md)). Every tool below is an npm package. The TypeScript toolchain is approved
-(docs/dependencies.md), and it is used in `web/` only.
+**Tooling** ([docs/linting.md](../../docs/linting.md)). Every tool below is an npm package. The TypeScript toolchain is
+approved (docs/dependencies.md), and it is used in `web/` only.
 
 - The strict `tsconfig.json` flags.
 - ESLint flat config (`strictTypeChecked`, `stylisticTypeChecked`), with warnings as errors.
@@ -1069,8 +1069,8 @@ records the error counts before and after.
 - [x] `mt-cli check data/bach-370-chorales/kern` reports 370 of 370 OK, with zero errors.
 - [x] Every bug found has a regression fixture of our own.
 - [x] The README's status and getting-started sections are updated.
-- [x] The exit criterion is met, Phase 0 is ticked in [plans/README.md](README.md), and "Current state" moves to Phase 1. (The
-      manual browser check of 0.12 was completed by the owner on 2026-11-27.)
+- [x] The exit criterion is met, Phase 0 is ticked in [plans/README.md](../README.md), and "Current state" moves to Phase 1.
+      (The manual browser check of 0.12 was completed by the owner on 2026-11-27.)
 
 ### Findings of the exit check (2026-11-25)
 

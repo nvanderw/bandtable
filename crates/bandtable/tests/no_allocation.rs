@@ -107,7 +107,7 @@ mod tests {
         synth.set_patch(PatchId::new(1).unwrap(), changed).unwrap();
     }
 
-    /// Building another kernel's tables and crossfading to them (plans/player.md, P.13) happen
+    /// Building another kernel's tables and crossfading to them (plans/archive/player.md, P.13) happen
     /// in render calls, so they must not allocate either.
     #[test]
     fn a_kernel_switch_allocates_nothing() {

@@ -1,6 +1,6 @@
 // Which notes to hand the synth next. The synth's event queue has a fixed capacity (it never
 // allocates while rendering, docs/synth.md), so a piece is fed to it a window at a time instead of
-// all at once (plans/player.md, P.4). Plain logic over plain data, with no browser API.
+// all at once (plans/archive/player.md, P.4). Plain logic over plain data, with no browser API.
 
 import { type NoteView } from "../generated/wire.ts";
 

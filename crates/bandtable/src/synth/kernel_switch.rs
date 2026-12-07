@@ -1,4 +1,4 @@
-//! Background wavetable kernel builder and click-free crossfade state machine (plans/player.md,
+//! Background wavetable kernel builder and click-free crossfade state machine (plans/archive/player.md,
 //! P.13).
 
 use crate::cast::{index_to_f64, narrow, seconds_to_frames};

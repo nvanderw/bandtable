@@ -3,7 +3,7 @@
 //!
 //! A voice plays its note with the settings of the note's patch, read from the synth's patch
 //! table while it renders, so a patch changed while the note sounds is heard at once
-//! (plans/player.md, P.7):
+//! (plans/archive/player.md, P.7):
 //!
 //! - the wavetable position, the level and the other plain settings glide to their new values
 //!   over about [`SMOOTHING_SECONDS`], so a slider never clicks;

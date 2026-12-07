@@ -1,4 +1,4 @@
-//! Patches: the per-sound settings a note is played with (plans/player.md, P.6 and P.7).
+//! Patches: the per-sound settings a note is played with (plans/archive/player.md, P.6 and P.7).
 //!
 //! The synth holds a fixed table of [`PATCH_COUNT`] patches, allocated in `Synth::new`, and each
 //! note names one ([`PatchId`]). A host gives each musical voice its own patch, so voices can be

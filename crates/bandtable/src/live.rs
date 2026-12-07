@@ -1,5 +1,5 @@
 //! The settings a voice plays with now, gliding toward its patch's over about
-//! `SMOOTHING_SECONDS`, so a control never clicks (plans/player.md, P.7).
+//! `SMOOTHING_SECONDS`, so a control never clicks (plans/archive/player.md, P.7).
 
 use crate::voice_config::VoiceConfig;
 

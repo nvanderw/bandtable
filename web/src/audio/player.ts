@@ -1,4 +1,4 @@
-// One playback: a piece fed to the synth a window at a time while it renders (plans/player.md,
+// One playback: a piece fed to the synth a window at a time while it renders (plans/archive/player.md,
 // P.4). The synth's queue holds a few thousand events and never grows, so scheduling a whole long
 // piece at once would refuse its later notes; scheduling a few seconds ahead never does.
 //

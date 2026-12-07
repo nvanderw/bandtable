@@ -1,6 +1,6 @@
 # Player track: a piano roll that is good to listen with
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
+> **Parent:** [plans/README.md, "Side tracks"](../README.md#phases) · **Index:** [plans/README.md](../README.md)
 > **Status:** Done, except the checks by ear (P.7, P.8, P.11, P.13), which wait for the owner · **Last updated:** 2026-11-27
 
 This track carries out the five requests in `FEATURE-REQUESTS.md`, fixes the player bugs found while planning them, and adds
@@ -21,8 +21,8 @@ of 0.12.
 ## How to work through this plan
 
 - One commit per step on `main`, after `cargo fmt --all` and `cargo xtask check` pass
-  ([docs/build-and-check.md](../docs/build-and-check.md)). The commit ticks the step's boxes and updates this status line and
-  [plans/README.md](README.md) ([docs/git-workflow.md](../docs/git-workflow.md)).
+  ([docs/build-and-check.md](../../docs/build-and-check.md)). The commit ticks the step's boxes and updates this status line
+  and [plans/README.md](../README.md) ([docs/git-workflow.md](../../docs/git-workflow.md)).
 - No dependency is added besides `@playwright/test`.
 - Every step that changes what is heard or seen adds end-to-end tests to `web/e2e/` (see "Testing strategy"). Listening by ear
   is still a person's job, and the plan says where.

@@ -272,8 +272,8 @@ after the oscillator.
   converted to frequency once per sample, then clamped to [20 Hz, 0.45 × sample rate]. The coefficient (a tangent) is either
   computed per sample with a rational approximation or every 16 samples and interpolated; the step measures both and keeps
   the cheaper one that passes the properties.
-- Key tracking uses the frequency the synth receives, not a MIDI number, so it respects every temperament (plans/player.md,
-  P.11).
+- Key tracking uses the frequency the synth receives, not a MIDI number, so it respects every temperament
+  (plans/archive/player.md, P.11).
 - **In the editor:** a Filter module with the mode as a segmented control, four knobs, the filter's ADSR editor with its depth
   knob, and a drawing of the magnitude response at the current settings. The response is computed in Rust (a new export,
   `synth_filter_response`, like `synth_wave_preview`), because the page holds no audio logic.

@@ -34,7 +34,7 @@ wrong place. Unlike sharp overtones this is fixable, because it is a matter of o
 
 | Instrument | Overtones | What is hard | Fit with this project |
 |---|---|---|---|
-| **Pipe organ** | Exact harmonics, steady tone | Almost nothing: a puff of noise as a pipe speaks ("chiff"); stops combine by addition (8′ + 4′ + mixtures) | Plays the 370 Bach chorales; the church reverb exists (plans/player.md, P.8); today's Organ and Principal presets are a rough version |
+| **Pipe organ** | Exact harmonics, steady tone | Almost nothing: a puff of noise as a pipe speaks ("chiff"); stops combine by addition (8′ + 4′ + mixtures) | Plays the 370 Bach chorales; the church reverb exists (plans/archive/player.md, P.8); today's Organ and Principal presets are a rough version |
 | **Harpsichord** | Nearly exact: thin, lightly tensioned strings bend easily, so B is far smaller than a piano's | Plucked, so it fades; **no dynamics at all**, so one set of frames per key; a thump when the plectrum falls back | The Baroque keyboard repertoire (WTC, Bach suites, Couperin, Scarlatti) |
 | **Flute, recorder** | Exact; few overtones | Breath noise, vibrato | Solo lines |
 | **Clarinet** | Exact; odd harmonics dominate in the low register | Brighter when louder | Chamber music |

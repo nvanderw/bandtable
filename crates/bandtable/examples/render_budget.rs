@@ -169,7 +169,7 @@ fn filter_cost(synth: &mut Synth, budget: f64) {
 }
 
 /// The worst block while the tables of every tapered kernel are built and crossfaded in, and how
-/// many blocks the switch takes (plans/player.md, P.13).
+/// many blocks the switch takes (plans/archive/player.md, P.13).
 fn switch_cost(synth: &mut Synth, budget: f64) {
     let mut left = [0.0_f32; 128];
     let mut right = [0.0_f32; 128];

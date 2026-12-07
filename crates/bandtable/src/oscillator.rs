@@ -50,7 +50,7 @@ impl Oscillator {
     /// The current sample, without advancing: the shapes at `morph` with the square played as a
     /// pulse of `width`, from table `table_index`. While a kernel switch crossfades, the older
     /// set is read too: the sample is the older set's, moved toward the current set's by the
-    /// fade's weight (plans/player.md, P.13). Only the weight moves, so the difference between the
+    /// fade's weight (plans/archive/player.md, P.13). Only the weight moves, so the difference between the
     /// sets is spread over the fade; the caller advances the fade once per sample.
     pub(crate) fn sample(&self, tables: &Wavetables, fade: Option<&Fade<'_>>, table_index: usize, wave: Wave) -> f32 {
         let current = morphed_sample(tables, table_index, wave, self.phase);

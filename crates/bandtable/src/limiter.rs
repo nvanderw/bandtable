@@ -9,7 +9,7 @@
 //!
 //! **Stereo, linked.** One gain is computed from the louder channel, `x = max(|L|, |R|)`, and
 //! applied to both, so a loud passage on one side cannot pull the image toward the other
-//! (plans/player.md, P.6).
+//! (plans/archive/player.md, P.6).
 //!
 //! **How, for each frame `x`:**
 //! 1. The gain this frame needs: `min(1, THRESHOLD / x)`.

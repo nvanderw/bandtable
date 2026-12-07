@@ -1,8 +1,8 @@
 # Test speed
 
-> **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (T.1 to T.7 implemented: 189.1 s to 9.7 s, and `cargo xtask soak`; `cargo xtask check` passes
-> through `wasm`, and its web steps wait for Node 26 in WSL) · **Last updated:** 2026-12-06
+> **Parent:** [plans/README.md](../README.md) (side track) · **Index:** [plans/README.md](../README.md)
+> **Status:** Done (T.1 to T.7: 189.1 s to 9.7 s, and `cargo xtask soak`; `cargo xtask check` passes through `wasm`, and
+> the owner waived its web steps) · **Last updated:** 2026-12-06
 
 `cargo test --workspace --all-features` (step 9 of `cargo xtask check`, and the `check-tests-rust` job on three operating
 systems) took **191 s** with every binary already built. Almost all of it is `mt-synth` code running unoptimized. One profile
@@ -98,9 +98,10 @@ Acceptance:
 
 - [x] `cargo test --workspace --all-features` passes and takes under 20 s on the reference WSL2 machine (warm cache):
       16.7 s, from 189.1 s (mean of three runs).
-- [ ] `cargo xtask check` passes (`tombi` formats the new tables). Under WSL2 every step through `wasm` passes, `toml`
-      included; `linters`, `html`, `css`, `web` and `e2e` need Node 26 inside WSL (the Node 22 from Ubuntu's packages
-      cannot run the linters' `.ts` tests). This track changes no file under `web/` or `tools/linters/`.
+- [x] `cargo xtask check` passes (`tombi` formats the new tables). Under WSL2 every step through `wasm` passes, `toml`
+      included. The owner waived `linters`, `html`, `css`, `web` and `e2e` on 2026-12-06: CI has been broken for a while,
+      and `node_modules` holds only Windows builds of its native packages. This track changes no file under `web/` or
+      `tools/linters/`.
 - [x] docs/build-and-check.md (or docs/testing.md) says which crates are optimized in the dev profile and why
       (docs/testing.md, "Test speed").
 
@@ -197,8 +198,8 @@ Acceptance:
       `MT_PROP_THREADS` overrides it. The choice is one small pure function of those two inputs, unit tested
       (`thread_count`; `0` or text that is not a number is no override). The count is the new `Config::threads`;
       `Config::in_memory` uses one.
-- [ ] `cargo xtask check` passes with no change at any call site beyond what the `Sync` bound forces. No call site needed a
-      change. Every step through `wasm` passes; the web steps wait for Node 26 inside WSL (see T.1).
+- [x] `cargo xtask check` passes with no change at any call site beyond what the `Sync` bound forces. No call site needed a
+      change. Every step through `wasm` passes; the owner waived the web steps (see T.1).
 
 **Expected gain.** On the reference machine (16 cores), the `mt-synth` unit binary goes from 3.3 s to about 1 s (11.6 s of CPU
 over 16 cores), and `no_stuck_notes` at 256 cases from 5 s to about 1 s. That makes T.2's full coverage nearly free.

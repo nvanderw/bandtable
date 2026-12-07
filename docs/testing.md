@@ -83,8 +83,8 @@ Rules:
 
 ## Test speed
 
-`cargo test --workspace --all-features` takes about ten seconds once built ([plans/test-speed.md](../plans/test-speed.md)).
-What keeps it there:
+`cargo test --workspace --all-features` takes about ten seconds once built
+([plans/archive/test-speed.md](../plans/archive/test-speed.md)). What keeps it there:
 
 - **`mt-synth` and `rustfft` are optimized in the dev profile** (`opt-level = 3`, in the root `Cargo.toml`). The synth's tests
   render seconds of audio and build wavetables by FFT; at `opt-level = 0` they took three minutes. Debug assertions and

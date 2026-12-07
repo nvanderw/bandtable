@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::workspace;
 
-/// The size budget of the module (plans/phase-0.md, 0.10). Tables are generated at startup, not
+/// The size budget of the module (plans/archive/phase-0.md, 0.10). Tables are generated at startup, not
 /// embedded, so the module is code only.
 const BUDGET_BYTES: u64 = 200 * 1024;
 
