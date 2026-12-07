@@ -1,9 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (P.1: two causes in the synth are found and fixed; the page-path check and the owner's listening
-> are open; P.3: every table at the sine's loudness by ISO 532-1, waiting for the owner's listening) · **Last updated:**
-> 2026-12-06
+> **Status:** In progress (step P.2; P.1: two causes in the synth are found and fixed, the page-path check and the owner's
+> listening are open; P.3 done) · **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -144,7 +143,8 @@ The steps:
       96 kHz) the table read with its gain stays within 1; the gain moves less than 0.0025 a cent of pitch; a
       wave at a level is read with each frame's gain; the make-up is pinned to the saw's gain at middle C. The golden audio
       (`chord_progression.f32`, `presets.f32`) is regenerated.
-- [ ] The owner listens: the Wavetable knob at an even level, and Flute and Pure against the bright presets.
+- [x] The owner listens: the Wavetable knob at an even level, and Flute and Pure against the bright presets (2026-12-06:
+      sounds right; the trim of Flute and Pure is in P.4).
 
 ## P.4 Preset tuning
 
