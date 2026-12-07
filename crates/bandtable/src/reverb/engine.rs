@@ -466,12 +466,7 @@ mod tests {
 
     #[test]
     fn any_settings_stay_finite_and_die_away() {
-        let config = mt_proptest::Config {
-            cases: 24,
-            ..mt_proptest::Config::for_crate(env!("CARGO_MANIFEST_DIR"))
-        };
-        mt_proptest::check_with(
-            &config,
+        mt_proptest::check!(
             "reverb_any_settings_decay",
             |source| {
                 REVERB_PARAMS.map(|spec| {

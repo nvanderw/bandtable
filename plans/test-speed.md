@@ -112,6 +112,8 @@ Acceptance:
 - [x] Adds about 4.4 s to the run (measured: 5.0 s for the three properties at opt-level 3). **Owner's choice**: full coverage
       (recommended) or keep 24 cases and the shorter run. Full coverage taken: the run went from 16.7 s to 21.2 s, and T.6
       brings `no_stuck_notes` back to 1.1 s.
+- [x] Added after review: the reverb property `any_settings_stay_finite_and_die_away` (`reverb/engine.rs`) ran 24 cases in
+      every build. It now runs the full count too: 256 cases take 0.20 s on one thread and 0.03 s with T.6.
 
 ## T.3 Split the serial wave-family alias test
 
