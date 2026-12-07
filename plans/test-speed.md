@@ -1,7 +1,7 @@
 # Test speed
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (profiled and proposed; waiting for the owner's choices) · **Last updated:** 2026-12-06
+> **Status:** In progress (T.1 to T.6 implemented; `cargo xtask check` waits for the Python dev tools) · **Last updated:** 2026-12-06
 
 `cargo test --workspace --all-features` (step 9 of `cargo xtask check`, and the `check-tests-rust` job on three operating
 systems) took **191 s** with every binary already built. Almost all of it is `mt-synth` code running unoptimized. One profile
@@ -93,7 +93,8 @@ opt-level = 3
 
 Acceptance:
 
-- [ ] `cargo test --workspace --all-features` passes and takes under 20 s on the reference WSL2 machine (warm cache).
+- [x] `cargo test --workspace --all-features` passes and takes under 20 s on the reference WSL2 machine (warm cache):
+      16.7 s, from 189.1 s (mean of three runs).
 - [ ] `cargo xtask check` passes (`tombi` formats the new tables).
 - [ ] docs/build-and-check.md (or docs/testing.md) says which crates are optimized in the dev profile and why.
 
