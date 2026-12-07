@@ -3,10 +3,19 @@
 //! Runs are deterministic. The seed of a property is a hash of its name, so a failure on one
 //! machine is a failure on every machine. `MT_PROP_SEED` and `MT_PROP_CASES` override the seed and
 //! the case count, to explore further; they never make a green run depend on the environment.
+//!
+//! The random cases run on several threads: by default as many as the machine can run at once,
+//! or `MT_PROP_THREADS` (`1` for a debugger). Case `i` is seeded with `base + i` alone, so no case
+//! depends on another, and the failure reported is the lowest failing case, the same bit for bit as
+//! on one thread. Regression replay and shrinking stay on the calling thread.
 
 use core::fmt;
+use core::num::NonZeroUsize;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 
 use crate::chacha::ChaCha8Rng;
 use crate::regression;
@@ -29,11 +38,23 @@ pub struct Config {
     pub shrink_budget: u32,
     /// Directory holding `<name>.txt` regression files. `None` disables reading and writing.
     pub regression_dir: Option<PathBuf>,
+    /// Threads that run the random cases; one runs them on the calling thread.
+    pub threads: NonZeroUsize,
+}
+
+/// The number of threads for the random cases: a positive `MT_PROP_THREADS` if given, otherwise
+/// what the machine can run at once (it honors CPU affinity and cgroup quotas on Linux), otherwise one.
+fn thread_count(from_env: Option<&str>, available: Option<NonZeroUsize>) -> NonZeroUsize {
+    from_env
+        .and_then(|text| text.parse::<NonZeroUsize>().ok())
+        .or(available)
+        .unwrap_or(NonZeroUsize::MIN)
 }
 
 impl Config {
-    /// The default configuration for a crate: its `tests/regressions/` directory, with `cases`
-    /// and the seed offset overridable through `MT_PROP_CASES` and `MT_PROP_SEED`.
+    /// The default configuration for a crate: its `tests/regressions/` directory, with `cases`,
+    /// the seed offset and the thread count overridable through `MT_PROP_CASES`, `MT_PROP_SEED` and
+    /// `MT_PROP_THREADS`.
     #[must_use]
     pub fn for_crate(manifest_dir: &str) -> Self {
         let from_env = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
@@ -44,10 +65,14 @@ impl Config {
             seed_offset: from_env("MT_PROP_SEED").unwrap_or(0),
             shrink_budget: DEFAULT_SHRINK_BUDGET,
             regression_dir: Some(PathBuf::from(manifest_dir).join("tests").join("regressions")),
+            threads: thread_count(
+                std::env::var("MT_PROP_THREADS").ok().as_deref(),
+                thread::available_parallelism().ok(),
+            ),
         }
     }
 
-    /// No regression files, a fixed case count: for the harness's own tests.
+    /// No regression files, a fixed case count, one thread: for the harness's own tests.
     #[must_use]
     pub const fn in_memory(cases: u32) -> Self {
         Self {
@@ -55,6 +80,7 @@ impl Config {
             seed_offset: 0,
             shrink_budget: DEFAULT_SHRINK_BUDGET,
             regression_dir: None,
+            threads: NonZeroUsize::MIN,
         }
     }
 }
@@ -159,7 +185,57 @@ fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
         .map_or_else(|| "the property panicked".to_owned(), |text| format!("panicked: {text}"))
 }
 
-/// Runs a property. Regression cases come first, then `config.cases` random ones.
+/// The lowest-numbered random case that fails, with its trace.
+///
+/// Workers take case numbers from a shared counter and stop once their number is above the lowest
+/// failure so far. Every case below the final lowest failure was taken (the counter only rises),
+/// was run, and passed, so the answer is the one a serial loop finds first.
+fn lowest_failing_case<T: fmt::Debug, R: Property>(
+    config: &Config,
+    base_seed: u64,
+    generate: &(impl Fn(&mut Source) -> T + Sync),
+    property: &(impl Fn(&T) -> R + Sync),
+) -> Option<(u32, Vec<u64>)> {
+    let next = AtomicU64::new(0);
+    let lowest = Mutex::new(None::<(u32, Vec<u64>)>);
+    let lowest_case = AtomicU64::new(u64::MAX);
+    let work = || {
+        loop {
+            let taken = next.fetch_add(1, Ordering::Relaxed);
+            if taken > lowest_case.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(case) = u32::try_from(taken) else { return };
+            if case >= config.cases {
+                return;
+            }
+            let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(taken));
+            let evaluation = evaluate(Source::random(rng), generate, property);
+            if evaluation.failure.is_none() {
+                continue;
+            }
+            lowest_case.fetch_min(taken, Ordering::Relaxed);
+            // A property's panic is caught in `evaluate`, so no worker panics holding the lock.
+            let mut guard = lowest.lock().unwrap_or_else(PoisonError::into_inner);
+            if guard.as_ref().is_none_or(|(found, _)| case < *found) {
+                *guard = Some((case, evaluation.trace));
+            }
+        }
+    };
+    if config.threads == NonZeroUsize::MIN {
+        work();
+    } else {
+        thread::scope(|scope| {
+            for _ in 0..config.threads.get() {
+                scope.spawn(work);
+            }
+        });
+    }
+    lowest.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs a property. Regression cases come first, then `config.cases` random ones, on
+/// `config.threads` threads.
 ///
 /// # Errors
 ///
@@ -167,8 +243,8 @@ fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
 pub fn run<T: fmt::Debug, R: Property>(
     config: &Config,
     name: &str,
-    generate: impl Fn(&mut Source) -> T,
-    property: impl Fn(&T) -> R,
+    generate: impl Fn(&mut Source) -> T + Sync,
+    property: impl Fn(&T) -> R + Sync,
 ) -> Result<(), Failure> {
     let regression_path = config
         .regression_dir
@@ -191,29 +267,25 @@ pub fn run<T: fmt::Debug, R: Property>(
     }
 
     let base_seed = name_hash(name).wrapping_add(config.seed_offset);
-    for case in 0..config.cases {
-        let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(u64::from(case)));
-        let evaluation = evaluate(Source::random(rng), &generate, &property);
-        if evaluation.failure.is_some() {
-            let shrunk = shrink(evaluation.trace, config.shrink_budget, |candidate| {
-                let replayed = evaluate(Source::replay(candidate.to_vec()), &generate, &property);
-                replayed.failure.map(|_| replayed.trace)
-            });
-            let last = evaluate(Source::replay(shrunk), &generate, &property);
-            if let Some(path) = &regression_path {
-                // A write failure must not hide the property failure it was recording.
-                let _recorded = regression::record(path, name, &last.trace);
-            }
-            return Err(Failure {
-                name: name.to_owned(),
-                counterexample: last.counterexample,
-                message: last.failure.unwrap_or_default(),
-                choices: last.trace,
-                origin: format!("random case {case}"),
-            });
-        }
+    let Some((case, trace)) = lowest_failing_case(config, base_seed, &generate, &property) else {
+        return Ok(());
+    };
+    let shrunk = shrink(trace, config.shrink_budget, |candidate| {
+        let replayed = evaluate(Source::replay(candidate.to_vec()), &generate, &property);
+        replayed.failure.map(|_| replayed.trace)
+    });
+    let last = evaluate(Source::replay(shrunk), &generate, &property);
+    if let Some(path) = &regression_path {
+        // A write failure must not hide the property failure it was recording.
+        let _recorded = regression::record(path, name, &last.trace);
     }
-    Ok(())
+    Err(Failure {
+        name: name.to_owned(),
+        counterexample: last.counterexample,
+        message: last.failure.unwrap_or_default(),
+        choices: last.trace,
+        origin: format!("random case {case}"),
+    })
 }
 
 #[cfg(test)]
@@ -279,6 +351,65 @@ mod tests {
             )
         };
         assert_eq!(attempt(), attempt());
+    }
+
+    #[test]
+    fn many_threads_report_the_same_failure_as_one() {
+        let outer = run(
+            &Config::in_memory(64),
+            "parallel_equals_serial",
+            |source| {
+                let cases = u32::try_from(source.below(301)).unwrap_or(0);
+                let threads = NonZeroUsize::new(source.usize_in(2, 16)).unwrap();
+                (source.i64_in(2, 600), cases, threads)
+            },
+            |&(modulus, cases, threads)| {
+                let attempt = |workers| {
+                    run(
+                        &Config {
+                            threads: workers,
+                            ..Config::in_memory(cases)
+                        },
+                        "divisible",
+                        |source| source.vec_of(0, 4, |inner| inner.i64_in(0, 1_000_000)),
+                        |values| values.iter().all(|value| value.rem_euclid(modulus) != 0),
+                    )
+                };
+                attempt(NonZeroUsize::MIN) == attempt(threads)
+            },
+        );
+        assert_eq!(outer, Ok(()));
+    }
+
+    #[test]
+    fn many_threads_run_exactly_the_case_count() {
+        let evaluated = core::sync::atomic::AtomicU32::new(0);
+        let result = run(
+            &Config {
+                threads: NonZeroUsize::new(8).unwrap(),
+                ..Config::in_memory(257)
+            },
+            "counted",
+            |source| source.i64_in(0, 10),
+            |_| {
+                evaluated.fetch_add(1, Ordering::Relaxed);
+            },
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(evaluated.into_inner(), 257);
+    }
+
+    #[test]
+    fn the_thread_count_is_the_override_else_the_machine_else_one() {
+        let sixteen = NonZeroUsize::new(16);
+        let count = |from_env, available| thread_count(from_env, available).get();
+        assert_eq!(count(None, sixteen), 16);
+        assert_eq!(count(Some("3"), sixteen), 3);
+        assert_eq!(count(Some("1"), sixteen), 1);
+        assert_eq!(count(Some("0"), sixteen), 16, "zero threads is no override");
+        assert_eq!(count(Some("many"), sixteen), 16);
+        assert_eq!(count(None, None), 1);
+        assert_eq!(count(Some("4"), None), 4);
     }
 
     #[test]

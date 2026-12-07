@@ -81,6 +81,28 @@ Rules:
 - **A test fails on any page error, console error or failed request** it does not expect (`watchProblems` in `e2e/player.ts`).
 - Listening is not automated: a step that changes the sound still lists a check by ear for a person.
 
+## Test speed
+
+`cargo test --workspace --all-features` takes about ten seconds once built ([plans/test-speed.md](../plans/test-speed.md)).
+What keeps it there:
+
+- **`mt-synth` and `rustfft` are optimized in the dev profile** (`opt-level = 3`, in the root `Cargo.toml`). The synth's tests
+  render seconds of audio and build wavetables by FFT; at `opt-level = 0` they took three minutes. Debug assertions and
+  overflow checks stay on. The price: an edit to `mt-synth` compiles a few seconds slower, and a debugger shows fewer of its
+  variables. No other crate's tests need it.
+- **Property cases run in parallel.** `mt-proptest` runs a property's random cases on as many threads as the machine can run
+  at once (`std::thread::available_parallelism`, which honors CPU limits on CI runners and containers). Each case's seed
+  depends only on its number, and the runner reports the lowest failing case, so the result is the same as on one thread.
+  Generators and properties are therefore `Sync`. `MT_PROP_THREADS=1` runs the cases on the test's own thread, for a debugger.
+- **Shared fixtures are built once per test, not once per case.** A property that needs wavetables or another immutable fixture
+  builds it before `check!` and borrows it inside.
+- **A slow loop over independent checks is split into one test per item**, so the harness runs them in parallel (the wave
+  families in `alias_spectrum.rs`).
+- **Doc-tests are off.** No crate has a doc example, so each library's `[lib]` sets `doctest = false`; otherwise `rustdoc`
+  builds nine empty doc-test crates on every run. A crate that gets its first doc example deletes that setting.
+- **No test lowers its case count in a debug build.** If a property is too slow to run its full count, make the code under test
+  faster, or optimize its crate in the dev profile.
+
 ## Module verification matrix
 
 Every crate and subsystem is isolated behind pure facades, unidirectional DAG edges (`cargo xtask check arch`, zero

@@ -28,7 +28,8 @@ pub use source::Source;
 ///
 /// `check!(name, generator, property)` uses the calling crate's `tests/regressions/` directory.
 /// The generator is `Fn(&mut Source) -> T`. The property is `Fn(&T) -> R`, where `R` is `bool`,
-/// `()` or `Result<(), E: Display>`. A panic inside the property counts as a failure.
+/// `()` or `Result<(), E: Display>`. A panic inside the property counts as a failure. Both are
+/// `Sync`, because the random cases run on several threads.
 #[macro_export]
 macro_rules! check {
     ($name:expr, $generator:expr, $property:expr $(,)?) => {
@@ -47,8 +48,12 @@ macro_rules! check {
 ///
 /// Panics with the [`Failure`] report when the property does not hold, which is how a test fails.
 #[expect(clippy::panic, reason = "a failing property must fail the test that called it")]
-pub fn check_with<T, R>(config: &Config, name: &str, generator: impl Fn(&mut Source) -> T, property: impl Fn(&T) -> R)
-where
+pub fn check_with<T, R>(
+    config: &Config,
+    name: &str,
+    generator: impl Fn(&mut Source) -> T + Sync,
+    property: impl Fn(&T) -> R + Sync,
+) where
     T: core::fmt::Debug,
     R: Property,
 {

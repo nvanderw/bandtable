@@ -1,7 +1,8 @@
 # Test speed
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (T.1 to T.6 implemented; `cargo xtask check` waits for the Python dev tools) · **Last updated:** 2026-12-06
+> **Status:** In progress (T.1 to T.6 implemented: 189.1 s to 9.7 s; `cargo xtask check` passes through `wasm`, and its web
+> steps wait for `node` in WSL) · **Last updated:** 2026-12-06
 
 `cargo test --workspace --all-features` (step 9 of `cargo xtask check`, and the `check-tests-rust` job on three operating
 systems) took **191 s** with every binary already built. Almost all of it is `mt-synth` code running unoptimized. One profile
@@ -75,8 +76,10 @@ editing synth code and running a single fast test gets slower.
 In the root `Cargo.toml`:
 
 ```toml
-# Tests render seconds of audio and build wavetables by FFT; at opt-level 0 they take minutes
-# (plans/test-speed.md). Debug assertions and overflow checks stay on: they are profile-wide.
+# The synth's tests render seconds of audio and build wavetables by FFT: at opt-level 0 the Rust
+# tests take minutes, at 3 about ten seconds (docs/testing.md, "Test speed"). Debug assertions and
+# overflow checks stay on, so checked arithmetic is still tested. `rustfft`'s own dependencies need
+# no entry: its generic code is instantiated in `mt-synth`'s test crates.
 [profile.dev.package.mt-synth]
 opt-level = 3
 
@@ -95,8 +98,11 @@ Acceptance:
 
 - [x] `cargo test --workspace --all-features` passes and takes under 20 s on the reference WSL2 machine (warm cache):
       16.7 s, from 189.1 s (mean of three runs).
-- [ ] `cargo xtask check` passes (`tombi` formats the new tables).
-- [ ] docs/build-and-check.md (or docs/testing.md) says which crates are optimized in the dev profile and why.
+- [ ] `cargo xtask check` passes (`tombi` formats the new tables). Under WSL2 every step through `wasm` passes, `toml`
+      included; `linters`, `html`, `css`, `web` and `e2e` need `node` inside WSL, which the reference machine lacks. This
+      track changes no file under `web/` or `tools/linters/`.
+- [x] docs/build-and-check.md (or docs/testing.md) says which crates are optimized in the dev profile and why
+      (docs/testing.md, "Test speed").
 
 ## T.2 Run the full case count of `no_stuck_notes` in every build
 
@@ -134,10 +140,9 @@ T.1. Two ways, **owner's choice**:
   example, so it is easy to find and turn back on. `cargo test` and `cargo xtask check test` stay the same command.
 - **`--lib --bins --tests` in the `test` step** of `xtask/src/check/steps.rs`: one edit, but plain `cargo test` would still run
   doc-tests that `xtask check` skips.
-
 - [x] Apply the chosen option; `cargo test --workspace --all-features` no longer prints `Doc-tests` lines.
       `doctest = false` in each of the nine libraries (the recommended option): 19.4 s to 15.8 s.
-- [ ] docs/testing.md says doc examples are not run, and how to turn them on for a crate that gets one.
+- [x] docs/testing.md says doc examples are not run, and how to turn them on for a crate that gets one.
 
 ## T.6 Run the random cases of a property in parallel
 
@@ -166,7 +171,8 @@ line are the same bit for bit; only the order in which cases are evaluated chang
   needs no `Send`. None of the 130 call sites captures a `Cell`, `RefCell` or `Rc`. The only properties near files
   (`mt-server`'s `route_handler_never_panics`) read a fixture built before the property starts. The compiler confirms the
   rest.
-- `std` only (`thread::scope`, `AtomicU32`, `Mutex`), so `mt-proptest` stays a dependency-free leaf. Threads inherit the
+- `std` only (`thread::scope`, `AtomicU64`, `Mutex`; the counter is 64-bit so that workers taking numbers past a `u32`
+  case count cannot wrap it), so `mt-proptest` stays a dependency-free leaf. Threads inherit the
   test's output capture, so failure messages still show under the right test.
 - Regression replay stays serial: a few lines per property, and the order of those lines is part of the file's meaning.
 - **Worker count, with no setup:** by default, as many workers as the machine the tests run on can run at once:
@@ -181,12 +187,16 @@ line are the same bit for bit; only the order in which cases are evaluated chang
 
 Acceptance:
 
-- [ ] A property in `mt-proptest`: for random failing predicates, the parallel runner returns the same `Failure` (origin,
-      counterexample, choices) as the runner with one thread.
-- [ ] A test that a property passing at one thread passes at many, and that the case count is honored exactly.
-- [ ] With no environment variable set, the worker count is `available_parallelism()` (one if it is unavailable);
-      `MT_PROP_THREADS` overrides it. The choice is one small pure function of those two inputs, unit tested.
-- [ ] `cargo xtask check` passes with no change at any call site beyond what the `Sync` bound forces.
+- [x] A property in `mt-proptest`: for random failing predicates, the parallel runner returns the same `Failure` (origin,
+      counterexample, choices) as the runner with one thread (`many_threads_report_the_same_failure_as_one`).
+- [x] A test that a property passing at one thread passes at many, and that the case count is honored exactly
+      (`many_threads_run_exactly_the_case_count`).
+- [x] With no environment variable set, the worker count is `available_parallelism()` (one if it is unavailable);
+      `MT_PROP_THREADS` overrides it. The choice is one small pure function of those two inputs, unit tested
+      (`thread_count`; `0` or text that is not a number is no override). The count is the new `Config::threads`;
+      `Config::in_memory` uses one.
+- [ ] `cargo xtask check` passes with no change at any call site beyond what the `Sync` bound forces. No call site needed a
+      change. Every step through `wasm` passes; the web steps wait for `node` inside WSL (see T.1).
 
 **Expected gain.** On the reference machine (16 cores), the `mt-synth` unit binary goes from 3.3 s to about 1 s (11.6 s of CPU
 over 16 cores), and `no_stuck_notes` at 256 cases from 5 s to about 1 s. That makes T.2's full coverage nearly free.
@@ -210,3 +220,25 @@ On CI's 3–4-core runners the gain is small: the `mt-synth` unit binary is alre
 | T.1 | 16.8 s (measured) |
 | T.1 + T.2 + T.3 + T.5 | about 14–15 s (estimate) |
 | T.1 to T.6 | about 10 s (estimate) |
+
+## Measured result
+
+`cargo test --workspace --all-features`, WSL2 on the reference machine, warm build, mean of three runs, each step on top of
+the ones before. CPU is the user and system time of the whole run.
+
+| After | Wall clock | Change | CPU |
+| :--- | ---: | ---: | ---: |
+| Before (commit `a7793d4`) | 189.1 s | | |
+| T.1 opt-level 3 for `mt-synth` and `rustfft` | 16.7 s | −172.4 s | |
+| T.2 full 256 cases in `no_stuck_notes` | 21.2 s | +4.5 s | |
+| T.3 one alias test per family, T.4 shared wavetables | 19.4 s | −1.8 s | 36.4 s |
+| T.5 no doc-tests | 15.8 s | −3.6 s | 34.0 s |
+| T.6 parallel property cases | 9.7 s | −6.1 s | 45.7 s |
+
+- **In all: 189.1 s to 9.7 s, 19.5 times faster, with more coverage** (`no_stuck_notes` back to 256 cases).
+- T.4's gain is CPU, not wall clock: the `mt-synth` unit binary on one property thread fell from 14.3 s to 11.2 s of CPU.
+- T.6 raises total CPU by about 12 s: threads wait on each other, and properties that pass in microseconds now spawn
+  threads. The wall clock is what each run costs, so it is the right trade on a workstation. On a 4-core CI runner it gains
+  little (the plan's estimate), and the extra CPU is the reason to check there before relying on it.
+- After T.6 the slowest binaries are `xtask` (1.9 s, one walk of the workspace), `alias_spectrum` (1.7 s), the `mt-synth`
+  unit tests (1.1 s, from 3.2 s) and `no_stuck_notes` (1.1 s, from 5.0 s).
