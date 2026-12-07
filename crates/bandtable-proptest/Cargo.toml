@@ -6,5 +6,9 @@ rust-version.workspace = true
 description = "Seeded ChaCha8 generator and a property-test harness with shrinking and regression files."
 publish.workspace = true
 
+[lib]
+# No doc examples yet: delete this setting with the first one (docs/testing.md, "Test speed").
+doctest = false
+
 [lints]
 workspace = true

@@ -135,7 +135,8 @@ T.1. Two ways, **owner's choice**:
 - **`--lib --bins --tests` in the `test` step** of `xtask/src/check/steps.rs`: one edit, but plain `cargo test` would still run
   doc-tests that `xtask check` skips.
 
-- [ ] Apply the chosen option; `cargo test --workspace --all-features` no longer prints `Doc-tests` lines.
+- [x] Apply the chosen option; `cargo test --workspace --all-features` no longer prints `Doc-tests` lines.
+      `doctest = false` in each of the nine libraries (the recommended option): 19.4 s to 15.8 s.
 - [ ] docs/testing.md says doc examples are not run, and how to turn them on for a crate that gets one.
 
 ## T.6 Run the random cases of a property in parallel

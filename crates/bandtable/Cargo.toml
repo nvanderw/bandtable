@@ -6,6 +6,10 @@ rust-version.workspace = true
 description = "Standalone wavetable synthesizer: no_std, allocation-free in the render path."
 publish.workspace = true
 
+[lib]
+# No doc examples yet: delete this setting with the first one (docs/testing.md, "Test speed").
+doctest = false
+
 [dependencies]
 libm = { workspace = true }
 
