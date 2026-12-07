@@ -522,41 +522,42 @@ mod tests {
         })
     }
 
-    /// A note's first stretch under a patch table, with the noise seed `seed`.
-    fn play(table: &PatchTable, (key, seed): (u32, u32), frequency_hz: f32, count: usize) -> Vec<f32> {
-        let tables = Wavetables::default();
+    /// A note's first stretch under a patch table, with the noise seed `seed`. The wavetables are
+    /// passed in: a property builds them once, not once per case.
+    fn play(tables: &Wavetables, table: &PatchTable, (key, seed): (u32, u32), frequency_hz: f32, count: usize) -> Vec<f32> {
         let mut voice = Voice::new(RATE);
         voice.start(
             NoteParams {
                 seed,
-                ..params(key, frequency_hz, &tables)
+                ..params(key, frequency_hz, tables)
             },
             0,
             table,
         );
-        render(&mut voice, &tables, table, count)
+        render(&mut voice, tables, table, count)
     }
 
     #[test]
     fn noise_depends_on_the_seed_and_the_key_alone() {
-        let table = routed(&[], 1.0);
-        let same = play(&table, (3, 9), 220.0, 400);
-        assert_eq!(same, play(&table, (3, 9), 220.0, 400));
-        assert_ne!(same, play(&table, (3, 10), 220.0, 400), "another seed");
-        assert_ne!(same, play(&table, (4, 9), 220.0, 400), "another key");
+        let (tables, table) = (Wavetables::default(), routed(&[], 1.0));
+        let same = play(&tables, &table, (3, 9), 220.0, 400);
+        assert_eq!(same, play(&tables, &table, (3, 9), 220.0, 400));
+        assert_ne!(same, play(&tables, &table, (3, 10), 220.0, 400), "another seed");
+        assert_ne!(same, play(&tables, &table, (4, 9), 220.0, 400), "another key");
         // With the noise at 1 the oscillator is gone: it is the noise's own level, about 0.5 peak.
         assert!(same.iter().skip(100).any(|sample| sample.abs() > 0.05));
     }
 
     #[test]
     fn a_slot_with_no_source_or_an_amount_of_zero_changes_nothing_bit_for_bit() {
-        let plain = play(&routed(&[], 0.0), (1, 1), 330.0, 1500);
+        let tables = Wavetables::default();
+        let plain = play(&tables, &routed(&[], 0.0), (1, 1), 330.0, 1500);
         for route in [
             (Source::None, 0.9, Target::Cutoff),
             (Source::Lfo1, 0.0, Target::Pitch),
             (Source::Eg2, 0.0, Target::Level),
         ] {
-            let with = play(&routed(&[route], 0.0), (1, 1), 330.0, 1500);
+            let with = play(&tables, &routed(&[route], 0.0), (1, 1), 330.0, 1500);
             assert_eq!(
                 plain.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
                 with.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
@@ -566,6 +567,7 @@ mod tests {
 
     #[test]
     fn whatever_the_routes_the_output_stays_finite_and_bounded() {
+        let tables = Wavetables::default();
         mt_proptest::check!(
             "voice_routes_bounded",
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
@@ -584,7 +586,7 @@ mod tests {
                         )
                     })
                     .collect();
-                let out = play(&routed(&routes, 0.3), (2, 5), 440.0, 1500);
+                let out = play(&tables, &routed(&routes, 0.3), (2, 5), 440.0, 1500);
                 out.iter().all(|sample| sample.is_finite() && sample.abs() < 20.0)
             }
         );
@@ -619,8 +621,15 @@ mod tests {
     #[test]
     fn a_pitch_route_moves_the_pitch_and_does_not_alias_at_the_top() {
         // A velocity of 1 with an amount of one half is an octave up: 1.7 kHz becomes 3.4 kHz.
-        let up = play(&routed(&[(Source::Velocity, 0.5, Target::Pitch)], 0.0), (1, 1), 1700.0, 2400);
-        let plain = play(&routed(&[], 0.0), (1, 1), 3400.0, 2400);
+        let tables = Wavetables::default();
+        let up = play(
+            &tables,
+            &routed(&[(Source::Velocity, 0.5, Target::Pitch)], 0.0),
+            (1, 1),
+            1700.0,
+            2400,
+        );
+        let plain = play(&tables, &routed(&[], 0.0), (1, 1), 3400.0, 2400);
         let crossings = |samples: &[f32]| {
             samples
                 .windows(2)

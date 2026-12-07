@@ -335,6 +335,8 @@ mod tests {
 
     #[test]
     fn random_sequences_agree_with_the_reference_model() {
+        // Built once for the property, not once per case: the tables are immutable.
+        let tables = Wavetables::default();
         mt_proptest::check!(
             "synth_voice_pool_model",
             |source| {
@@ -343,7 +345,7 @@ mod tests {
                 let ops = source.vec_of(0, 80, |s| (s.usize_in(0, 6), u32::try_from(s.usize_in(0, 3)).unwrap_or(0)));
                 (voices, ops)
             },
-            |(voices, ops)| agrees_with_model(*voices, ops)
+            |(voices, ops)| agrees_with_model(&tables, *voices, ops)
         );
     }
 
@@ -364,14 +366,14 @@ mod tests {
         }
     }
 
-    fn agrees_with_model(voices: usize, ops: &[(usize, u32)]) -> bool {
-        let (mut pool, tables) = pool(voices);
+    fn agrees_with_model(tables: &Wavetables, voices: usize, ops: &[(usize, u32)]) -> bool {
+        let mut pool = VoicePool::new(voices, RATE);
         let mut model = Model {
             slots: vec![None; voices],
             next_age: 0,
         };
         ops.iter().all(|&(op, key)| {
-            let answers_agree = step(&mut pool, &mut model, &tables, op, key);
+            let answers_agree = step(&mut pool, &mut model, tables, op, key);
             let observed: Vec<ModelSlot> = (0..voices)
                 .map(|i| pool.slot(i).map(|s| (s.key.0, s.released, s.age)))
                 .collect();

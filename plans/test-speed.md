@@ -116,11 +116,12 @@ Acceptance:
 
 ## T.4 Build the wavetables once per property, not once per case
 
-- [ ] In `voice.rs` (`play`) and `voice_pool.rs` (`pool`), build `Wavetables` once per test and pass it to the case,
+- [x] In `voice.rs` (`play`) and `voice_pool.rs` (`pool`), build `Wavetables` once per test and pass it to the case,
       as `a_build_in_any_sequence_of_steps_equals_the_eager_build` already does for its expected tables. The tables are
       immutable, so sharing them changes nothing in what is tested.
-- [ ] Expected: about 1.2 s each at opt-level 3. Little wall-clock gain on 16 cores, but less CPU time on the 3–4-core CI
-      runners, where the 195 unit tests compete for cores.
+- [x] Expected: about 1.2 s each at opt-level 3. Little wall-clock gain on 16 cores, but less CPU time on the 3–4-core CI
+      runners, where the 195 unit tests compete for cores. Measured on the `mt-synth` unit binary with properties on one
+      thread: CPU 14.3 s to 11.2 s (−22%), wall clock unchanged at 3.6 s.
 
 Lower priority than T.1–T.3.
 
