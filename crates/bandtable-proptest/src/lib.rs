@@ -17,6 +17,7 @@
 
 mod chacha;
 mod config;
+mod exhaustive;
 mod regression;
 mod runner;
 mod shrink;
@@ -24,6 +25,7 @@ mod source;
 
 pub use chacha::ChaCha8Rng;
 pub use config::Config;
+pub use exhaustive::run_all;
 pub use runner::{Failure, Property, run};
 pub use source::Source;
 
@@ -44,6 +46,45 @@ macro_rules! check {
             $property,
         )
     };
+}
+
+/// Runs a property on **every** case its generator can make, and panics with a readable report if
+/// one fails (plans/property-search.md, G.3).
+///
+/// For a small domain this is a proof, not a sample. It fails if a draw has no bound
+/// ([`Source::any_u64`]) or if the domain has more than 2²⁰ cases: a check that says "all" must
+/// not sample. The cases do not depend on `MT_PROP_SEED` or `MT_PROP_CASES`. Regression lines and
+/// known failures are replayed first, as by [`check!`].
+#[macro_export]
+macro_rules! check_all {
+    ($name:expr, $generator:expr, $property:expr $(,)?) => {
+        $crate::check_all_with(
+            &$crate::Config::for_crate(env!("CARGO_MANIFEST_DIR")),
+            $name,
+            $generator,
+            $property,
+        )
+    };
+}
+
+/// Like [`check_all!`], with an explicit [`Config`]. Panics if the property fails.
+///
+/// # Panics
+///
+/// Panics with the [`Failure`] report when a case fails or the domain cannot be walked whole.
+#[expect(clippy::panic, reason = "a failing property must fail the test that called it")]
+pub fn check_all_with<T, R>(
+    config: &Config,
+    name: &str,
+    generator: impl Fn(&mut Source) -> T + Sync,
+    property: impl Fn(&T) -> R + Sync,
+) where
+    T: core::fmt::Debug,
+    R: Property,
+{
+    if let Err(failure) = run_all(config, name, generator, property) {
+        panic!("{failure}");
+    }
 }
 
 /// Like [`check!`], with an explicit [`Config`]. Panics if the property fails.
