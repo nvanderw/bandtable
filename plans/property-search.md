@@ -174,9 +174,19 @@ First, because synth-polish P.1 has a failure nobody can read.
       next runs the tests in a working tree. A check that fails when the tests leave such a file changed was offered
       after a review, and the owner left it out.
 
-A follow-up to this step (the owner's choice, after the same review): about fifteen generators in `mt-io`, `mt-core`,
-`mt-corpus` and `mt-server` draw a length by hand and loop, so the shrinker cannot see their elements. They are converted
-to `vec_of`, which makes the same draws, in a commit of its own.
+A follow-up to this step (the owner's choice, after the same review), done in a commit of its own: 24 lists in the
+generators of `mt-io`, `mt-core`, `mt-corpus`, `mt-server` and `mt-synth` drew a length by hand and looped, so the shrinker
+could not see their elements. They now use `vec_of`, which makes the same draws: no regression line changed its case. Among
+them are the parts, staves, voices and chords of `arbitrary_score` and `arbitrary_notation_score`, which most round-trip
+properties are built on; a part is named after it is drawn, so that it can be deleted whole. Left as they are:
+
+- lists whose length is tied to another draw (the columns of a TSV table) or is fixed;
+- `TempoMap::arbitrary`, whose segments carry a running start (the owner's choice: at most five segments of two draws);
+- the measures of `arbitrary_layout`, whose elements make no draws, so lowering the length already removes them;
+- the mutation loops of the `mt-io` fixture tests, where each step's bounds depend on what the earlier steps left.
+
+A second follow-up, also the owner's choice: `Source` gains a helper for "up to N picks from a slice", which thirteen of
+these generators spell out by hand.
 
 ### After G.1 (2026-12-06, WSL2)
 

@@ -317,7 +317,7 @@ mod tests {
         mt_proptest::check!(
             "table_builder_incremental_equals_eager",
             |source| {
-                let sizes: Vec<usize> = (0..source.usize_in(1, 6)).map(|_| source.usize_in(1, 4000)).collect();
+                let sizes: Vec<usize> = source.vec_of(1, 6, |inner| inner.usize_in(1, 4000));
                 (source.usize_in(0, Kernel::ALL.len() - 1), sizes)
             },
             |(kernel, sizes)| builds_in_steps(Kernel::ALL[*kernel], sizes, &eager[*kernel])
