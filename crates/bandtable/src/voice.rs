@@ -19,6 +19,7 @@
 use libm::{exp2f, log2f};
 
 use crate::band::Band;
+use crate::cast::narrow;
 use crate::event_queue::NoteKey;
 use crate::fades::Fades;
 use crate::filter::{Coefficients, FilterConfig, FilterMode, MIN_CUTOFF_HZ, StereoFilter};
@@ -32,10 +33,10 @@ use crate::oscillator::{MAX_MORPH, Wave};
 use crate::patch::{PatchId, PatchTable, SMOOTHING_SECONDS};
 use crate::unison::{Bank, HIGHEST_COPY_RATIO};
 use crate::voice_config::VoiceConfig;
-use crate::wavetable::{Fade, TableSet, Wavetables};
+use crate::wavetable::{self, Fade, TableSet, Wavetables};
 
-/// The frequency key tracking is measured from: middle C, in hertz.
-const MIDDLE_C_HZ: f32 = 261.625_56;
+/// The frequency key tracking is measured from: middle C, in hertz, the pivot of the bass floor too.
+const MIDDLE_C_HZ: f32 = narrow(wavetable::MIDDLE_C_HZ);
 
 /// How many samples apart the pitch of a note with a pitch route is applied (a power of two minus one).
 const PITCH_PERIOD_MASK: u8 = 3;

@@ -164,14 +164,15 @@ The rules for `mt-synth` and everything on the audio render path.
   plans/synth-polish.md, P.3). At the same peak a saw sounds about 14 dB louder than a sine around middle C: its energy is
   spread over many critical bands, and loudness sums across them (Zwicker & Fastl, *Psychoacoustics*, ch. 8). An energy or
   K-weighted meter misses this and ranks the saw *below* the sine, so the rule uses the loudness of ISO 532-1:2017 for
-  stationary sounds (Zwicker's method, free field), our own implementation, which gives the standard's test signal 1
-  (83.296 sone) to within 0.001. Each table has a *gain*, kept beside its samples: its harmonics at the note it serves (its
-  *reference note*, the geometric middle of its range at a reference rate of 48 kHz) are summed into one-third-octave bands
-  at a listening level where a full-scale sine is 70 dB SPL, and the gain that gives it the loudness of a full-scale sine
-  at that note is found by bisection. The gain never takes a table above a peak of 1, so the sine (gain exactly 1) is the
-  loudest any table can be and the brighter shapes come down, by about 14 dB for a saw at middle C and more in the bass,
-  where a sine is barely audible; at the top a table with few harmonics may stay a little quieter. A table played above
-  12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics all lie past it), have a gain of 1.
+  stationary sounds (Zwicker's method, free field), our own implementation, which gives the standard's test signal 1 (83.296
+  sone) to within 0.001. Each table has a *gain*, kept beside its samples: its harmonics at the note it serves (its
+  *reference note*, the geometric middle of its range at a reference rate of 48 kHz) are summed into one-third-octave bands at
+  a listening level where a full-scale sine is 70 dB SPL, and the gain that gives it the loudness of a full-scale sine at that
+  note is found by bisection. The gain never takes a table above a peak of 1, so the sine (gain exactly 1) is the loudest any
+  table can be and the brighter shapes come down, by about 14 dB for a saw at middle C and more in the bass, where a sine is
+  barely audible (but see the bass floor below); at the top a table with few harmonics may stay a little quieter. A table
+  played above 12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics all lie past it), have a
+  gain of 1.
 
   A voice reads its shapes with their gains **at its own pitch**, interpolated in log frequency between the reference notes
   on either side and followed every four samples, so its level is smooth as the pitch glides or wavers. A gain in the
@@ -186,6 +187,15 @@ The rules for `mt-synth` and everything on the audio render path.
   chord of the default patch at velocity 0.8 peaks at about 0.7 to 0.8, under the limiter's 0.9; denser textures, and the
   presets that sit above the others' loudness, reach the limiter. The FM pair has no tables to level; its output is lowered
   by the same make-up, so its level does not depend on it.
+
+  **The bass floor.** From the first reference note below middle C (about 210 Hz) down, no table is read with a smaller
+  gain than its frame's table there; above it a gain is as the rule gives it. By the rule alone a saw comes down about
+  27 dB at 41 Hz against 14 dB at middle C, because almost all of its loudness there is in the upper harmonics; a
+  preset's low-pass filter removes them, so without the floor a filtered saw in the bass (Brass) would be far quieter than
+  a sine (Pure), while in the treble, where its cut is smaller and key tracking opens the filter, the two match. With the
+  floor a saw at 41 Hz comes down about 15 dB, and an unfiltered bright shape in the bass is somewhat louder than a sine
+  by the model, as on other synthesizers. The stored gains stay as the rule gives them, and middle C falls between two
+  tables above the floor, so the make-up holds. The voice's filter key tracking is measured from the same middle C.
 
   **Each table is one inverse FFT** (`wavetable/synthesis.rs`, plans/piano-voice.md, V.4): the spectrum's amplitude for each
   harmonic times the kernel's weight for the table's highest harmonic, at that harmonic's bin of a 4,096-point transform

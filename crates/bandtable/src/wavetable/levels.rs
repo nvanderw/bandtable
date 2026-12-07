@@ -11,6 +11,14 @@
 //! past hearing that the gain's tables do not. The gain is the right one for what is heard, but could
 //! take that table past a peak of 1, so each table also keeps its *ceiling*, one over its peak, and a
 //! read takes the smaller of the two.
+//!
+//! **The bass floor.** From the first reference note below middle C (about 210 Hz) down, no table is
+//! read with a smaller gain than its frame's table there; above it a gain is as the rule gives it. A
+//! low sine is barely audible, so the ISO 532-1 rule cuts a bright table in the bass far more than at
+//! middle C (a saw −27 dB at 41 Hz against −14 dB), crediting it with upper harmonics that a preset's
+//! low-pass filter removes; without the floor a filtered saw in the bass would be far quieter than a
+//! sine (plans/synth-polish.md, P.3b). The stored gains stay as the rule gives them, and middle C falls
+//! between two tables above the floor, so the make-up, pinned there, holds.
 
 use alloc::vec::Vec;
 
@@ -23,6 +31,10 @@ use crate::cast::narrow;
 
 /// The last table that can be the lower of a pair.
 const LAST_LOWER: usize = TABLE_COUNT - 2;
+
+/// Middle C, Hz: the bass floor is set from the first reference note below it, and the voice's filter
+/// key tracking is measured from it.
+pub(crate) const MIDDLE_C_HZ: f64 = 261.625_565_300_598_6;
 
 /// Where a pitch falls among the reference notes: the gain is table `lower`'s moved toward table
 /// `lower + 1`'s by `weight`. Made only by [`Levels::level_at`], so `lower + 1` is a table.
@@ -53,6 +65,9 @@ impl Row {
 pub(crate) struct Levels {
     /// `log2` of each table's reference note in hertz, falling strictly with the index.
     references: [f32; TABLE_COUNT],
+    /// The first table whose reference note is below middle C: from it down, no table of a frame is
+    /// read with a smaller gain than this one's.
+    floor: usize,
     classic: [Row; 4],
     /// The frames of the families built on demand; empty until the family is first asked for.
     families: [Vec<Row>; 3],
@@ -61,8 +76,10 @@ pub(crate) struct Levels {
 impl Levels {
     /// Every table unbuilt, and no rows for the families built on demand.
     pub(super) fn new() -> Self {
+        let notes = reference_notes_hz(&harmonic_ladder());
         Self {
-            references: reference_notes_hz(&harmonic_ladder()).map(|note| narrow(log2(note))),
+            references: notes.map(|note| narrow(log2(note))),
+            floor: notes.partition_point(|note| *note >= MIDDLE_C_HZ),
             classic: [Row::UNBUILT; 4],
             families: [Vec::new(), Vec::new(), Vec::new()],
         }
@@ -121,19 +138,41 @@ impl Levels {
         }
     }
 
-    /// The gain table `read` of frame `frame` of `family` is read with at `level`, below its ceiling:
-    /// 0 for a frame or table the family does not have, which reads as silence too.
+    /// The gain table `read` of frame `frame` of `family` is read with at `level`, not below the bass
+    /// floor from the floor's table down, and below its ceiling: 0 for a frame or table the family does
+    /// not have, which reads as silence too.
     pub(crate) fn gain(&self, (family, frame): (WaveFamily, usize), level: Level, read: usize) -> f32 {
         let Some(row) = self.row(family, frame) else {
             return 0.0;
         };
-        let (Some([low, high]), Some(ceiling)) = (
+        let (Some(&[low, high]), Some(ceiling), Some(&floor)) = (
             row.gains.get(level.lower..).and_then(<[f32]>::first_chunk),
             row.ceilings.get(read),
+            row.gains.get(self.floor),
         ) else {
             return 0.0;
         };
+        // Both ends of a pair from the floor's table down are below middle C.
+        let (low, high) = if level.lower >= self.floor {
+            (low.max(floor), high.max(floor))
+        } else {
+            (low, high)
+        };
         (low + (high - low) * level.weight).min(*ceiling)
+    }
+
+    /// The gain stored for table `index` of a frame, as the loudness rule gave it, below its ceiling.
+    #[cfg(test)]
+    pub(crate) fn stored(&self, (family, frame): (WaveFamily, usize), index: usize) -> f32 {
+        self.row(family, frame)
+            .and_then(|row| Some(row.gains.get(index)?.min(*row.ceilings.get(index)?)))
+            .unwrap_or(0.0)
+    }
+
+    /// The first table whose reference note is below middle C.
+    #[cfg(test)]
+    pub(crate) const fn floor(&self) -> usize {
+        self.floor
     }
 
     /// Every gain and ceiling of the classic shapes, in order.
@@ -187,16 +226,18 @@ mod tests {
     fn at_a_reference_note_a_table_has_its_own_gain_and_between_two_a_blend() {
         let levels = levels();
         let notes = reference_notes_hz(&harmonic_ladder());
-        for (index, note) in notes.iter().enumerate().skip(1) {
+        // Down to the floor's table; below it the floor holds (the next test).
+        for (index, note) in notes.iter().enumerate().take(levels.floor() + 1).skip(1) {
             let gain = saw(&levels, narrow(*note), 0);
             let own = if index.is_multiple_of(2) { 0.5 } else { 0.25 };
             assert!((gain - own).abs() < 1e-4, "{index}: {gain}");
         }
         let between = narrow(libm::sqrt(notes[4] * notes[5]));
         assert!((saw(&levels, between, 0) - 0.375).abs() < 1e-3);
-        // Past the ends the gain holds; a shape never set is 1, a frame or table that is not there 0.
+        // Past the ends the gain holds (the last table's 0.25, raised to the floor's 0.5); a shape never
+        // set is 1, a frame or table that is not there 0.
         assert_eq!(saw(&levels, 30_000.0, 0), 0.5);
-        assert_eq!(saw(&levels, 5.0, 0), 0.25);
+        assert_eq!(saw(&levels, 5.0, 0), 0.5);
         let at = levels.level_at(440.0);
         assert_eq!(levels.gain((WaveFamily::Classic, 0), at, 0), 1.0);
         assert_eq!(levels.gain((WaveFamily::Classic, 4), at, 0), 0.0);
@@ -212,6 +253,34 @@ mod tests {
         assert_eq!(saw(&levels, narrow(notes[10]), 9), 0.4);
         assert!((saw(&levels, narrow(notes[11]), 9) - 0.25).abs() < 1e-4);
         assert!((saw(&levels, narrow(notes[10]), 10) - 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn below_middle_c_no_table_is_read_with_less_than_the_floor_s_gain() {
+        let notes = reference_notes_hz(&harmonic_ladder());
+        let mut levels = Levels::new();
+        let floor = levels.floor();
+        assert!(notes[floor] < MIDDLE_C_HZ && notes[floor - 1] >= MIDDLE_C_HZ, "{floor}");
+        // A saw-like frame whose gain falls an eighth at each table down, and one that rises.
+        for index in 0..TABLE_COUNT {
+            let step = f32::from(u8::try_from(index).unwrap()) / 8.0;
+            levels.set((WaveFamily::Classic, 3), index, (libm::exp2f(-step), 1.0));
+            levels.set((WaveFamily::Classic, 2), index, (libm::exp2f(step - 4.0), 1.0));
+        }
+        let read = |shape: usize, hz: f64| levels.gain((WaveFamily::Classic, shape), levels.level_at(narrow(hz)), 0);
+        let at_floor = read(3, notes[floor]);
+        for note in notes.iter().skip(floor) {
+            assert_eq!(read(3, *note).to_bits(), at_floor.to_bits(), "{note} Hz");
+        }
+        // Middle C and above as the rule gives them, so the make-up pinned there holds.
+        let between = libm::sqrt(notes[floor - 1] * notes[floor]);
+        assert!(read(3, between) > at_floor && read(3, MIDDLE_C_HZ) > at_floor);
+        assert!((read(3, notes[floor - 2]) - levels.stored((WaveFamily::Classic, 3), floor - 2)).abs() < 1e-6);
+        // A frame whose gain rises toward the bass keeps it.
+        for (index, note) in notes.iter().enumerate().skip(floor) {
+            let stored = levels.stored((WaveFamily::Classic, 2), index);
+            assert!((read(2, *note) - stored).abs() < 1e-5, "{index}");
+        }
     }
 
     #[test]

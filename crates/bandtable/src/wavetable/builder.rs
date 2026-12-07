@@ -408,11 +408,9 @@ mod tests {
         worst
     }
 
-    /// The gain a built table is read with at its own reference note.
+    /// The gain the loudness rule gave a built table, below its ceiling (without the bass floor).
     fn gain_of(built: &Wavetables, (family, frame, index): (WaveFamily, usize, usize)) -> f32 {
-        let note = reference_notes_hz(&harmonic_ladder())[index];
-        let levels = built.levels();
-        levels.gain((family, frame), levels.level_at(crate::cast::narrow(note)), index)
+        built.levels().stored((family, frame), index)
     }
 
     #[test]

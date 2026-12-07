@@ -1,8 +1,9 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.2; P.1: two causes in the synth are found and fixed, the page-path check and the owner's
-> listening are open; P.3 done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step P.3b, the bass floor, waits for the owner's listening; P.1: two causes in the synth are
+> found and fixed, the page-path check and the owner's listening are open; P.2 parked for the live path; P.3 done) ·
+> **Last updated:** 2026-12-06
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -63,6 +64,13 @@ Also fixed on the way: an envelope switched off while it released started its re
 - [ ] Find the cause (candidates: voice stealing in a dense passage; the FM index cap moving in steps with the pitch; a
       kernel switch; a very short note whose release starts at once).
 - [ ] Fix it, and add a regression test (a discontinuity detector over a render of the case).
+
+**What a first search found (2026-12-06), parked.** A render of the piece as the download makes it (Fejér, Bell on Marimba
+I, the other parts as they start) has no discontinuity near 9 s by a linear-prediction residual: the sharpest events are
+the Bell's own 1 ms attacks at each onset. Voice stealing (at most 20 of 24 voices busy; 256 voices change nothing), the
+FM index cap and a kernel switch are ruled out, and a 128-frame block costs about 5% of its budget natively. The owner
+listened to the render with the Bell as it is and with 4 ms attacks: both sound fine. So the click is likely in the page's
+live path only; the next step is a test through `player.ts` and `schedule.ts` (seek, loop, kernel from the URL).
 
 ## P.3 Equal loudness across the wavetable
 
@@ -145,6 +153,26 @@ The steps:
       (`chord_progression.f32`, `presets.f32`) is regenerated.
 - [x] The owner listens: the Wavetable knob at an even level, and Flute and Pure against the bright presets (2026-12-06:
       sounds right; the trim of Flute and Pure is in P.4).
+
+## P.3b A floor under the bass cut
+
+**What the owner heard (2026-12-06).** In Joplin's Maple Leaf Rag with the Fejér kernel, the bass part on Pure is much louder
+than on Brass, but the treble part is not. The cause: by ISO 532-1 alone a saw comes down about 27 dB at 41 Hz against
+14 dB at middle C, because a low sine is barely audible and almost all of a bass saw's loudness is in its upper harmonics.
+Brass's low-pass (600 Hz, key tracking 0.4, about 345 Hz at C2) removes exactly those, leaving a saw cut for brightness it
+no longer has, while Pure, a sine, keeps its gain of 1 and the 13.47 dB make-up. In the treble the cut is smaller and the
+filter opens with the key, so the two match.
+
+**The owner's choice (2026-12-06):** limit the bass cut (one of three: a floor, a gain curve per preset, or leveling each
+note after its filter). Applied per frame, so the rule is unchanged from middle C up and the make-up still holds: below
+middle C no table is read with a smaller gain than its frame's table at the first reference note below middle C (210 Hz).
+
+- [x] The floor in `wavetable/levels.rs`, applied where a gain is read (the stored gains stay as the rule gives them): a
+      Fejér saw at 41 Hz comes down 15.3 dB instead of about 27, against 14.4 at middle C; a square 16.1 against 14.8.
+      Tests: below middle C a falling frame reads the floor's gain at every table and a rising one keeps its own, middle C
+      and above read as stored, and the leveling test checks the stored gains; the rest of the synth's tests pass.
+- [x] Docs: the bass floor in docs/synth.md.
+- [ ] The owner listens: Maple Leaf Rag's bass on Pure against Brass, Bass and Switched-On.
 
 ## P.4 Preset tuning
 
