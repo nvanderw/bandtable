@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn the_gain_moves_continuously_with_the_pitch() {
         let levels = levels();
-        mt_proptest::check!(
+        mt_proptest::check_all!(
             "levels_continuous_in_pitch",
             |source| f32::from(u16::try_from(source.usize_in(0, 9_000)).unwrap()),
             |&cents| {

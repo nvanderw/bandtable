@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn normalized_weights_are_bounded_monotone_and_one_at_the_fundamental() {
-        mt_proptest::check!(
+        mt_proptest::check_all!(
             "kernel_weights_bounded_monotone",
             |source| (
                 source.usize_in(0, Kernel::ALL.len() - 1),

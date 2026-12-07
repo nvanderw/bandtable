@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn every_shape_stays_in_range_and_the_triangle_is_continuous() {
-        mt_proptest::check!(
+        mt_proptest::check_all!(
             "lfo_range",
             |source| (source.usize_in(0, 4), source.usize_in(1, 4000)),
             |&(shape, rate_thousandths)| {

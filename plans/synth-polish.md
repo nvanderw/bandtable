@@ -227,7 +227,9 @@ Found by `cargo xtask soak` (round 1, case 3200 of
 spread 1.0; `MT_PROP_SEED=0 MT_PROP_CASES=4096` replayed it before property-search G.2 changed the random draws, and the line
 in `crates/mt-synth/tests/known_failures/unison_gains.txt` replays it now). The copy at the right edge has the angle
 `(1 + 1) × π/4`, which in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a
-polarity flip about 147 dB down. Inaudible, but the constant-power balance says both gains are ≥ 0.
+polarity flip about 147 dB down. Inaudible, but the constant-power balance says both gains are ≥ 0. Since property-search
+G.3 the property runs every one of its 7,007 cases, and six fail: every count of copies from 2 to 7 at a spread of 1.0. The
+fix makes all six pass; while the known failure stays, the walk does not fail the run on them.
 
 - [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the case
       from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 put it) to

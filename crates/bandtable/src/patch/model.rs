@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn the_pan_law_keeps_power_constant_and_centre_is_equal() {
-        mt_proptest::check!(
+        mt_proptest::check_all!(
             "synth_pan_constant_power",
             |source| f32::from(i16::try_from(source.i32_in(-1000, 1000)).unwrap_or(0)) / 1000.0,
             |pan| {

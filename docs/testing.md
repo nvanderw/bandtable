@@ -45,6 +45,11 @@ Example-based tests come on top of these, to pin down specific musical facts.
   and a case number name a case only for the harness that drew it, and the committed lines are what keep their meaning.
   A bug at an inner value of one range and the end of another, as in a 7 × 1001 grid, is still a rare case; a small domain
   is better checked whole.
+- **A small domain is checked whole with `check_all!`**, in place of `check!`: it runs every case the generator can make,
+  smallest first, so the law is proved for that domain rather than sampled. It refuses a domain with an unbounded draw
+  (`any_u64`) or with more than 2²⁰ cases, and ignores `MT_PROP_SEED` and `MT_PROP_CASES`. Use it where the domain is
+  under the cap and the whole walk takes about a second or less in a debug build; a larger or slower one stays sampled.
+  Regression lines and known failures are replayed first, as with `check!`.
 - **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
   lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements. For text over
   an alphabet, or a list over a few values, `Source::picks` is `vec_of` with one choice per element.
@@ -97,10 +102,11 @@ Rules:
 
 ## Test speed
 
-The Rust tests take about twelve seconds once built: `cargo nextest run --workspace --all-features`, which is the `test`
+The Rust tests take about thirteen seconds once built: `cargo nextest run --workspace --all-features`, which is the `test`
 step of `cargo xtask check` ([plans/archive/test-speed.md](../plans/archive/test-speed.md) brought them from 189 s to about
 ten under `cargo test`; [plans/property-search.md](../plans/property-search.md), G.0, measured 9.81 s against 6.76 s under
-nextest, and G.2 10.88 s before its edge draws and 12.22 s after). What keeps them there:
+nextest, G.2 10.88 s before its edge draws and 12.22 s after, and G.3 11.84 s before its walks of whole domains and
+12.86 s after). What keeps them there:
 
 - **`cargo-nextest` runs the tests**, each in a process of its own, as many at once as the machine has cores; `cargo test`
   runs one test binary after another. No test shares state with another, so both give the same results, and
@@ -164,7 +170,7 @@ allowlists), and total boundary constructors so each module can be verified and 
 
 | Module | Isolation & construction invariants | Verification & proof suites |
 | :--- | :--- | :--- |
-| `mt-proptest` | Dependency-free leaf; deterministic `ChaCha8Rng`, shrinker, committed failure replay | Self-tests for RNG vectors, shrinking convergence, and seed replay |
+| `mt-proptest` | Dependency-free leaf; deterministic `ChaCha8Rng`, shrinker, committed failure replay | Self-tests for RNG vectors, shrinking convergence, seed replay, and the walk over every case |
 | `mt-core` | Dependency-free IR leaf; exact `Rational` (`i64`), `Tpc` + `Octave` + `PitchClass(0..12)`, `Harmony` ADTs, validated `ScoreBuilder` + `Measure` timelines | `mt-proptest` algebraic group/order laws, `unfold`/`bar_position`/`sounding_notes` conservation and overflow proofs, `tests/score_ir.rs` |
 | `mt-theory` | Depends only on `mt-core`; pure Roman numeral realization over `Key` and `Harmony` | `tests/roman.rs` + DCML 113,822-chord oracle agreement on `chord_tones`, `added_tones`, `root`, and `bass_note` |
 | `mt-io` | Depends only on `mt-core`; total byte parsers (`kern`, `musicxml`, `midi`, `dcml`, `tsv`), encapsulated parser state, `NotEncoded` gaps | Round-trip + never-panics `mt-proptest` suites, `fuzz/` targets, fixture tests, and 935/935 training corpus check |

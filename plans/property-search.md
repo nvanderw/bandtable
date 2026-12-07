@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.3; G.0, G.9, G.1, G.8 and G.2 are done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.4; G.0, G.9, G.1, G.8, G.2 and G.3 are done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -87,10 +87,10 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 - **The tests get no slower** (decision 3). The ceiling is the median of five runs of the whole Rust test run under
   `cargo-nextest`, measured in G.0 and fixed in G.9 at 6.76 s, so that the time nextest saves is not spent on searching. Synth
   work on `main` had raised the run to 10.88 s before G.2, so the ceiling is now that time (the owner's choice, 2026-12-06);
-  G.2 went over it by 1.3 s, which G.4 wins back. A step that adds evaluations (the search of G.4) pays for them with random
-  cases saved in other properties, each named in the table of G.4 with its count before and after and what covers it instead
-  (`check_all!`, edge bias or a score). Each step measures the run before and after, as archive/test-speed.md did. Deeper
-  searching belongs to `cargo xtask soak`.
+  G.2 went over it by 1.3 s and G.3 by 1.0 s more, which G.4 wins back. A step that adds evaluations (the search of G.4) pays
+  for them with random cases saved in other properties, each named in the table of G.4 with its count before and after and what
+  covers it instead (`check_all!`, edge bias or a score). Each step measures the run before and after, as archive/test-speed.md
+  did. Deeper searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
   most nine files of under 350 lines; it has six beside `lib.rs` after G.8, and the steps add about two more. The three new
   tools (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
@@ -261,14 +261,45 @@ more each (they draw their top pitches more often).
 
 ## G.3 All the cases of a small domain
 
-- [ ] An enumerating mode of `Source`: a depth-first walk of the tree of draws, in which each leaf is one case and the next
-      leaf raises the last draw that is below its bound. It visits every case once, smallest first.
-- [ ] `check_all!(name, generator, property)` runs every case. It fails if the domain has more cases than a cap (2²⁰ to
-      start with) or contains an unbounded draw (`any_u64`): a check that says "all" must not sample.
-- [ ] The 131 call sites are audited. A property whose domain is under the cap becomes `check_all!`: `unison_gains` (7,007
-      cases) and `unison_positions` (6 cases, drawn 256 times today) for certain; the `Tpc`, interval and Roman-numeral
-      laws wherever their generator's ranges allow it. The list goes here.
-- [ ] The run time of the converted properties is measured; the cap is set from it.
+- [x] An enumerating mode of `Source`: a depth-first walk of the tree of draws, in which each leaf is one case and the next
+      leaf raises the last draw that is below its bound. It visits every case once, smallest first
+      (`crates/mt-proptest/src/exhaustive.rs`). The first failing case is therefore the least and is not shrunk.
+- [x] `check_all!(name, generator, property)` runs every case. It fails if the domain has more cases than a cap (2²⁰) or
+      contains an unbounded draw (`any_u64`): a check that says "all" must not sample. It counts the domain with the
+      generator alone before any property runs, then evaluates the cases in batches on the harness's threads. It replays
+      regression lines and known failures first, as `check!` does, so `unison_gains` converts while P.7 is open.
+- [x] The call sites are audited, by counting every property's domain in one run of the tests (a temporary instrument,
+      not committed). Of the 127 properties it counted, 34 have a domain under the cap, 5 draw `any_u64`, and 88 are over
+      the cap. Six more were so far over that counting them ran past the test timeout: the three Roman-numeral laws, the
+      filter's modulated-cutoff property and the two fixture-mutation properties of `mt-io`.
+      31 of the 34 become `check_all!`; the list is below.
+- [x] The run time of the converted properties is measured, and with it the rule: a property converts when its domain is
+      under the cap **and** the whole walk takes about a second or less in a debug build. The cap stays at 2²⁰ cases.
+
+### After G.3 (2026-12-06, WSL2)
+
+The 31 properties that now check every case, by crate, with the number of cases:
+
+| Crate | Property and cases |
+| :--- | :--- |
+| `mt-core` | `interval_simple_plus_inversion` 120, `interval_display_from_str` 301, `meter_levels_nest` 96, `meter_downbeat_weight` 96, `spelled_display_from_str` 539, `tuning_spelled_octave_is_two_to_one` 539, `tuning_table_ignores_spelling` 539, `spelled_tpc_shifts_by_fifths` 162,239, `spelled_midi_shifts_by_semitones` 162,239, `spelled_difference_of_sum` 162,239, `spelled_equal_midi_means_zero_semitone_difference` 290,521, `tpc_letter_alteration_round_trip` 200,246, `tpc_pitch_class_is_spelling_semitones` 200,246, `duration_tuplet_sums_exactly` 249,600 |
+| `mt-corpus` | `alias_constructor_invariants` 4, `file_entry_constructor_invariants` 12, `source_constructor_invariants` 72, `piece_entry_constructor_and_status_invariants` 128 |
+| `mt-playback` | `playback_small_scores_have_a_patch_per_voice` 16, `playback_default_pan_in_range_and_ordered` 820 |
+| `mt-synth` | `unison_positions` 6, `synth_pan_constant_power` 2,001, `kernel_weights_bounded_monotone` 3,072, `synth_new_matches_validate` 6,480, `unison_gains` 7,007, `levels_continuous_in_pitch` 9,001, `effect_settings_set_get_and_range` 9,027, `oscillator_pulse_no_dc_and_bounded` 14,416, `lfo_range` 20,000, `oscillator_pulse_half_is_square` 28,000, `patch_params_set_get_and_range` 112,336 |
+
+Under the cap but left sampled, because the whole walk costs too much: `delay_impulse_decays` (34,236 cases, 44.6 s: each
+renders an impulse through the delay), `outbound_order_and_idempotence` (597,871 cases, 9.7 s) and
+`synth_output_nyquist_invariant` (159,984 cases, 1.7 s).
+
+Eleven of the 31 have fewer cases than the 256 they drew before, so they are proved and cheaper at once. The largest
+walk is `spelled_equal_midi_means_zero_semitone_difference`, about 1.1 s. The whole Rust test run, measured as in G.2
+after a restart of WSL: `main` (G.2) 11.75 to 12.06 s (median 11.84 s), G.3 12.34 to 12.88 s (median 12.86 s), so G.3
+adds 1.0 s; the owner's choice (2026-12-06) is that G.4 wins it back with G.2's.
+
+Every converted property passes all of its cases, except `unison_gains`, whose known failure (P.7) keeps its failing cases
+from failing the run. Its walk answers the question in "Read from the code": **six** of its 7,007 cases fail, not one:
+every count of copies from 2 to 7 at a spread of 1.0. With uniform draws that was one case in 1,168 (a 20 % chance in
+256 cases), and with G.2's edges about one in 19.
 
 The same mode will later give the brute-force oracle that [docs/probabilistic-models.md](../docs/probabilistic-models.md)
 asks for on toy models. Nothing is built for that here.
@@ -289,8 +320,9 @@ asks for on toy models. Nothing is built for that here.
 - [ ] The evaluations the search adds are paid for (the law "the tests get no slower"). A property may set its own number
       of random cases, and `MT_PROP_CASES` scales it for soak in the same proportion. The table goes here: each property
       that runs fewer random cases, its count before and after, what covers it instead, and the bench or the argument that
-      shows nothing is lost. The whole run is at or under the ceiling (10.88 s, see the law above), so the 1.3 s G.2
-      added is won back too.
+      shows nothing is lost. The whole run is at or under the ceiling (the run before G.2, see the law above), so the
+      1.3 s G.2 added and the 1.0 s of G.3 are won back too. The two are measured in one sitting: the same commit of `main`
+      measured 10.88 s before a restart of WSL and 11.84 s after it.
 - [ ] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
 - [ ] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says
       that every property runs 256 cases: it gives the rule for a property's own count.
@@ -487,7 +519,8 @@ Before a step relies on one:
 - **Finding 1, measured by G.0.** The planted order bug was shrunk to its three commands at 1 seed of the 29 that found it,
   and to a median of 55 draws where 10 is the fewest; case 2716 kept all of its 137 draws. So "cannot delete an element" is
   true of nearly every case and not of every one: a list can still lose its last elements through its length draw.
-- **The 3.6 % for P.7** assumes the one failing corner is the only failing case of the 7,007. G.3 will say.
+- **The 3.6 % for P.7, measured by G.3.** It assumed the one failing corner was the only failing case of the 7,007. The
+  walk of every case found six (every count of copies from 2 to 7 at a spread of 1.0), so the chance was about 20 %.
 - **The target of G.2, measured by G.2.** The reading was that, with an edge in one draw of eight, 256 cases would miss
   the planted corner (about one case in 84) at about one seed in 20, and the planted edge (about one in 126) at one seed
   in 8. The bench found the corner at all 32 seeds and the edge at 23, and the edge's target was changed.

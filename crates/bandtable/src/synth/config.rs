@@ -221,7 +221,7 @@ mod tests {
         ];
         const STEAL_FADES: [f32; 4] = [-0.01, f32::INFINITY, f32::NAN, 0.002];
 
-        mt_proptest::check!(
+        mt_proptest::check_all!(
             "synth_new_matches_validate",
             |source| {
                 let voices = source.usize_in(0, 4);
