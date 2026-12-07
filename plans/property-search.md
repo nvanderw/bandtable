@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (the owner's decisions are recorded; G.0 is next) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.9; G.0 is done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -102,16 +102,52 @@ cite them. The whole plan runs before Phase 1 step 1.11 (decision 8).
 Without a measurement, "searches better" is an opinion. The three real failures will be fixed by synth-polish, so the bench
 is built from bugs planted in the harness's own tests, one per class.
 
-- [ ] Three planted properties in `mt-proptest`'s tests: a **corner** (fails at one corner of a 7 × 1001 grid), a **threshold**
-      (a smooth score over six byte draws that fails in a region of about one case in 10⁵), and an **order** (a list of
-      up to 30 commands that fails only when three given commands occur in order, with other elements between).
-- [ ] For each, over 32 seed offsets: the cases to the first failure (or "none in 4096") and the length of the shrunk
+- [x] Four planted properties in `mt-proptest`'s tests: a **corner** (fails at one corner of a 7 × 1001 grid), an **edge**
+      (fails at the top of one range and an inner value of the other, which is the shape of P.7; added after a review, with
+      the owner, because the corner alone would flatter G.2), a **threshold** (a smooth score over six byte draws that
+      fails in a region of about one case in 10⁵), and an **order** (a list of up to 30 commands that fails only when
+      three given commands occur in order, with other elements between).
+- [x] For each, over 32 seed offsets: the cases to the first failure (or "none in 4096") and the length of the shrunk
       sequence. The table goes in this plan as the baseline, and each later step adds its column. The measurement is an
       `#[ignore]`d test, outside the timed run; the tests that always run hold each planted bug to its description.
-- [ ] The same two numbers for the three real failures while they are still open, replayed with
+- [x] The same two numbers for the three real failures while they are still open, replayed with
       `MT_PROP_SEED=0 MT_PROP_CASES=4096` on a commit before the fix of P.1, which is already on the synth-polish branch.
-- [ ] The time of the whole Rust test run on the reference machine, five runs, recorded here under `cargo test` and under
+- [x] The time of the whole Rust test run on the reference machine, five runs, recorded here under `cargo test` and under
       `cargo-nextest`.
+
+### The baseline (2026-12-06, WSL2, today's harness)
+
+The bench is `crates/mt-proptest/tests/planted_bugs.rs`; the table is printed by
+`cargo test -p mt-proptest --test planted_bugs -- --ignored --nocapture`. Each seed offset is a run of 4096 cases that no
+other offset shares, and cases are counted from one. "Shrunk to the least" counts the seeds at which the shrinker reached
+the failing sequence that is least in its own order (shorter first, then smaller draws); the corner, the edge and the
+threshold always draw the same number of values, so only their values can shrink.
+
+- The corner is the draws `6 1000` and the edge `1 1000`, each one case of 7,007.
+- The threshold bug is a ball of 2,496,333,325 points among 256⁶, one case in 112,755, away from every edge. It is about a
+  hundred times rarer than P.6 and has a single smooth slope, so it shows what a climbing search does on its own; P.6
+  itself, which has two draws at an edge, is the realistic check and a first user of G.4.
+- A command of the order bug is three draws, and its three commands are each one of 96. The least failing sequence has 10
+  draws: the length and the three commands.
+
+| Planted bug | Seeds of 32 that find it in 256 cases | In 4096 | Median cases to the failure | Shrunk to the least | Median draws | Most |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Corner | 0 | 19 | 1539 | 19 of 19 | 2 | 2 |
+| Edge | 1 | 15 | 2254 | 15 of 15 | 2 | 2 |
+| Threshold | 0 | 0 | none | – | – | – |
+| Order | 8 | 29 | 786 | 1 of 29 | 55 | 91 |
+
+The three real failures, on commit 8a7f693 (before the fix of P.1):
+
+| Real failure ([synth-polish.md](synth-polish.md)) | First failing case of 4096, counted from zero | Draws of the case | Draws after shrinking |
+| :--- | ---: | ---: | ---: |
+| P.7 `unison_gains` | 3200 | 2 | 2: `1 1000`, two copies at a spread of 1.0 |
+| P.6 `reverb_any_settings_decay` | 1118 | 6 | 6: `0 85 159 0 102 222` |
+| P.1 `no_stuck_notes_with_edits` | 2716 | 137 | 137: still 19 notes and 5 edits; the test took 47 s |
+
+The whole Rust test run, tests already built, five runs each: `cargo test --workspace --all-features` took 9.80, 9.79,
+9.81, 10.02 and 10.07 s (median 9.81 s); `cargo nextest run --workspace --all-features` took 6.53, 6.63, 6.76, 6.96 and
+7.32 s (median 6.76 s). All tests passed under both.
 
 ## G.1 A shrinker that knows where the elements are
 
@@ -122,7 +158,8 @@ First, because synth-polish P.1 has a failure nobody can read.
 - [ ] A shrink pass deletes one element: its span is removed and its list's length draw is lowered by one, in one candidate.
       It runs before the chunk deletions, on the longest lists first.
 - [ ] A pass carries on from where it succeeded and does not start again at the first candidate (finding 2).
-- [ ] The planted order bug shrinks to exactly its three commands at all 32 seeds; the bench records the replays spent.
+- [ ] The planted order bug shrinks to exactly its three commands at every seed that finds it (29 of 32 today); the bench
+      records the replays spent.
 - [ ] Case 2716 of `no_stuck_notes_with_edits` (if still open) is shrunk again, and its size before and after is recorded
       here and in synth-polish P.1.
 - [ ] A regression line records the `Debug` form of its case as a comment, and a replay whose case no longer prints the
@@ -134,10 +171,11 @@ First, because synth-polish P.1 has a failure nobody can read.
 
 - [ ] In random mode `Source::below` returns 0 or `bound − 1` in one draw of eight, and `i64_in` also favors 0 and ±1 when
       they are in range. The trace records only the value, so replay and shrinking are unchanged.
-- [ ] The planted corner bug is found within 256 cases at all 32 seeds.
+- [ ] The planted corner and edge bugs are found within 256 cases at all 32 seeds (see "Read from the code": the share of
+      edge draws may have to rise for this, or the target change).
 - [ ] Every property now sees other cases. The full run and one soak round are triaged **before** this lands: each new
       failure goes on the list of known failures (G.8) with the step that will fix it, and is fixed in a later pass
-      (decision 2). P.7 is expected to fail in an ordinary run from here on; G.8 has put it on the list already.
+      (decision 2). P.7 is expected to fail in most ordinary runs from here on; G.8 has put it on the list already.
 - [ ] Run time measured: lists are empty or full more often, and a full list of 120 edits is the slowest case there is.
 
 ## G.3 All the cases of a small domain
@@ -327,14 +365,19 @@ Decision 6. After G.3 has shown which laws enumeration leaves unproven.
 
 ## Read from the code, not yet measured
 
-The findings above come from reading the harness and the tests on 2026-12-06. Nothing was run. Before a step relies on one:
+The findings above come from reading the harness and the tests on 2026-12-06. G.0 has since measured the first of them.
+Before a step relies on one:
 
-- **Finding 1** (no element is ever deleted) follows from the chunk sizes and the layout of the draws (1 for the voices, 1
-  for the note count, 6 per note, 1 for the edit count, 4 per edit: 137 for case 2716). G.0 confirms it by shrinking the
-  planted order bug with today's shrinker.
+- **Finding 1, measured by G.0.** The planted order bug was shrunk to its three commands at 1 seed of the 29 that found it,
+  and to a median of 55 draws where 10 is the fewest; case 2716 kept all of its 137 draws. So "cannot delete an element" is
+  true of nearly every case and not of every one: a list can still lose its last elements through its length draw.
 - **The 3.6 % for P.7** assumes the one failing corner is the only failing case of the 7,007. G.3 will say.
-- **No cases-to-failure number exists yet** for any technique; every "finds it sooner" in this plan is a prediction that G.0
-  turns into a column of the bench.
+- **The target of G.2 may be out of reach as written.** With an edge in one draw of eight, the planted corner comes up in
+  about one case of 84, so 256 cases miss it at about one seed in 20; the planted edge, like P.7, comes up in about one
+  case of 126 and is missed at about one seed in 8. "All 32 seeds" is then unlikely for either. G.2 measures it and sets
+  the share of edge draws or the target from the bench.
+- **No cases-to-failure number exists yet** for any technique but today's; every "finds it sooner" in this plan is a
+  prediction that becomes a column of the bench.
 - **Whether `-use_value_profile=1` helps** on choice sequences is not known; G.7 measures it.
 - **The shrinker accepts any failure**, not only the one it started from, so a shrunk case can show a different bug. Not
   changed by this plan; a step that meets it records it here.
