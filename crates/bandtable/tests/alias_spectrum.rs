@@ -329,17 +329,38 @@ mod tests {
         check_voice(frequency_hz, &voice, &[f64::from(frequency_hz)]);
     }
 
-    #[test]
-    fn the_wave_families_have_no_alias_energy_at_any_pitch_or_position() {
-        // The ends and a position between two frames, from the bass to just under Nyquist.
-        let cases = WaveFamily::EXTRA
-            .into_iter()
-            .flat_map(|family| [1.3, 3.0].map(move |morph| (family, morph)));
-        for (family, morph) in cases {
+    /// The ends and a position between two frames, from the bass to just under Nyquist. One test
+    /// per family, so the harness runs them in parallel.
+    fn check_family_everywhere(family: WaveFamily) {
+        for morph in [1.3, 3.0] {
             for frequency_hz in [40.37, 5_000.0, 11_000.3] {
                 check_family(frequency_hz, family, morph);
             }
         }
+    }
+
+    #[test]
+    fn the_sync_family_has_no_alias_energy_at_any_pitch_or_position() {
+        check_family_everywhere(WaveFamily::Sync);
+    }
+
+    #[test]
+    fn the_formant_family_has_no_alias_energy_at_any_pitch_or_position() {
+        check_family_everywhere(WaveFamily::Formant);
+    }
+
+    #[test]
+    fn the_tilt_family_has_no_alias_energy_at_any_pitch_or_position() {
+        check_family_everywhere(WaveFamily::Tilt);
+    }
+
+    /// The three tests above cover every extra family; a new one fails here until it has its own.
+    #[test]
+    fn every_extra_family_has_an_alias_test() {
+        assert!(matches!(
+            WaveFamily::EXTRA,
+            [WaveFamily::Sync, WaveFamily::Formant, WaveFamily::Tilt]
+        ));
     }
 
     /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50

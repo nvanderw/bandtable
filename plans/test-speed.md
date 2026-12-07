@@ -109,9 +109,10 @@ Acceptance:
 
 ## T.3 Split the serial wave-family alias test
 
-- [ ] Split `the_wave_families_have_no_alias_energy_at_any_pitch_or_position` into one test per family (Sync, Formant,
+- [x] Split `the_wave_families_have_no_alias_energy_at_any_pitch_or_position` into one test per family (Sync, Formant,
       Tilt), so the test harness runs them in parallel. Same cases, same assertions.
-- [ ] Expected: `alias_spectrum` from 3.3 s to about 1.1 s (the next-slowest test there is the pulse widths, 1.1 s).
+- [x] Expected: `alias_spectrum` from 3.3 s to about 1.1 s (the next-slowest test there is the pulse widths, 1.1 s).
+      Measured: 3.36 s to 1.63 s; the binary is now bound by its total CPU, not one test.
 
 ## T.4 Build the wavetables once per property, not once per case
 
