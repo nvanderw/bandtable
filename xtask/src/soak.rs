@@ -9,34 +9,36 @@
 
 use core::num::NonZeroU64;
 
-use crate::workspace;
+use crate::{check, workspace};
 
-/// Random cases per property in one round: 16 times the default, about 80 s on 16 cores.
+/// Random cases per property in one round: 16 times the default.
 const CASES: u64 = 4096;
 
-/// The test step of `cargo xtask check`, carrying on past a failing test binary: a round tries every
-/// property and reports every failure, not only the first binary's.
-const TEST_ARGS: [&str; 4] = ["test", "--workspace", "--all-features", "--no-fail-fast"];
+/// Added to the test step of `cargo xtask check`, so that a round carries on past a failing test: it
+/// tries every property and reports every failure, not only the first.
+const NO_FAIL_FAST: &str = "--no-fail-fast";
 
 /// Runs rounds until one fails, or until `rounds` have passed when it is given.
 pub(crate) fn run(rounds: Option<NonZeroU64>) -> Result<(), String> {
     let root = workspace::root()?;
+    let test_args = check::test_step_args(&root)?;
     let mut round: u64 = 0;
     while rounds.is_none_or(|limit| round < limit.get()) {
         let seed = round_seed(round).ok_or("soak: the seed offset overflowed")?;
         let number = round.saturating_add(1);
         println!("xtask: soak round {number}: MT_PROP_SEED={seed} MT_PROP_CASES={CASES}");
         let status = workspace::cargo(&root)
-            .args(TEST_ARGS)
+            .args(test_args)
+            .arg(NO_FAIL_FAST)
             .env("MT_PROP_SEED", seed.to_string())
             .env("MT_PROP_CASES", CASES.to_string())
             .status()
             .map_err(|error| format!("failed to start cargo: {error}"))?;
         if !status.success() {
             return Err(format!(
-                "soak round {number} failed. Replay it with MT_PROP_SEED={seed} MT_PROP_CASES={CASES} cargo {}; a failing \
-                 property's shrunk case is saved in its crate's tests/regressions/",
-                TEST_ARGS.join(" ")
+                "soak round {number} failed. Replay it with MT_PROP_SEED={seed} MT_PROP_CASES={CASES} cargo {} \
+                 {NO_FAIL_FAST}; a failing property's shrunk case is saved in its crate's tests/regressions/",
+                test_args.join(" ")
             ));
         }
         round = number;

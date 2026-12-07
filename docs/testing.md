@@ -83,9 +83,14 @@ Rules:
 
 ## Test speed
 
-`cargo test --workspace --all-features` takes about ten seconds once built
-([plans/archive/test-speed.md](../plans/archive/test-speed.md)). What keeps it there:
+The Rust tests take about seven seconds once built: `cargo nextest run --workspace --all-features`, which is the `test` step
+of `cargo xtask check` ([plans/archive/test-speed.md](../plans/archive/test-speed.md) brought them from 189 s to about ten
+under `cargo test`; [plans/property-search.md](../plans/property-search.md), G.0, measured 9.81 s against 6.76 s). What keeps
+them there:
 
+- **`cargo-nextest` runs the tests**, each in a process of its own, as many at once as the machine has cores; `cargo test`
+  runs one test binary after another. No test shares state with another, so both give the same results, and
+  `cargo test` still works for one test or an `--ignored` one. nextest runs no doc-tests (see "Doc-tests are off" below).
 - **`mt-synth` and `rustfft` are optimized in the dev profile** (`opt-level = 3`, in the root `Cargo.toml`). The synth's tests
   render seconds of audio and build wavetables by FFT; at `opt-level = 0` they took three minutes. Debug assertions and
   overflow checks stay on. The price: an edit to `mt-synth` compiles a few seconds slower, and a debugger shows fewer of its
@@ -98,8 +103,10 @@ Rules:
   builds it before `check!` and borrows it inside.
 - **A slow loop over independent checks is split into one test per item**, so the harness runs them in parallel (the wave
   families in `alias_spectrum.rs`).
-- **Doc-tests are off.** No crate has a doc example, so each library's `[lib]` sets `doctest = false`; otherwise `rustdoc`
-  builds nine empty doc-test crates on every run. A crate that gets its first doc example deletes that setting.
+- **Doc-tests are off.** No crate has a doc example, and nextest runs none. Each library's `[lib]` sets `doctest = false`, so
+  that a plain `cargo test` does not build nine empty doc-test crates either. A crate that gets its first doc example deletes
+  that setting, and the same change adds `cargo test --doc` as a step of `cargo xtask check`: without it nothing would
+  compile or run the example.
 - **No test lowers its case count in a debug build.** If a property is too slow to run its full count, make the code under test
   faster, or optimize its crate in the dev profile.
 

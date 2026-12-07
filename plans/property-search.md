@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.9; G.0 is done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.1; G.0 and G.9 are done) · **Last updated:** 2026-12-06
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -82,9 +82,9 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
   property's name, and its batch sizes are constants, never the number of threads.
 - **Regression lines keep their meaning.** No step changes what a sequence of draws generates (finding 3).
 - **The tests get no slower** (decision 3). The ceiling is the median of five runs of the whole Rust test run under
-  `cargo-nextest`, measured at the end of G.9, so that the time nextest saves is not spent on searching. A step that adds
-  evaluations (the search of G.4) pays for them with random cases saved in other properties, each named in the table of
-  G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step measures
+  `cargo-nextest`, measured in G.0 and fixed in G.9 at 6.76 s, so that the time nextest saves is not spent on searching. A step
+  that adds evaluations (the search of G.4) pays for them with random cases saved in other properties, each named in the table
+  of G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step measures
   the run before and after, as archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
   most nine files of under 350 lines; it has five beside `lib.rs` today, and the steps add about three. The three new tools
@@ -165,7 +165,12 @@ First, because synth-polish P.1 has a failure nobody can read.
 - [ ] A regression line records the `Debug` form of its case as a comment, and a replay whose case no longer prints the
       same warns "the generator changed" (finding 3). It warns and does not fail (decision 5), because a renamed field
       changes the `Debug` form too. The lines of the six files of today have no such comment: each gets one, written once
-      by a replay, in this step. The warning is seen because G.9 shows the output of passing tests at the end of a run.
+      by a replay, in this step.
+- [ ] What a passing property has to say is seen: the warning above first, then the report of G.8 and the shares of G.5.
+      nextest hides the output of a passing test, and so does `cargo test`. How is settled with the owner in this step.
+      The candidates: the replay rewrites the line's `Debug` comment, so that a changed generator shows in `git status`
+      with nothing else built (it serves this warning only); a nextest override that shows the output of the few tests
+      that have something to say; or a file of notices that the harness appends to and `cargo xtask check` prints.
 
 ## G.2 Edge-biased draws
 
@@ -283,17 +288,26 @@ Asked for by the owner on 2026-12-06. Measured that day under WSL2 on this branc
 binaries: `cargo test --workspace --all-features` took 9.6 to 9.8 s (three runs), and
 `cargo nextest run --workspace --all-features` took 6.3 to 6.5 s (four runs; 4.5 to 4.7 s of it running tests).
 
-- [ ] The `test` step of `cargo xtask check` and the rounds of `cargo xtask soak` run `cargo nextest run`, with the install
-      command as the step's requirement, as `cargo-deny` has.
-- [ ] `.config/nextest.toml` sets `success-output = "final"`: what a passing test prints is shown at the end of the run.
-      Tests print nothing today, and the warning of G.1, the report of G.8 and the shares of G.5 would otherwise be seen
-      by nobody. CI installs the tool (`xtask/src/ci/spec.rs`), as it installs `cargo-deny`.
-- [ ] The ceiling of the law "the tests get no slower": the median of five runs, recorded here.
-- [ ] nextest runs each test in a process of its own and runs no doc-tests. Checked: no test relies on state shared with
-      another test (fixtures are built once per test already), and the regression files are still written and replayed.
+- [x] The `test` step of `cargo xtask check` and the rounds of `cargo xtask soak` run `cargo nextest run`, with the install
+      command as the step's requirement, as `cargo-deny` has. Soak takes the step's command and its requirement from
+      `check`, so there is one copy of each, and a machine without the tool is told how to install it. No soak round was
+      run in this step. It was checked only that `cargo nextest run` accepts soak's arguments (`--no-fail-fast` with the
+      rest), on one test and without the two variables; the first soak round of a later step is the full check.
+- [x] CI installs the tool (`xtask/src/ci/spec.rs`), as it installs `cargo-deny`. There is no `.config/nextest.toml`: the
+      project sets nothing. The plan had `success-output = "final"` there, so that a warning from a passing property would
+      be seen; tried, it prints the test harness's own lines for every one of the thousand passing tests. What a passing
+      property has to say reaches the reader another way, which G.1 settles. `xtask/src/ci/spec.rs` is now at its cap of
+      350 lines: the next change to it first moves the table of jobs to a file of its own beside it.
+- [x] The ceiling of the law "the tests get no slower": **6.76 s**, the median of 6.53, 6.63, 6.76, 6.96 and 7.32 s (G.0's
+      runs, the same command; the switch changes no test). Runs taken later that day on a busy machine ranged from 7.1 to
+      12.1 s, so a step compares its before and after back to back, and against this number only on a quiet machine.
+- [x] nextest runs each test in a process of its own and runs no doc-tests. Checked: no test relies on state shared with
+      another test (fixtures are built once per test already; the only statics shared within a test binary are three
+      counters that number temporary directories, and every such directory also carries the process's number), and the
+      harness's own test of writing and replaying a regression file passes under it.
       docs/testing.md says that a crate with its first doc example also needs `cargo test --doc`.
-- [ ] docs/build-and-check.md, docs/testing.md and docs/dependencies.md name the tool, its install command and the measured
-      times.
+- [x] docs/build-and-check.md and the README name the tool and its install command, docs/dependencies.md records the
+      approval, and docs/testing.md gives the measured times.
 
 ## G.10 The samples do not depend on the block length
 
