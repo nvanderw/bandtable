@@ -66,10 +66,17 @@ Also fixed on the way: an envelope switched off while it released started its re
 
 ## P.3 Equal loudness across the wavetable
 
-A sine peaks at 1 as every shape does, but sounds much quieter than a square or a saw.
+A sine peaks at 1 as every shape does, but sounds much quieter than a square or a saw. Equal RMS would not fix it: at a
+peak of 1 a sine's RMS (0.71) is already above a saw's (0.58). The difference is the ear's, which hears the harmonics of a
+saw in the 2–5 kHz region far more than a lone fundamental.
 
-- [ ] Decide the rule with the owner (equal RMS across the shapes, or a loudness curve by position) and write it in
-      docs/synth.md.
+**The owner's choice (2026-12-06):** every table is scaled to a common **ear-weighted RMS**, its harmonics weighted by the
+K-weighting of ITU-R BS.1770 at the frequencies they have in that table's pitch band, so the match holds across the keyboard
+and costs nothing while rendering. The headroom comes from **bringing the bright shapes down**: no table rises above
+today's peak of 1, and the master or preset levels make up what is lost.
+
+- [x] Decide the rule with the owner (above).
+- [ ] Write the rule in docs/synth.md.
 - [ ] Apply it so that moving the Wavetable knob does not change the volume, for the classic shapes and the families.
 - [ ] Test: the RMS (or the chosen loudness) of every shape is within 1 dB of the others; the golden audio is regenerated, with
       the reason in the commit.
@@ -84,8 +91,15 @@ A sine peaks at 1 as every shape does, but sounds much quieter than a square or 
 
 ## P.5 More pads
 
-- [ ] Agree with the owner what pads to add (for example a warm saw pad, a glassy Sync pad, a Formant "choir" pad).
+- [x] Agree with the owner what pads to add (2026-12-06): all four of a **warm saw pad** (detuned unison saws, a slowly
+      opening low-pass, chorus), a **glassy sync pad** (the Sync family swept by a slow LFO, with the delay), a **formant
+      choir pad** (the Formant family moving between vowels, a slow attack, reverb) and a **soft FM pad** (two-operator FM
+      at a low index, a slow attack, chorus).
 - [ ] Build them as presets (the table in `patch/presets.rs`), pinned in the golden file `presets.f32`, with alias checks.
+- [ ] The preset menu in sections (the owner's choice): each preset names its group in the Rust table, codegen carries it
+      to the page, and each mixer strip's `<select>` shows one `<optgroup>` per group, in this order. **Organ:** Organ,
+      Flute, Principal, Reed. **Orchestral:** Strings, Brass. **Pads:** String pad, the warm saw, glassy sync and formant
+      choir pads. **Synth:** Bass, Lead, Switched-On, Pure. **Bells:** Bell and the soft FM pad.
 - [ ] The owner listens to them.
 
 ## P.6 The reverb decays too slowly when its two decay times differ greatly
