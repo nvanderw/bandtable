@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_proptest::{Config, Source};
+    use mt_proptest::Source;
     use mt_synth::{NoteKey, NoteSpec, PATCH_PARAMS, PRESETS, Patch, PatchId, Synth, SynthConfig, note_events};
 
     /// A low rate keeps the properties fast in a debug build; what they check does not depend on it.
@@ -167,16 +167,6 @@ mod tests {
         )
     }
 
-    /// The usual configuration, but with few cases in a debug build (each case renders seconds of
-    /// audio); release builds and `MT_PROP_CASES` run the full count.
-    fn config() -> Config {
-        let usual = Config::for_crate(env!("CARGO_MANIFEST_DIR"));
-        if cfg!(debug_assertions) && std::env::var_os("MT_PROP_CASES").is_none() {
-            return Config { cases: 24, ..usual };
-        }
-        usual
-    }
-
     fn nothing_is_left(scenario: &Scenario) -> bool {
         let (tail, held) = play(scenario);
         tail < 1.0e-4 && held == 0
@@ -184,8 +174,7 @@ mod tests {
 
     #[test]
     fn once_every_note_has_ended_and_released_nothing_sounds_and_no_voice_is_held() {
-        mt_proptest::check_with(
-            &config(),
+        mt_proptest::check!(
             "no_stuck_notes",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
@@ -198,8 +187,7 @@ mod tests {
 
     #[test]
     fn the_same_holds_when_presets_are_chosen_while_notes_sound() {
-        mt_proptest::check_with(
-            &config(),
+        mt_proptest::check!(
             "no_stuck_notes_with_preset_choices",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
@@ -212,8 +200,7 @@ mod tests {
 
     #[test]
     fn the_same_holds_when_settings_are_edited_while_notes_sound() {
-        mt_proptest::check_with(
-            &config(),
+        mt_proptest::check!(
             "no_stuck_notes_with_edits",
             |source| Scenario {
                 voices: source.usize_in(1, 8),

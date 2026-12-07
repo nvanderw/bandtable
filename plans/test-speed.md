@@ -100,10 +100,12 @@ Acceptance:
 
 ## T.2 Run the full case count of `no_stuck_notes` in every build
 
-- [ ] Remove the `cfg!(debug_assertions)` branch from `config()` in `crates/mt-synth/tests/no_stuck_notes.rs`; it exists only
-      because of finding 1. The properties then run 256 cases, as documented.
-- [ ] Adds about 4.4 s to the run (measured: 5.0 s for the three properties at opt-level 3). **Owner's choice**: full coverage
-      (recommended) or keep 24 cases and the shorter run.
+- [x] Remove the `cfg!(debug_assertions)` branch from `config()` in `crates/mt-synth/tests/no_stuck_notes.rs`; it exists only
+      because of finding 1. The properties then run 256 cases, as documented. (`config()` is gone too: the properties use
+      `check!`.)
+- [x] Adds about 4.4 s to the run (measured: 5.0 s for the three properties at opt-level 3). **Owner's choice**: full coverage
+      (recommended) or keep 24 cases and the shorter run. Full coverage taken: the run went from 16.7 s to 21.2 s, and T.6
+      brings `no_stuck_notes` back to 1.1 s.
 
 ## T.3 Split the serial wave-family alias test
 
