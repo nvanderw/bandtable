@@ -1,8 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (the fixes are done; P.5, the pads, and P.1's page-path check and listening are open; P.2
-> closed without a fix, the clicks no longer heard; P.3, P.3b, P.4, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
+> **Status:** In progress (step P.1: its page-path check and the owner's listening are open; P.2 closed without a fix,
+> the clicks no longer heard; P.3, P.3b, P.4, P.5, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -199,12 +199,31 @@ middle C no table is read with a smaller gain than its frame's table at the firs
       opening low-pass, chorus), a **glassy sync pad** (the Sync family swept by a slow LFO, with the delay), a **formant
       choir pad** (the Formant family moving between vowels, a slow attack, reverb) and a **soft FM pad** (two-operator FM
       at a low index, a slow attack, chorus).
-- [ ] Build them as presets (the table in `patch/presets.rs`), pinned in the golden file `presets.f32`, with alias checks.
-- [ ] The preset menu in sections (the owner's choice): each preset names its group in the Rust table, codegen carries it
+- [x] Build them as presets (the table in `patch/presets.rs`), pinned in the golden file `presets.f32`, with alias checks.
+      Done (2026-12-07), appended to `PRESETS` so the reference of the others stays bit for bit: **Warm pad** (six saws
+      14 cents apart, spread 0.9, a 700 Hz low-pass that a 1.5 s envelope opens by 1.6 octaves and a 0.15 Hz LFO stirs),
+      **Glass pad** (the Sync family around a ratio of 3.8, swept by a 0.2 Hz LFO, three copies), **Choir pad** (the
+      Formant family moving between "oh" and "ah" at 0.12 Hz, three copies, a 5 Hz vibrato of 7 cents that fades in over
+      1 s) and **Soft FM pad** (an FM pair at ratio 2 and index 0.6, raised by a slow envelope, at a level of 0.6 over two
+      sine copies 6 cents apart: at a level of 1 the copies would be silent, as the pair is not copied). Each has a slow
+      attack and a long release. A preset holds no effect sends (synth-sounds S.9), so the chorus, delay and reverb of
+      the plan are the mixer strip's. Their chord peaks (`preset_headroom.rs`) are 0.23, 0.46, 0.44 and 0.62, under the
+      limiter. An alias test per pad holds it still (its envelopes at full sustain, its LFOs and drift off)
+      under every kernel, at C2 and C8, or at C8 only for the Glass and Choir pads, whose families' own tests cover
+      the bass. `no_stuck_notes` now sets only the four patches its notes use: setting all sixteen built the Sync and
+      Formant families for every case, and the run went from 10.9 s to 19.3 s. With that fixed the pads cost
+      about 1.0 s (11.9 s against `main`'s 10.9 s, back to back), which property-search G.4 wins back with the rest.
+- [x] The preset menu in sections (the owner's choice): each preset names its group in the Rust table, codegen carries it
       to the page, and each mixer strip's `<select>` shows one `<optgroup>` per group, in this order. **Organ:** Organ,
       Flute, Principal, Reed. **Orchestral:** Strings, Brass. **Pads:** String pad, the warm saw, glassy sync and formant
       choir pads. **Synth:** Bass, Lead, Switched-On, Pure. **Bells:** Bell and the soft FM pad.
-- [ ] The owner listens to them.
+      Done (2026-12-07): `mt_synth::PresetGroup` names the five sections and each `Preset` its own; codegen writes
+      `PRESET_GROUPS` and a `group` on each of `PRESETS`; `web/src/timbre/preset-menu.ts` builds the one menu that the
+      mixer strip and the sound editor's toolbar both show, "Custom" first and then the sections. Within a section the
+      menu keeps the table's order, so **Pure comes first in Synth**, before Bass: moving it to the end would reorder
+      `PRESETS`, which the golden file and the stored `no_stuck_notes` cases index. The order of the table is the order
+      sounds were added, and a menu order of its own is left until the owner asks for it.
+- [x] The owner listens to them. Done (2026-12-07): the owner accepted the four pads and the menu's sections.
 
 ## P.6 The reverb decays too slowly when its two decay times differ greatly
 

@@ -36,6 +36,10 @@ mod tests {
         PatchId::new(u32::try_from(index).unwrap()).unwrap()
     }
 
+    /// The patches the notes and edits use, each starting as the preset of its number. Setting more
+    /// would only build wave families no note plays (a preset chosen while notes sound still does).
+    const PATCHES: usize = 4;
+
     fn synth(voices: usize) -> Synth {
         let mut synth = Synth::new(
             SynthConfig {
@@ -46,7 +50,7 @@ mod tests {
             RATE,
         )
         .unwrap();
-        for (index, preset) in PRESETS.iter().enumerate() {
+        for (index, preset) in PRESETS.iter().enumerate().take(PATCHES) {
             synth.set_patch(patch_id(index), Patch::with_voice(preset.voice)).unwrap();
         }
         synth.finish_builds();
@@ -61,7 +65,9 @@ mod tests {
     fn edit(synth: &mut Synth, (which, setting, percent): (usize, usize, u8)) {
         let id = patch_id(which);
         if setting == PATCH_PARAMS.len() {
-            // Choosing a preset: a whole new voice at once, whatever the notes were doing.
+            // Choosing a preset: a whole new voice at once, whatever the notes were doing. The percent
+            // is an index modulo the number of presets, so a stored choice is written as an index below
+            // that number: then appending presets leaves its meaning alone.
             let preset = &PRESETS[usize::from(percent).rem_euclid(PRESETS.len())];
             synth.set_patch(id, Patch::with_voice(preset.voice)).unwrap();
             return;
@@ -143,7 +149,7 @@ mod tests {
             duration,
             // From 20 Hz to 3.5 kHz, under the Nyquist of the low rate.
             u16::try_from(s.below(34_800)).unwrap().saturating_add(200),
-            s.usize_in(0, 3),
+            s.usize_in(0, PATCHES - 1),
             u8::try_from(s.usize_in(1, 100)).unwrap(),
         )
     }
@@ -151,7 +157,7 @@ mod tests {
     fn edit_of(s: &mut Source) -> Edit {
         (
             u32::try_from(s.below(4_000)).unwrap(),
-            s.usize_in(0, 3),
+            s.usize_in(0, PATCHES - 1),
             s.usize_in(0, PATCH_PARAMS.len().saturating_sub(1)),
             u8::try_from(s.usize_in(0, 100)).unwrap(),
         )
@@ -161,7 +167,7 @@ mod tests {
     fn preset_choice(s: &mut Source) -> Edit {
         (
             u32::try_from(s.below(4_000)).unwrap(),
-            s.usize_in(0, 3),
+            s.usize_in(0, PATCHES - 1),
             PATCH_PARAMS.len(),
             u8::try_from(s.usize_in(0, 100)).unwrap(),
         )

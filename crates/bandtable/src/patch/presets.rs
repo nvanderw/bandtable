@@ -4,96 +4,78 @@
 //! They are named after the family of sound they resemble: a single wavetable voice can only
 //! suggest a flute or a reed, not imitate one. Each is one envelope routed to the level and to the
 //! wavetable position, and some an LFO on the position (a vibrato of the tone); Reed and Strings also
-//! pass through a gentle low-pass, which the envelope of Strings opens as it swells.
+//! pass through a gentle low-pass, which the envelope of Strings opens as it swells. The pads are in
+//! `pads.rs`.
 
-use crate::envelope::{AdsrConfig, Curve};
-use crate::filter::{FilterConfig, FilterMode};
+use super::pads::{CHOIR_PAD, GLASS_PAD, SOFT_FM_PAD, STRING_PAD, WARM_PAD};
+use super::preset_parts::{BLANK, adsr, exponential, lfo, low_pass, unison, voice};
 use crate::fm::FmConfig;
-use crate::lfo::{LfoConfig, LfoShape};
-use crate::modulation::{SLOT_COUNT, SlotConfig, Source, Target};
+use crate::lfo::LfoShape;
+use crate::modulation::{SlotConfig, Source, Target};
 use crate::mono::VoiceMode;
-use crate::unison::UnisonConfig;
-use crate::voice_config::{DEFAULT_VOICE, EgConfig, LfoSetting, VoiceConfig};
+use crate::voice_config::{DEFAULT_VOICE, VoiceConfig};
 
 /// A named sound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preset {
     /// What the menu says.
     pub name: &'static str,
+    /// The section of the menu it is listed in.
+    pub group: PresetGroup,
     /// The sound.
     pub voice: VoiceConfig,
 }
 
-const fn adsr(attack_seconds: f32, decay_seconds: f32, sustain: f32, release_seconds: f32) -> EgConfig {
-    EgConfig {
-        on: true,
-        adsr: AdsrConfig {
-            curve: Curve::Linear,
-            attack_seconds,
-            decay_seconds,
-            sustain,
-            release_seconds,
-        },
+/// A section of the preset menu (plans/synth-polish.md, P.5, the owner's grouping).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PresetGroup {
+    /// Organ stops: the default, Flute, Principal and Reed.
+    Organ,
+    /// Strings and brass.
+    Orchestral,
+    /// Slow, sustained pads.
+    Pads,
+    /// Synthesizer lines: bass, lead, the modular and the pure sine.
+    Synth,
+    /// Struck sounds and soft FM.
+    Bells,
+}
+
+impl PresetGroup {
+    /// Every section, in the menu's order.
+    pub const ALL: [Self; 5] = [Self::Organ, Self::Orchestral, Self::Pads, Self::Synth, Self::Bells];
+
+    /// A stable name for code.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Organ => "organ",
+            Self::Orchestral => "orchestral",
+            Self::Pads => "pads",
+            Self::Synth => "synth",
+            Self::Bells => "bells",
+        }
+    }
+
+    /// What the menu says.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Organ => "Organ",
+            Self::Orchestral => "Orchestral",
+            Self::Pads => "Pads",
+            Self::Synth => "Synth",
+            Self::Bells => "Bells",
+        }
     }
 }
 
-/// Envelope 1 as `envelope`, raising the level to `level` and moving the wavetable position by `wave`;
-/// LFO 1 at `vibrato` (a rate in hertz and an amount) on the wavetable position, if it has one.
-const fn voice(morph: f32, (envelope, level): (EgConfig, f32), wave: f32, vibrato: Option<(f32, f32)>) -> VoiceConfig {
-    let mut slots = [SlotConfig::EMPTY; SLOT_COUNT];
-    slots[0] = SlotConfig::new(Source::Eg1, level, Target::Level);
-    slots[1] = SlotConfig::new(Source::Eg1, wave, Target::Wavetable);
-    let mut voice = DEFAULT_VOICE;
-    voice.morph = morph;
-    voice.envelopes[0] = envelope;
-    if let Some((rate_hz, amount)) = vibrato {
-        voice.lfos[0] = LfoSetting {
-            on: true,
-            lfo: LfoConfig {
-                rate_hz,
-                shape: LfoShape::Sine,
-                fade_seconds: 0.0,
-            },
-        };
-        slots[2] = SlotConfig::new(Source::Lfo1, amount, Target::Wavetable);
-    }
-    voice.slots = slots;
-    voice
-}
-
-/// The synth's default voice with no routes: the starting point of the synth presets below.
-const BLANK: VoiceConfig = {
-    let mut voice = DEFAULT_VOICE;
-    voice.slots = [SlotConfig::EMPTY; SLOT_COUNT];
-    voice
-};
-
-/// `envelope` with its decay and release falling by equal decibels, as a struck or plucked sound does.
-const fn exponential(mut envelope: EgConfig) -> EgConfig {
-    envelope.adsr.curve = Curve::Exponential;
-    envelope
-}
-
-/// A low-pass filter at `cutoff_hz` with this `resonance` and key tracking.
-const fn low_pass(cutoff_hz: f32, resonance: f32, key_track: f32) -> FilterConfig {
-    FilterConfig {
-        mode: FilterMode::LowPass,
-        cutoff_hz,
-        resonance,
-        key_track,
-        velocity_octaves: 0.0,
-    }
-}
-
-/// A sine LFO or other shape, on, at `rate_hz`.
-const fn lfo(rate_hz: f32, shape: LfoShape) -> LfoSetting {
-    LfoSetting {
-        on: true,
-        lfo: LfoConfig {
-            rate_hz,
-            shape,
-            fade_seconds: 0.0,
-        },
+/// A preset's table entry.
+const fn preset(name: &'static str, group: PresetGroup, voice: &VoiceConfig) -> Preset {
+    Preset {
+        name,
+        group,
+        voice: *voice,
     }
 }
 
@@ -109,25 +91,6 @@ const STRINGS: VoiceConfig = {
     let mut voice = voice(2.7, (adsr(0.06, 0.2, 0.85, 0.35), 1.0), -0.15, Some((5.5, 0.03)));
     voice.filter = low_pass(1_800.0, 0.1, 0.5);
     voice.slots[3] = SlotConfig::new(Source::Eg1, 0.15, Target::Cutoff);
-    voice
-};
-
-/// Five saw copies spread wide, slowly brightening and dimming: a string pad. (Its chorus is the
-/// voice's chorus send, a setting of the mixer strip.)
-const STRING_PAD: VoiceConfig = {
-    let mut voice = BLANK;
-    voice.morph = 3.0;
-    voice.unison = UnisonConfig {
-        copies: 5,
-        detune_cents: 20.0,
-        spread: 0.8,
-    };
-    voice.filter = low_pass(2_400.0, 0.12, 0.5);
-    voice.envelopes[0] = adsr(0.35, 0.5, 0.8, 0.7);
-    voice.lfos[0] = lfo(0.3, LfoShape::Triangle);
-    voice.slots[0] = SlotConfig::new(Source::Eg1, 1.0, Target::Level);
-    voice.slots[1] = SlotConfig::new(Source::Lfo1, 0.05, Target::Cutoff);
-    voice.drift = 0.5;
     voice
 };
 
@@ -151,11 +114,7 @@ const LEAD: VoiceConfig = {
     voice.pulse_width = 0.35;
     voice.mode = VoiceMode::Legato;
     voice.glide_seconds = 0.08;
-    voice.unison = UnisonConfig {
-        copies: 2,
-        detune_cents: 8.0,
-        spread: 0.4,
-    };
+    voice.unison = unison(2, 8.0, 0.4);
     voice.filter = low_pass(3_500.0, 0.2, 0.5);
     voice.envelopes[0] = adsr(0.01, 0.1, 0.8, 0.25);
     voice.lfos[0] = lfo(0.6, LfoShape::Sine);
@@ -185,11 +144,7 @@ const BELL: VoiceConfig = {
 const BRASS: VoiceConfig = {
     let mut voice = BLANK;
     voice.morph = 3.0;
-    voice.unison = UnisonConfig {
-        copies: 2,
-        detune_cents: 6.0,
-        spread: 0.3,
-    };
+    voice.unison = unison(2, 6.0, 0.3);
     voice.filter = low_pass(600.0, 0.15, 0.4);
     voice.envelopes[0] = adsr(0.08, 0.2, 0.85, 0.15);
     voice.envelopes[1] = adsr(0.12, 0.3, 0.6, 0.2);
@@ -215,61 +170,46 @@ const SWITCHED_ON: VoiceConfig = {
     voice
 };
 
-/// Every preset; the first is the synth's default sound. The first six suggest acoustic families;
-/// the others are synthesizer sounds (plans/archive/synth-sounds.md, S.9).
-pub const PRESETS: [Preset; 12] = [
-    Preset {
-        name: "Organ",
-        voice: DEFAULT_VOICE,
-    },
-    Preset {
-        name: "Flute",
-        // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
-        // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
-        voice: voice(0.1, (adsr(0.06, 0.1, 0.9, 0.15), 0.56), 0.08, Some((4.5, 0.02))),
-    },
-    Preset {
-        name: "Principal",
-        voice: voice(0.7, (adsr(0.02, 0.05, 0.95, 0.08), 1.0), 0.15, None),
-    },
-    Preset {
-        name: "Reed",
-        voice: REED,
-    },
-    Preset {
-        name: "Strings",
-        voice: STRINGS,
-    },
-    Preset {
-        name: "Pure",
-        // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
-        // stays under Organ's peak (plans/synth-polish.md, P.4).
-        voice: voice(0.0, (adsr(0.01, 0.05, 1.0, 0.15), 0.45), 0.0, None),
-    },
-    Preset {
-        name: "String pad",
-        voice: STRING_PAD,
-    },
-    Preset {
-        name: "Bass",
-        voice: BASS,
-    },
-    Preset {
-        name: "Lead",
-        voice: LEAD,
-    },
-    Preset {
-        name: "Bell",
-        voice: BELL,
-    },
-    Preset {
-        name: "Brass",
-        voice: BRASS,
-    },
-    Preset {
-        name: "Switched-On",
-        voice: SWITCHED_ON,
-    },
+/// Every preset; the first is the synth's default sound.
+///
+/// Each names its section of the menu ([`PresetGroup`]); the sounds come from plans/archive/player.md (P.7),
+/// plans/archive/synth-sounds.md (S.9) and plans/synth-polish.md (P.5).
+///
+/// The order is the order sounds were added, which tests and the golden file index; the menu lists them
+/// by [`PresetGroup`], keeping this order within a section.
+pub const PRESETS: [Preset; 16] = [
+    preset("Organ", PresetGroup::Organ, &DEFAULT_VOICE),
+    // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
+    // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
+    preset(
+        "Flute",
+        PresetGroup::Organ,
+        &voice(0.1, (adsr(0.06, 0.1, 0.9, 0.15), 0.56), 0.08, Some((4.5, 0.02))),
+    ),
+    preset(
+        "Principal",
+        PresetGroup::Organ,
+        &voice(0.7, (adsr(0.02, 0.05, 0.95, 0.08), 1.0), 0.15, None),
+    ),
+    preset("Reed", PresetGroup::Organ, &REED),
+    preset("Strings", PresetGroup::Orchestral, &STRINGS),
+    // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
+    // stays under Organ's peak (plans/synth-polish.md, P.4).
+    preset(
+        "Pure",
+        PresetGroup::Synth,
+        &voice(0.0, (adsr(0.01, 0.05, 1.0, 0.15), 0.45), 0.0, None),
+    ),
+    preset("String pad", PresetGroup::Pads, &STRING_PAD),
+    preset("Bass", PresetGroup::Synth, &BASS),
+    preset("Lead", PresetGroup::Synth, &LEAD),
+    preset("Bell", PresetGroup::Bells, &BELL),
+    preset("Brass", PresetGroup::Orchestral, &BRASS),
+    preset("Switched-On", PresetGroup::Synth, &SWITCHED_ON),
+    preset("Warm pad", PresetGroup::Pads, &WARM_PAD),
+    preset("Glass pad", PresetGroup::Pads, &GLASS_PAD),
+    preset("Choir pad", PresetGroup::Pads, &CHOIR_PAD),
+    preset("Soft FM pad", PresetGroup::Bells, &SOFT_FM_PAD),
 ];
 
 #[cfg(test)]
@@ -299,6 +239,17 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), PRESETS.len());
         assert_eq!(PRESETS[0].voice, DEFAULT_VOICE);
+    }
+
+    #[test]
+    fn every_section_of_the_menu_has_a_preset_and_keys_are_unique() {
+        for group in PresetGroup::ALL {
+            assert!(PRESETS.iter().any(|preset| preset.group == group), "{}", group.key());
+        }
+        let mut keys: alloc::vec::Vec<&str> = PresetGroup::ALL.iter().map(|group| group.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), PresetGroup::ALL.len());
     }
 
     #[test]
