@@ -46,10 +46,14 @@ Example-based tests come on top of these, to pin down specific musical facts.
   A bug at an inner value of one range and the end of another, as in a 7 × 1001 grid, is still a rare case; a small domain
   is better checked whole.
 - **A small domain is checked whole with `check_all!`**, in place of `check!`: it runs every case the generator can make,
-  smallest first, so the law is proved for that domain rather than sampled. It refuses a domain with an unbounded draw
-  (`any_u64`) or with more than 2²⁰ cases, and ignores `MT_PROP_SEED` and `MT_PROP_CASES`. Use it where the domain is
-  under the cap and the whole walk takes about a second or less in a debug build; a larger or slower one stays sampled.
-  Regression lines and known failures are replayed first, as with `check!`.
+  in lexicographic order of the draws, so the law is proved for the generator's domain rather than sampled. That is the
+  generator's domain, not the type's: a float drawn as thousandths is proved on that grid only, and a range the generator
+  stops at is a bound of the proof; say which in the test. A generator used by `check_all!` should make each value from
+  one trace only, or the walk runs it twice. `check_all!` refuses a domain with an unbounded draw (`any_u64`) or with
+  more than 2²⁰ cases, and ignores `MT_PROP_SEED` and `MT_PROP_CASES`. Use it where the domain is under the cap and the
+  whole walk takes about a second or less in a debug build; a larger or slower one stays sampled. Regression lines and
+  known failures are replayed first, as with `check!`, and a known failure is exact here: the walk skips the listed cases
+  and fails on any other.
 - **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
   lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements. For text over
   an alphabet, or a list over a few values, `Source::picks` is `vec_of` with one choice per element.
@@ -136,7 +140,8 @@ that no earlier round tried. It stops at the first failure and prints the two va
 is saved to the crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C;
 `cargo xtask soak --rounds N` stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change
 that found it: it becomes a known failure. A property that has one is in effect not searched by soak until it is fixed (see
-"The price" below).
+"The price" below). A property checked with `check_all!` walks the same cases in every round: soak has nothing more to find
+there.
 
 ## Known failures
 
@@ -158,7 +163,8 @@ A failing case that will be fixed in another change is written down where the te
 - **The price.** While a property has a known failure, a failure among its random cases does not fail the run: the harness
   cannot tell a second bug from the first. The case is not shrunk and not recorded; its number and its draws go to the
   test's output, which is hidden for a passing test. `cargo nextest run -p <crate> --success-output final` shows it:
-  look for "has a known failure". So fix known failures soon.
+  look for "has a known failure". So fix known failures soon. A property checked with `check_all!` pays no such price: it
+  lists every failing case of its domain, and any other fails the run.
 - **The ratchet.** `cargo xtask check arch` counts the lines against `KNOWN_FAILURES` in `xtask/src/arch/known_failures.rs`
   and checks that each names a plan file that exists and a step. The fix that removes a line lowers the number, and the
   plan step that records a new one raises it. It cannot go up by accident, and it cannot stay up after a fix.

@@ -297,6 +297,7 @@ mod tests {
         let middle = copy_gains(4, -1.0, 0.0);
         assert!((middle[0] - middle[1]).abs() < 1e-6);
     }
+
     #[test]
     fn the_copies_are_detuned_by_their_place_and_do_not_start_in_phase() {
         let tables = Wavetables::default();

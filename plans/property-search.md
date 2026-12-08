@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.4; G.0, G.9, G.1, G.8, G.2 and G.3 are done) · **Last updated:** 2026-12-06
+> **Status:** In progress (step G.4; G.0, G.9, G.1, G.8, G.2 and G.3 are done) · **Last updated:** 2026-12-07
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -262,12 +262,14 @@ more each (they draw their top pitches more often).
 ## G.3 All the cases of a small domain
 
 - [x] An enumerating mode of `Source`: a depth-first walk of the tree of draws, in which each leaf is one case and the next
-      leaf raises the last draw that is below its bound. It visits every case once, smallest first
-      (`crates/mt-proptest/src/exhaustive.rs`). The first failing case is therefore the least and is not shrunk.
+      leaf raises the last draw that is below its bound. It visits every case once, in lexicographic order of the draws
+      (`crates/mt-proptest/src/exhaustive.rs`), which is the shrinker's order when every case has as many draws, as in
+      all 31 properties below. The first failing case is then the least and is not shrunk.
 - [x] `check_all!(name, generator, property)` runs every case. It fails if the domain has more cases than a cap (2²⁰) or
       contains an unbounded draw (`any_u64`): a check that says "all" must not sample. It counts the domain with the
       generator alone before any property runs, then evaluates the cases in batches on the harness's threads. It replays
-      regression lines and known failures first, as `check!` does, so `unison_gains` converts while P.7 is open.
+      regression lines and known failures first, as `check!` does, so `unison_gains` converts while P.7 is open. Its
+      known failures are exact: the walk skips the listed cases and fails on any other.
 - [x] The call sites are audited, by counting every property's domain in one run of the tests (a temporary instrument,
       not committed). Of the 127 properties it counted, 34 have a domain under the cap, 5 draw `any_u64`, and 88 are over
       the cap. Six more were so far over that counting them ran past the test timeout: the three Roman-numeral laws, the
@@ -282,8 +284,8 @@ The 31 properties that now check every case, by crate, with the number of cases:
 
 | Crate | Property and cases |
 | :--- | :--- |
-| `mt-core` | `interval_simple_plus_inversion` 120, `interval_display_from_str` 301, `meter_levels_nest` 96, `meter_downbeat_weight` 96, `spelled_display_from_str` 539, `tuning_spelled_octave_is_two_to_one` 539, `tuning_table_ignores_spelling` 539, `spelled_tpc_shifts_by_fifths` 162,239, `spelled_midi_shifts_by_semitones` 162,239, `spelled_difference_of_sum` 162,239, `spelled_equal_midi_means_zero_semitone_difference` 290,521, `tpc_letter_alteration_round_trip` 200,246, `tpc_pitch_class_is_spelling_semitones` 200,246, `duration_tuplet_sums_exactly` 249,600 |
-| `mt-corpus` | `alias_constructor_invariants` 4, `file_entry_constructor_invariants` 12, `source_constructor_invariants` 72, `piece_entry_constructor_and_status_invariants` 128 |
+| `mt-core` | `interval_simple_plus_inversion` 120, `interval_display_from_str` 301, `meter_levels_nest` 96, `meter_downbeat_weight` 96, `spelled_display_from_str` 385, `tuning_spelled_octave_is_two_to_one` 385, `tuning_table_ignores_spelling` 385, `spelled_tpc_shifts_by_fifths` 115,885, `spelled_midi_shifts_by_semitones` 115,885, `spelled_difference_of_sum` 115,885, `spelled_equal_midi_means_zero_semitone_difference` 148,225, `tpc_letter_alteration_round_trip` 200,246, `tpc_pitch_class_is_spelling_semitones` 200,246, `duration_tuplet_sums_exactly` 249,600 |
+| `mt-corpus` | `alias_constructor_invariants` 4, `file_entry_constructor_invariants` 24, `source_constructor_invariants` 1,152, `piece_entry_constructor_and_status_invariants` 192 |
 | `mt-playback` | `playback_small_scores_have_a_patch_per_voice` 16, `playback_default_pan_in_range_and_ordered` 820 |
 | `mt-synth` | `unison_positions` 6, `synth_pan_constant_power` 2,001, `kernel_weights_bounded_monotone` 3,072, `synth_new_matches_validate` 6,480, `unison_gains` 7,007, `levels_continuous_in_pitch` 9,001, `effect_settings_set_get_and_range` 9,027, `oscillator_pulse_no_dc_and_bounded` 14,416, `lfo_range` 20,000, `oscillator_pulse_half_is_square` 28,000, `patch_params_set_get_and_range` 112,336 |
 
@@ -291,15 +293,37 @@ Under the cap but left sampled, because the whole walk costs too much: `delay_im
 renders an impulse through the delay), `outbound_order_and_idempotence` (597,871 cases, 9.7 s) and
 `synth_output_nyquist_invariant` (159,984 cases, 1.7 s).
 
-Eleven of the 31 have fewer cases than the 256 they drew before, so they are proved and cheaper at once. The largest
-walk is `spelled_equal_midi_means_zero_semitone_difference`, about 1.1 s. The whole Rust test run, measured as in G.2
+Eight of the 31 have fewer cases than the 256 they drew before, so they are proved and cheaper at once. The largest
+walk was `spelled_equal_midi_means_zero_semitone_difference`, about 1.1 s at 290,521 cases, before the review below cut it
+to 148,225. The whole Rust test run, measured as in G.2
 after a restart of WSL: `main` (G.2) 11.75 to 12.06 s (median 11.84 s), G.3 12.34 to 12.88 s (median 12.86 s), so G.3
 adds 1.0 s; the owner's choice (2026-12-06) is that G.4 wins it back with G.2's.
 
 Every converted property passes all of its cases, except `unison_gains`, whose known failure (P.7) keeps its failing cases
-from failing the run. Its walk answers the question in "Read from the code": **six** of its 7,007 cases fail, not one:
-every count of copies from 2 to 7 at a spread of 1.0. With uniform draws that was one case in 1,168 (a 20 % chance in
-256 cases), and with G.2's edges about one in 19.
+from failing the run. Counting its domain answers the question in "Read from the code": **six** of its 7,007 cases fail,
+not one: every count of copies from 2 to 7 at a spread of 1.0. With uniform draws that was one case in 1,168 (a 20 % chance
+in 256 cases), and with G.2's edges about one in 19. All six are now listed as known failures, and `KNOWN_FAILURES` is 8.
+
+**The proof is over the generator's domain, not the type's.** The mt-core, mt-corpus and mt-playback properties walk the
+values their generators make: `Tpc` at positions −100,000 to 100,000, spelled pitches in octaves −1 to 9 with up to a
+double accidental, 96 time signatures. Most of the mt-synth ones draw a float on a grid (a spread or pan in thousandths, a
+rate in hundredths of a hertz, pitch in whole cents), so a law between two grid points is not proved.
+
+**What the full review of G.3 found and changed (2026-12-07):**
+
+- With a known failure, the walk stopped at the first failing case and passed. For `unison_gains` that was case 2,001 (the
+  known line itself), so its 5,005 later cases never ran. Now the walk skips only the listed cases and fails on any other.
+- `SpelledPitch::arbitrary` drew a natural on two thirds of its draws as well as among its accidentals, so a walk met each
+  natural three times: 539 cases for 385 pitches, and 290,521 pairs for 148,225. It now draws the alteration directly.
+- The corpus constructor properties now vary every field their constructor rejects when empty.
+- `Source` records the bound of every draw in every mode, which replaces the walk's own mode; `check!` and `check_all!`
+  share one search for the lowest failing case and one way to record a failure.
+- **A bug left open (the owner's choice, for a later pass of fixes):** `Tpc::from_letter(letter, alteration)` multiplies
+  the alteration by 7 in `i32` before adding the letter's place, so at `Tpc::new(i32::MIN)` (letter B, alteration
+  −306,783,379) it returns `None` though the position fits. The walk does not reach it, as `Tpc::arbitrary` stops at
+  ±100,000. No wrong pitch gets in today: the DCML importer rejects such a position on its MIDI check.
+- The outbound-license laws stay sampled (the owner's choice): a walk over the 512 subsets of `License::ALL` would prove
+  them, since `LicenseSet` is a set, and was considered.
 
 The same mode will later give the brute-force oracle that [docs/probabilistic-models.md](../docs/probabilistic-models.md)
 asks for on toy models. Nothing is built for that here.
@@ -396,7 +420,9 @@ cases of a normal run, where leaving a line out is not enough.
 - [x] The three failures of soak round 1 move to this list while they are open, and docs/testing.md describes the list in
       place of "keep the regression line out of the committed file".
 
-The known failures, all in `mt-synth` and all owned by [synth-polish.md](synth-polish.md) (`KNOWN_FAILURES` is 2):
+The known failures at the end of this step, all in `mt-synth` and all owned by [synth-polish.md](synth-polish.md)
+(`KNOWN_FAILURES` was 2; G.2 added P.8's line, and G.3 the other five failing cases of `unison_gains`, which since G.3 is
+walked whole and fails on any case not listed, so `KNOWN_FAILURES` is 8):
 
 | Property | Lines | Owner | Its random cases |
 | :--- | ---: | :--- | :--- |

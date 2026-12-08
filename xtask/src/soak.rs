@@ -5,7 +5,9 @@
 //! `i`. So round `r`, run with `MT_PROP_SEED = r * CASES` and `MT_PROP_CASES = CASES`, runs cases
 //! `r * CASES` to `(r + 1) * CASES - 1` of every property: new cases each round, every property
 //! the same share, and any round replays exactly from the two variables it prints. A failure is
-//! shrunk and saved to its crate's `tests/regressions/` as in any test run.
+//! shrunk and saved to its crate's `tests/regressions/` as in any test run. A property checked
+//! whole with `check_all!` reads neither variable, so every round walks its same cases: there is
+//! nothing further to search.
 
 use core::num::NonZeroU64;
 

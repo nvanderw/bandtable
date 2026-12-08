@@ -17,22 +17,6 @@ enum Mode {
     Random(ChaCha8Rng),
     /// Replay of a recorded sequence; once it runs out, draws return 0 (the simplest choice).
     Replay { choices: Vec<u64>, cursor: usize },
-    /// One case of a walk over every case: a replay that also records each draw's bound, `None`
-    /// for a draw without one ([`Source::any_u64`]), so that the next case can be found.
-    Enumerate {
-        prefix: Vec<u64>,
-        cursor: usize,
-        bounds: Vec<Option<u64>>,
-    },
-}
-
-/// What a generator drew in one case of a walk over every case, with the bound of each draw.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Enumerated {
-    /// Every draw, in order.
-    pub(crate) trace: Vec<u64>,
-    /// The bound of each draw: the draw was in `0..bound`, or had none.
-    pub(crate) bounds: Vec<Option<u64>>,
 }
 
 /// The draws of one element of a list that [`Source::vec_of`] generated. Knowing them, the shrinker
@@ -48,11 +32,15 @@ pub(crate) struct Span {
     pub(crate) end: usize,
 }
 
-/// What a generator drew: the draws, and where the elements of its lists lie among them.
+/// What a generator drew: the draws, the bound of each, and where the elements of its lists lie
+/// among them.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Recording {
     /// Every draw, in order.
     pub(crate) trace: Vec<u64>,
+    /// The bound of each draw: the draw was in `0..bound`, or had none ([`Source::any_u64`]). A
+    /// walk over every case finds the next case from them.
+    pub(crate) bounds: Vec<Option<u64>>,
     /// One span per list element, in the order the elements were finished.
     pub(crate) spans: Vec<Span>,
 }
@@ -62,60 +50,39 @@ pub(crate) struct Recording {
 pub struct Source {
     mode: Mode,
     trace: Vec<u64>,
+    /// The bound of each draw in `trace`: the draw was in `0..bound`, or `None` for
+    /// [`Source::any_u64`].
+    bounds: Vec<Option<u64>>,
     spans: Vec<Span>,
 }
 
 impl Source {
+    const fn with_mode(mode: Mode) -> Self {
+        Self {
+            mode,
+            trace: Vec::new(),
+            bounds: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
     /// A source of fresh random draws.
     #[must_use]
     pub const fn random(rng: ChaCha8Rng) -> Self {
-        Self {
-            mode: Mode::Random(rng),
-            trace: Vec::new(),
-            spans: Vec::new(),
-        }
+        Self::with_mode(Mode::Random(rng))
     }
 
     /// A source that replays `choices`, then returns zeros.
     #[must_use]
     pub const fn replay(choices: Vec<u64>) -> Self {
-        Self {
-            mode: Mode::Replay { choices, cursor: 0 },
-            trace: Vec::new(),
-            spans: Vec::new(),
-        }
+        Self::with_mode(Mode::Replay { choices, cursor: 0 })
     }
 
-    /// A source for one case of a walk over every case: it draws `prefix`, then zeros, and records
-    /// the bound of every draw.
-    pub(crate) const fn enumerate(prefix: Vec<u64>) -> Self {
-        Self {
-            mode: Mode::Enumerate {
-                prefix,
-                cursor: 0,
-                bounds: Vec::new(),
-            },
-            trace: Vec::new(),
-            spans: Vec::new(),
-        }
-    }
-
-    /// Consumes a source made by [`Source::enumerate`] and returns its draws with their bounds.
-    pub(crate) fn into_enumerated(self) -> Enumerated {
-        let bounds = match self.mode {
-            Mode::Enumerate { bounds, .. } => bounds,
-            Mode::Random(_) | Mode::Replay { .. } => Vec::new(),
-        };
-        Enumerated {
-            trace: self.trace,
-            bounds,
-        }
-    }
-
-    /// Consumes the source and returns its draws with the spans of its list elements.
+    /// Consumes the source and returns what it drew.
     pub(crate) fn into_recording(self) -> Recording {
         Recording {
             trace: self.trace,
+            bounds: self.bounds,
             spans: self.spans,
         }
     }
@@ -141,24 +108,14 @@ impl Source {
         let value = match &mut self.mode {
             Mode::Random(rng) => random_draw(rng, bound, inner),
             // Shrinking may lower an earlier draw so that a later bound shrinks too.
-            Mode::Replay {
-                choices: recorded,
-                cursor,
-            }
-            | Mode::Enumerate {
-                prefix: recorded,
-                cursor,
-                ..
-            } => take(recorded, cursor).min(bound.saturating_sub(1)),
+            Mode::Replay { choices, cursor } => take(choices, cursor).min(bound.saturating_sub(1)),
         };
         self.push(value, Some(bound))
     }
 
-    /// Records a draw and, in a walk over every case, its bound.
+    /// Records a draw and its bound.
     fn push(&mut self, value: u64, bound: Option<u64>) -> u64 {
-        if let Mode::Enumerate { bounds, .. } = &mut self.mode {
-            bounds.push(bound);
-        }
+        self.bounds.push(bound);
         self.trace.push(value);
         value
     }
@@ -170,15 +127,7 @@ impl Source {
         }
         let value = match &mut self.mode {
             Mode::Random(rng) => rng.next_u64(),
-            Mode::Replay {
-                choices: recorded,
-                cursor,
-            }
-            | Mode::Enumerate {
-                prefix: recorded,
-                cursor,
-                ..
-            } => take(recorded, cursor),
+            Mode::Replay { choices, cursor } => take(choices, cursor),
         };
         self.push(value, None)
     }

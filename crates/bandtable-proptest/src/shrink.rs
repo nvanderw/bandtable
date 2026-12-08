@@ -164,7 +164,7 @@ mod tests {
     fn draws(trace: &[u64]) -> Recording {
         Recording {
             trace: trace.to_vec(),
-            spans: Vec::new(),
+            ..Recording::default()
         }
     }
 
@@ -209,6 +209,7 @@ mod tests {
                     end: 7,
                 },
             ],
+            ..Recording::default()
         };
         assert_eq!(without_element(&recording, 0), Some(vec![1, 20, 21, 22]));
         assert_eq!(without_element(&recording, 1), Some(vec![1, 10, 11, 12]));
@@ -223,6 +224,7 @@ mod tests {
                 start: 1,
                 end: 2,
             }],
+            ..Recording::default()
         };
         assert_eq!(without_element(&recording, 0), None);
     }

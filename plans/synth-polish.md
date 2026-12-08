@@ -3,7 +3,7 @@
 > **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
 > **Status:** In progress (step P.4, built and waiting for the owner's listening; P.1: two causes in the synth are found
 > and fixed, the page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard;
-> P.3 and P.3b done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-06
+> P.3 and P.3b done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -228,12 +228,12 @@ spread 1.0; `MT_PROP_SEED=0 MT_PROP_CASES=4096` replayed it before property-sear
 in `crates/mt-synth/tests/known_failures/unison_gains.txt` replays it now). The copy at the right edge has the angle
 `(1 + 1) × π/4`, which in `f32` is just above π/2, so `cosf` gives about −4.4e-8 and the copy's left gain is negative: a
 polarity flip about 147 dB down. Inaudible, but the constant-power balance says both gains are ≥ 0. Since property-search
-G.3 the property runs every one of its 7,007 cases, and six fail: every count of copies from 2 to 7 at a spread of 1.0. The
-fix makes all six pass; while the known failure stays, the walk does not fail the run on them.
+G.3 the property runs every one of its 7,007 cases, and six fail: every count of copies from 2 to 7 at a spread of 1.0. All
+six are listed in `unison_gains.txt`; the walk skips exactly those and fails on any other.
 
-- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the case
-      from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 put it) to
-      `tests/regressions/`, lowering `KNOWN_FAILURES`.
+- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the six cases
+      from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 and G.3 put them) to
+      `tests/regressions/`, lowering `KNOWN_FAILURES` by six.
 
 ## P.8 An exponential release restarted a hair above the floor never ends
 

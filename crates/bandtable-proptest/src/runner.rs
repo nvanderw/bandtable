@@ -123,48 +123,40 @@ fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
         .map_or_else(|| "the property panicked".to_owned(), |text| format!("panicked: {text}"))
 }
 
-/// The lowest-numbered random case that fails, with what it drew.
+/// The lowest of the cases `0..count` for which `failure_of` gives a failure, with that failure.
 ///
 /// Workers take case numbers from a shared counter and stop once their number is above the lowest
 /// failure so far. Every case below the final lowest failure was taken (the counter only rises),
-/// was run, and passed, so the answer is the one a serial loop finds first.
-fn lowest_failing_case<T: fmt::Debug, R: Property>(
-    config: &Config,
-    base_seed: u64,
-    generate: &(impl Fn(&mut Source) -> T + Sync),
-    property: &(impl Fn(&T) -> R + Sync),
-) -> Option<(u32, Recording)> {
+/// was run, and passed, so the answer is the one a serial loop finds first, on any number of
+/// threads.
+pub(crate) fn lowest_failure<F: Send>(
+    count: u64,
+    threads: NonZeroUsize,
+    failure_of: impl Fn(u64) -> Option<F> + Sync,
+) -> Option<(u64, F)> {
     let next = AtomicU64::new(0);
-    let lowest = Mutex::new(None::<(u32, Recording)>);
+    let lowest = Mutex::new(None::<(u64, F)>);
     let lowest_case = AtomicU64::new(u64::MAX);
     let work = || {
         loop {
-            let taken = next.fetch_add(1, Ordering::Relaxed);
-            if taken > lowest_case.load(Ordering::Relaxed) {
+            let case = next.fetch_add(1, Ordering::Relaxed);
+            if case >= count || case > lowest_case.load(Ordering::Relaxed) {
                 return;
             }
-            let Ok(case) = u32::try_from(taken) else { return };
-            if case >= config.cases {
-                return;
-            }
-            let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(taken));
-            let evaluation = evaluate(Source::random(rng), generate, property);
-            if evaluation.failure.is_none() {
-                continue;
-            }
-            lowest_case.fetch_min(taken, Ordering::Relaxed);
+            let Some(found) = failure_of(case) else { continue };
+            lowest_case.fetch_min(case, Ordering::Relaxed);
             // A property's panic is caught in `evaluate`, so no worker panics holding the lock.
             let mut guard = lowest.lock().unwrap_or_else(PoisonError::into_inner);
-            if guard.as_ref().is_none_or(|(found, _)| case < *found) {
-                *guard = Some((case, evaluation.recording));
+            if guard.as_ref().is_none_or(|(at, _)| case < *at) {
+                *guard = Some((case, found));
             }
         }
     };
-    if config.threads == NonZeroUsize::MIN {
+    if threads == NonZeroUsize::MIN {
         work();
     } else {
         thread::scope(|scope| {
-            for _ in 0..config.threads.get() {
+            for _ in 0..threads.get() {
                 scope.spawn(work);
             }
         });
@@ -205,7 +197,8 @@ fn replay_regressions<T: fmt::Debug, R: Property>(
     Ok(())
 }
 
-/// Replays every line of the known failures at `path`, and returns whether there are any.
+/// Replays every line of the known failures at `path`, and returns the draws of each line as the
+/// generator replayed them.
 ///
 /// A known failure is a case that fails today and waits for its fix in a step of a plan
 /// (docs/testing.md). Each line must still fail: when one passes, its bug is fixed, and the test
@@ -215,8 +208,9 @@ fn replay_known_failures<T: fmt::Debug, R: Property>(
     name: &str,
     generate: &impl Fn(&mut Source) -> T,
     property: &impl Fn(&T) -> R,
-) -> Result<bool, Failure> {
+) -> Result<Vec<Vec<u64>>, Failure> {
     let lines = regression::read(path);
+    let mut known = Vec::with_capacity(lines.len());
     for (number, line) in lines.iter().enumerate() {
         let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
         if evaluation.failure.is_none() {
@@ -233,19 +227,20 @@ fn replay_known_failures<T: fmt::Debug, R: Property>(
                 origin: format!("known failure {}", number.saturating_add(1)),
             });
         }
+        known.push(evaluation.recording.trace);
     }
-    Ok(!lines.is_empty())
+    Ok(known)
 }
 
-/// Says that a case of a property with a known failure failed. The harness cannot tell a second bug
-/// from the known one, so the case is neither shrunk (a shrink costs thousands of replays in every
-/// run) nor recorded (a recorded line would fail the next run). Its draws are printed in the form of
-/// a file line, so that a person can keep the case.
+/// Says that a random case of a property with a known failure failed. A sample cannot tell a second
+/// bug from the known one, so the case is neither shrunk (a shrink costs thousands of replays in
+/// every run) nor recorded (a recorded line would fail the next run). Its draws are printed in the
+/// form of a file line, so that a person can keep the case.
 #[expect(
     clippy::print_stderr,
     reason = "a passing test's only trace of the case; seen when the runner shows the output of passing tests"
 )]
-pub(crate) fn report_failure_beside_a_known_one(name: &str, origin: &str, drawn: &[u64]) {
+fn report_failure_beside_a_known_one(name: &str, origin: &str, drawn: &[u64]) {
     let words: Vec<String> = drawn.iter().map(u64::to_string).collect();
     eprintln!(
         "property `{name}` has a known failure, and its {origin} fails too (not shrunk, not recorded). choices: {}",
@@ -261,8 +256,8 @@ pub(crate) fn regression_path(config: &Config, name: &str) -> Option<PathBuf> {
         .map(|directory| directory.join(format!("{name}.txt")))
 }
 
-/// Replays a property's regression lines, then its known failures, and returns whether it has any
-/// known failure.
+/// Replays a property's regression lines, then its known failures, and returns the draws of its
+/// known failures.
 ///
 /// # Errors
 ///
@@ -272,13 +267,29 @@ pub(crate) fn replay_files<T: fmt::Debug, R: Property>(
     name: &str,
     generate: &impl Fn(&mut Source) -> T,
     property: &impl Fn(&T) -> R,
-) -> Result<bool, Failure> {
+) -> Result<Vec<Vec<u64>>, Failure> {
     if let Some(path) = regression_path(config, name) {
         replay_regressions(&path, name, generate, property)?;
     }
-    config.known_failure_dir.as_ref().map_or(Ok(false), |directory| {
+    config.known_failure_dir.as_ref().map_or(Ok(Vec::new()), |directory| {
         replay_known_failures(&directory.join(format!("{name}.txt")), name, generate, property)
     })
+}
+
+/// The failure of `evaluation`, written to the property's regression file so that every later run
+/// replays it first.
+pub(crate) fn recorded_failure(config: &Config, name: &str, origin: String, evaluation: Evaluation) -> Failure {
+    if let Some(path) = regression_path(config, name) {
+        // A write failure must not hide the property failure it was recording.
+        let _recorded = regression::record(&path, name, &evaluation.recording.trace, &evaluation.counterexample);
+    }
+    Failure {
+        name: name.to_owned(),
+        counterexample: evaluation.counterexample,
+        message: evaluation.failure.unwrap_or_default(),
+        choices: evaluation.recording.trace,
+        origin,
+    }
 }
 
 /// Runs a property. Regression cases come first, then its known failures, then `config.cases`
@@ -294,14 +305,20 @@ pub fn run<T: fmt::Debug, R: Property>(
     generate: impl Fn(&mut Source) -> T + Sync,
     property: impl Fn(&T) -> R + Sync,
 ) -> Result<(), Failure> {
-    let has_known_failure = replay_files(config, name, &generate, &property)?;
+    let known = replay_files(config, name, &generate, &property)?;
 
     let base_seed = name_hash(name).wrapping_add(config.seed_offset);
-    let Some((case, drawn)) = lowest_failing_case(config, base_seed, &generate, &property) else {
+    let found = lowest_failure(u64::from(config.cases), config.threads, |case| {
+        let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(case));
+        let evaluation = evaluate(Source::random(rng), &generate, &property);
+        evaluation.failure.map(|_| evaluation.recording)
+    });
+    let Some((case, drawn)) = found else {
         return Ok(());
     };
-    if has_known_failure {
-        report_failure_beside_a_known_one(name, &format!("random case {case}"), &drawn.trace);
+    let origin = format!("random case {case}");
+    if !known.is_empty() {
+        report_failure_beside_a_known_one(name, &origin, &drawn.trace);
         return Ok(());
     }
     let shrunk = shrink(drawn, config.shrink_budget, |candidate| {
@@ -309,17 +326,7 @@ pub fn run<T: fmt::Debug, R: Property>(
         replayed.failure.map(|_| replayed.recording)
     });
     let last = evaluate(Source::replay(shrunk), &generate, &property);
-    if let Some(path) = regression_path(config, name) {
-        // A write failure must not hide the property failure it was recording.
-        let _recorded = regression::record(&path, name, &last.recording.trace, &last.counterexample);
-    }
-    Err(Failure {
-        name: name.to_owned(),
-        counterexample: last.counterexample,
-        message: last.failure.unwrap_or_default(),
-        choices: last.recording.trace,
-        origin: format!("random case {case}"),
-    })
+    Err(recorded_failure(config, name, origin, last))
 }
 
 #[cfg(test)]

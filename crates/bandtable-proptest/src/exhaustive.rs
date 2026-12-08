@@ -2,26 +2,23 @@
 //!
 //! The cases are the leaves of the tree of draws. The walk starts with every draw at 0, and the next
 //! case raises the last draw that is still below its bound and draws 0 after it, so each case is
-//! visited once, in the shrinker's order: a case with smaller early draws comes first. The first
-//! failing case is therefore already the least, and is not shrunk.
+//! visited once, in lexicographic order of its draws. That is the shrinker's order among cases with
+//! as many draws, which is every case of a generator whose number of draws does not depend on what
+//! it drew; the first failing case is then already the least, and is not shrunk.
 //!
 //! A domain is walked twice: once with the generator alone, to count its cases against
 //! [`MAX_CASES`] and to find an unbounded draw before any property runs, then in batches whose
 //! cases are evaluated on the [`Config`]'s threads. The failure reported is the first case that
 //! fails, the same on any number of threads.
+//!
+//! Known failures are exact here: a walk knows each case's draws, so it skips the listed cases and
+//! fails on any other, where a sample cannot tell a second bug from the known one.
 
 use core::fmt;
-use core::num::NonZeroUsize;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
-use std::thread;
 
 use crate::config::Config;
-use crate::regression;
-use crate::runner::{
-    Evaluation, Failure, Property, evaluate, regression_path, replay_files, report_failure_beside_a_known_one,
-};
-use crate::source::{Enumerated, Source};
+use crate::runner::{Failure, Property, evaluate, lowest_failure, recorded_failure, replay_files};
+use crate::source::{Recording, Source};
 
 /// The most cases a check of every case accepts. A domain larger than this is sampled with
 /// `check!`, which does not claim to have seen everything.
@@ -39,18 +36,18 @@ enum TooLarge {
     MoreThanTheCap,
 }
 
-/// The case after the one that drew `enumerated`, or `None` after the last case.
-fn following(enumerated: &Enumerated) -> Result<Option<Vec<u64>>, TooLarge> {
-    if enumerated.bounds.iter().any(Option::is_none) {
+/// The case after the one that drew `drawn`, or `None` after the last case.
+fn following(drawn: &Recording) -> Result<Option<Vec<u64>>, TooLarge> {
+    if drawn.bounds.iter().any(Option::is_none) {
         return Err(TooLarge::Unbounded);
     }
-    let raised = enumerated
+    let raised = drawn
         .trace
         .iter()
-        .zip(&enumerated.bounds)
+        .zip(&drawn.bounds)
         .rposition(|(value, bound)| bound.is_some_and(|bound| value.saturating_add(1) < bound));
     Ok(raised.map(|index| {
-        let mut next: Vec<u64> = enumerated.trace.iter().take(index.saturating_add(1)).copied().collect();
+        let mut next: Vec<u64> = drawn.trace.iter().take(index.saturating_add(1)).copied().collect();
         if let Some(last) = next.last_mut() {
             *last = last.saturating_add(1);
         }
@@ -73,11 +70,11 @@ impl Walk {
         let Some(prefix) = self.next.take() else {
             return Ok(None);
         };
-        let mut source = Source::enumerate(prefix);
+        let mut source = Source::replay(prefix);
         let _value = generate(&mut source);
-        let enumerated = source.into_enumerated();
-        self.next = following(&enumerated)?;
-        Ok(Some(enumerated.trace))
+        let drawn = source.into_recording();
+        self.next = following(&drawn)?;
+        Ok(Some(drawn.trace))
     }
 }
 
@@ -92,49 +89,6 @@ fn count_cases<T>(generate: &impl Fn(&mut Source) -> T) -> Result<u64, TooLarge>
         }
     }
     Ok(count)
-}
-
-/// The first case of `batch` (case numbers with their draws) that fails, with its evaluation.
-/// Workers take indices from a shared counter and stop past the first failure so far, as
-/// `runner`'s random cases do.
-fn first_failing<T: fmt::Debug, R: Property>(
-    batch: &[(u64, Vec<u64>)],
-    threads: NonZeroUsize,
-    generate: &(impl Fn(&mut Source) -> T + Sync),
-    property: &(impl Fn(&T) -> R + Sync),
-) -> Option<(u64, Evaluation)> {
-    let next = AtomicUsize::new(0);
-    let first = Mutex::new(None::<(u64, Evaluation)>);
-    let first_index = AtomicUsize::new(usize::MAX);
-    let work = || {
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some((case, draws)) = batch.get(index) else { return };
-            if index > first_index.load(Ordering::Relaxed) {
-                return;
-            }
-            let evaluation = evaluate(Source::replay(draws.clone()), generate, property);
-            if evaluation.failure.is_none() {
-                continue;
-            }
-            first_index.fetch_min(index, Ordering::Relaxed);
-            // A property's panic is caught in `evaluate`, so no worker panics holding the lock.
-            let mut guard = first.lock().unwrap_or_else(PoisonError::into_inner);
-            if guard.as_ref().is_none_or(|(found, _)| case < found) {
-                *guard = Some((*case, evaluation));
-            }
-        }
-    };
-    if threads == NonZeroUsize::MIN {
-        work();
-    } else {
-        thread::scope(|scope| {
-            for _ in 0..threads.get() {
-                scope.spawn(work);
-            }
-        });
-    }
-    first.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The failure of a domain that cannot be walked whole.
@@ -157,8 +111,9 @@ fn too_large(name: &str, reason: TooLarge) -> Failure {
 ///
 /// # Errors
 ///
-/// Returns the first case that fails (in the walk's order, so the least), a regression line that
-/// fails, a known failure that passes, or the reason the domain cannot be walked whole.
+/// Returns the first case that fails and is not a known failure (in the walk's order), a
+/// regression line that fails, a known failure that passes, or the reason the domain cannot be
+/// walked whole.
 pub fn run_all<T: fmt::Debug, R: Property>(
     config: &Config,
     name: &str,
@@ -166,50 +121,41 @@ pub fn run_all<T: fmt::Debug, R: Property>(
     property: impl Fn(&T) -> R + Sync,
 ) -> Result<(), Failure> {
     let cases = count_cases(&generate).map_err(|reason| too_large(name, reason))?;
-    let has_known_failure = replay_files(config, name, &generate, &property)?;
+    let known = replay_files(config, name, &generate, &property)?;
     let mut walk = Walk::new();
-    let mut batch = Vec::with_capacity(BATCH);
-    let mut next_case = 0_u64;
+    let mut batch: Vec<Vec<u64>> = Vec::with_capacity(BATCH);
+    let mut first_case = 0_u64;
     loop {
         // The count above walked the same cases, so no step can find the domain too large now.
         while batch.len() < BATCH
             && let Ok(Some(draws)) = walk.step(&generate)
         {
-            batch.push((next_case, draws));
-            next_case = next_case.saturating_add(1);
+            batch.push(draws);
         }
         if batch.is_empty() {
             return Ok(());
         }
-        if let Some((case, evaluation)) = first_failing(&batch, config.threads, &generate, &property) {
-            let origin = format!("case {case} of all {cases}");
-            if has_known_failure {
-                report_failure_beside_a_known_one(name, &origin, &evaluation.recording.trace);
-                return Ok(());
-            }
-            return Err(failure(config, name, origin, evaluation));
+        let count = u64::try_from(batch.len()).unwrap_or(u64::MAX);
+        let found = lowest_failure(count, config.threads, |index| {
+            let draws = usize::try_from(index).ok().and_then(|index| batch.get(index))?;
+            let evaluation = evaluate(Source::replay(draws.clone()), &generate, &property);
+            (evaluation.failure.is_some() && !known.contains(&evaluation.recording.trace)).then_some(evaluation)
+        });
+        if let Some((index, evaluation)) = found {
+            let origin = format!("case {} of all {cases}", first_case.saturating_add(index));
+            return Err(recorded_failure(config, name, origin, evaluation));
         }
+        first_case = first_case.saturating_add(count);
         batch.clear();
-    }
-}
-
-/// The failure of a case, recorded in the property's regression file.
-fn failure(config: &Config, name: &str, origin: String, evaluation: Evaluation) -> Failure {
-    if let Some(path) = regression_path(config, name) {
-        // A write failure must not hide the property failure it was recording.
-        let _recorded = regression::record(&path, name, &evaluation.recording.trace, &evaluation.counterexample);
-    }
-    Failure {
-        name: name.to_owned(),
-        counterexample: evaluation.counterexample,
-        message: evaluation.failure.unwrap_or_default(),
-        choices: evaluation.recording.trace,
-        origin,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use core::num::NonZeroUsize;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
     use super::*;
 
     fn pair(source: &mut Source) -> (u64, u64) {
@@ -258,6 +204,35 @@ mod tests {
         assert_eq!(failure.choices, vec![1, 2]);
         assert_eq!(failure.origin, "case 7 of all 25");
         assert_eq!(attempt(8), failure);
+    }
+
+    #[test]
+    fn a_walk_skips_only_the_listed_known_failures_and_fails_on_any_other() {
+        let directory = std::env::temp_dir().join(format!("mt-proptest-walk-known-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(
+            directory.join("listed.txt"),
+            "3 # plans/some-plan.md X.1\n7 # plans/some-plan.md X.2\n",
+        )
+        .unwrap();
+        let config = Config {
+            known_failure_dir: Some(directory.clone()),
+            ..Config::in_memory(0)
+        };
+        let ran = AtomicUsize::new(0);
+        let number = |source: &mut Source| source.below(10);
+        // Both failing cases are listed: every case runs, the last one after them too, and the walk passes.
+        let both_listed = run_all(&config, "listed", number, |value| {
+            ran.fetch_add(1, Ordering::Relaxed);
+            *value != 3 && *value != 7
+        });
+        assert_eq!(both_listed, Ok(()));
+        assert_eq!(ran.into_inner(), 12, "10 cases and the 2 listed lines");
+        // A failing case that is not listed fails the walk, after a listed one as before it.
+        let unlisted = run_all(&config, "listed", number, |value| ![3, 7, 9].contains(value)).unwrap_err();
+        assert_eq!(unlisted.choices, vec![9]);
+        assert_eq!(unlisted.origin, "case 9 of all 10");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
