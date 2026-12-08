@@ -386,7 +386,7 @@ mod tests {
         voice
     }
 
-    /// The pad named `name` (plans/synth-polish.md, P.5), held still, at each of `pitches`: the sync
+    /// The pad named `name` (plans/archive/synth-polish.md, P.5), held still, at each of `pitches`: the sync
     /// and formant families, FM and the unison copies together. One test per pad, so the harness runs
     /// them in parallel.
     fn check_pad(name: &str, pitches: &[f32]) {

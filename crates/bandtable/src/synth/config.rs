@@ -19,7 +19,7 @@ pub const MIN_SAMPLE_RATE: f32 = 1_000.0;
 pub const MAX_SAMPLE_RATE: f32 = 768_000.0;
 
 /// The master gain an unleveled saw at middle C would be mixed at; the default is this raised by the
-/// make-up for the tables' loudness gains (plans/synth-polish.md, P.3), so a saw at middle C plays at
+/// make-up for the tables' loudness gains (plans/archive/synth-polish.md, P.3), so a saw at middle C plays at
 /// it, and a sine, whose gain is 1, that much louder.
 const BASE_MASTER_GAIN: f64 = 0.15;
 

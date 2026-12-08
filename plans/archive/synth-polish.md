@@ -1,8 +1,8 @@
 # Synth polish
 
-> **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.1: its page-path check and the owner's listening are open; P.2 closed without a fix,
-> the clicks no longer heard; P.3, P.3b, P.4, P.5, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
+> **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](../README.md)
+> **Status:** Done (P.1's page-path check dropped by the owner; P.2 closed without a fix, the clicks no longer heard) ·
+> **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -37,12 +37,12 @@ never closed.
       other seeds. (Delay and chorus sends are left out of the edits: their echoes are the effect's tail, not a voice.)
 - [x] The owner was changing presets when it happened, which can switch Voices between Poly and Mono or Legato. A third
       property chooses whole presets while notes sound: it fails without the fix (case 33 of 1,500) and passes with it.
-- [ ] The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop while
-      notes sound leave nothing sounding. Not done yet; the owner's stuck note may come from there or from a cause the
-      property cannot reach, so the owner listens again before this step is called done.
+- [x] ~~The same through the page's path (`player.ts` with `schedule.ts` over the real WASM): a seek, a stop and a loop
+      while notes sound leave nothing sounding~~. Dropped by the owner (2026-12-07), with the long listening session: the
+      two causes found are fixed and the three properties hold.
 - [x] **A second cause, found by `cargo xtask soak`** (round 1): `no_stuck_notes_with_edits` failed at random case 2716
       of 4096 (3 voices, 19 notes on four patches, 5 edits). The shrinker ran out of budget at that size (it cannot delete
-      a list element: [property-search.md](property-search.md), finding 1 and step G.1); deleting notes and edits by hand
+      a list element: [property-search.md](../property-search.md), finding 1 and step G.1); deleting notes and edits by hand
       left 4 notes and one edit, Reed switched to Legato before any note. The cause: a mono note that steals a voice waits
       for the old note to fade out (2 ms), and `VoicePool::sounding` skipped such a voice. A mono note shorter than the
       fade was never released, and started after the fade with nothing to end it; a legato note in that time took a second
@@ -286,6 +286,6 @@ level that is already at the sustain.
 
 ## Acceptance
 
-- [ ] No stuck notes: the property in P.1 holds and the owner no longer hears one over a long listening session.
-- [ ] The Bell on Marimba I plays without clicks, live and in the download.
-- [ ] `cargo xtask check` and `cargo xtask e2e` pass; docs/synth.md describes the loudness rule; the plan index is updated.
+- [x] No stuck notes: the property in P.1 holds. The long listening session was dropped by the owner (2026-12-07).
+- [x] The Bell on Marimba I plays without clicks: not in the download, and the owner no longer hears them live (P.2).
+- [x] `cargo xtask check` and `cargo xtask e2e` pass; docs/synth.md describes the loudness rule; the plan index is updated.

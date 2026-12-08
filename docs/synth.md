@@ -165,8 +165,8 @@ The rules for `mt-synth` and everything on the audio render path.
   - both Nyquist limits below hold.
 
   **Every table has the sine's loudness** (`wavetable/loudness.rs`, `wavetable/leveling.rs`, `wavetable/levels.rs`;
-  plans/synth-polish.md, P.3). At the same peak a saw sounds about 14 dB louder than a sine around middle C: its energy is
-  spread over many critical bands, and loudness sums across them (Zwicker & Fastl, *Psychoacoustics*, ch. 8). An energy or
+  plans/archive/synth-polish.md, P.3). At the same peak a saw sounds about 14 dB louder than a sine around middle C: its energy
+  is spread over many critical bands, and loudness sums across them (Zwicker & Fastl, *Psychoacoustics*, ch. 8). An energy or
   K-weighted meter misses this and ranks the saw *below* the sine, so the rule uses the loudness of ISO 532-1:2017 for
   stationary sounds (Zwicker's method, free field), our own implementation, which gives the standard's test signal 1 (83.296
   sone) to within 0.001. Each table has a *gain*, kept beside its samples: its harmonics at the note it serves (its

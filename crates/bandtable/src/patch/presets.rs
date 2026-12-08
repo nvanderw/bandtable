@@ -26,7 +26,7 @@ pub struct Preset {
     pub voice: VoiceConfig,
 }
 
-/// A section of the preset menu (plans/synth-polish.md, P.5, the owner's grouping).
+/// A section of the preset menu (plans/archive/synth-polish.md, P.5, the owner's grouping).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PresetGroup {
     /// Organ stops: the default, Flute, Principal and Reed.
@@ -173,14 +173,14 @@ const SWITCHED_ON: VoiceConfig = {
 /// Every preset; the first is the synth's default sound.
 ///
 /// Each names its section of the menu ([`PresetGroup`]); the sounds come from plans/archive/player.md (P.7),
-/// plans/archive/synth-sounds.md (S.9) and plans/synth-polish.md (P.5).
+/// plans/archive/synth-sounds.md (S.9) and plans/archive/synth-polish.md (P.5).
 ///
 /// The order is the order sounds were added, which tests and the golden file index; the menu lists them
 /// by [`PresetGroup`], keeping this order within a section.
 pub const PRESETS: [Preset; 16] = [
     preset("Organ", PresetGroup::Organ, &DEFAULT_VOICE),
     // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
-    // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
+    // four-voice chord stays under Organ's peak (plans/archive/synth-polish.md, P.4).
     preset(
         "Flute",
         PresetGroup::Organ,
@@ -194,7 +194,7 @@ pub const PRESETS: [Preset; 16] = [
     preset("Reed", PresetGroup::Organ, &REED),
     preset("Strings", PresetGroup::Orchestral, &STRINGS),
     // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
-    // stays under Organ's peak (plans/synth-polish.md, P.4).
+    // stays under Organ's peak (plans/archive/synth-polish.md, P.4).
     preset(
         "Pure",
         PresetGroup::Synth,

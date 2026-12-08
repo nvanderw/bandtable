@@ -1,4 +1,4 @@
-//! Equal loudness across the wavetable (plans/synth-polish.md, P.3): the gain that gives a table the
+//! Equal loudness across the wavetable (plans/archive/synth-polish.md, P.3): the gain that gives a table the
 //! loudness of the sine's table for the same pitch band, by ISO 532-1 ([`super::loudness`]).
 //!
 //! A table is heard at the notes it serves. Table `index` is used for the notes whose highest harmonic

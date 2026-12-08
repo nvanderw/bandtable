@@ -727,7 +727,7 @@ unison and full drift takes the table of the copy 56 cents up). Not done: the cu
       routed index, drift, chorus and delay sends, the church reverb) costs **22.8 % of a render quantum in WASM** (measured
       in Node's V8 on the built module, 608 µs a block) and 24.4 % natively, under decision 9's 50 %.
 - [x] The owner listens to every preset, in the browser and in the download, and accepts them (2026-12-07, after the
-      tuning of [synth-polish P.4](../synth-polish.md#p4-preset-tuning)).
+      tuning of [synth-polish P.4](synth-polish.md#p4-preset-tuning)).
 
 **Done:** six presets after the first six: String pad, Bass, Lead, Bell, Brass and
 Switched-On, each a whole patch in `patch/presets.rs`. They were designed from the settings, **not by ear**: this is a first

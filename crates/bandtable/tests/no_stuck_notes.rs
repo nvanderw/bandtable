@@ -1,4 +1,4 @@
-//! No stuck notes (plans/synth-polish.md, P.1): whatever notes are played, on whatever patches and
+//! No stuck notes (plans/archive/synth-polish.md, P.1): whatever notes are played, on whatever patches and
 //! however few voices, once every note has ended and its release has run the synth holds no voice
 //! and is silent. A second property changes settings while the notes sound, as the editor does.
 

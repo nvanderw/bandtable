@@ -1,4 +1,4 @@
-//! The tables' loudness gains (plans/synth-polish.md, P.3), kept beside the tables rather than in
+//! The tables' loudness gains (plans/archive/synth-polish.md, P.3), kept beside the tables rather than in
 //! their samples, and read at a note's pitch.
 //!
 //! Each table has the gain that gives it the sine's loudness at its reference note (`leveling.rs`).
@@ -17,7 +17,7 @@
 //! low sine is barely audible, so the ISO 532-1 rule cuts a bright table in the bass far more than at
 //! middle C (a saw −27 dB at 41 Hz against −14 dB), crediting it with upper harmonics that a preset's
 //! low-pass filter removes; without the floor a filtered saw in the bass would be far quieter than a
-//! sine (plans/synth-polish.md, P.3b). The stored gains stay as the rule gives them, and middle C falls
+//! sine (plans/archive/synth-polish.md, P.3b). The stored gains stay as the rule gives them, and middle C falls
 //! between two tables above the floor, so the make-up, pinned there, holds.
 
 use alloc::vec::Vec;
