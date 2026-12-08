@@ -347,7 +347,8 @@ asks for on toy models. Nothing is built for that here.
       of random cases, and `MT_PROP_CASES` scales it for soak in the same proportion. The table goes here: each property
       that runs fewer random cases, its count before and after, what covers it instead, and the bench or the argument that
       shows nothing is lost. The whole run is at or under the ceiling (the run before G.2, see the law above), so the
-      1.3 s G.2 added and the 1.0 s of G.3 are won back too. The two are measured in one sitting: the same commit of `main`
+      1.3 s G.2 added, the 1.0 s of G.3 and the 1.0 s of synth-polish P.5's pads (their alias tests and table builds)
+      are won back too. The two are measured in one sitting: the same commit of `main`
       measured 10.88 s before a restart of WSL and 11.84 s after it.
 - [ ] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
 - [ ] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says

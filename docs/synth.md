@@ -108,9 +108,11 @@ The rules for `mt-synth` and everything on the audio render path.
   are read by linear interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
 
 - **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
-  principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass and
-  "Switched-On", a mono modular line for chorales). A preset leaves gain, pan and the effect sends (the mixer strip) as they
-  are. `tests/golden_audio.rs` pins the synthesizer presets in `tests/fixtures/audio/presets.f32`; regenerate it with
+  principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass,
+  "Switched-On", a mono modular line for chorales, and four pads: warm saws, glassy sync, a formant choir and soft FM). A
+  preset leaves gain, pan and the effect sends (the mixer strip) as they are, so a pad's chorus, delay or reverb is the strip's
+  to set. Choosing the Glass or Choir pad builds its wave family's tables in the background, as any patch does.
+  `tests/golden_audio.rs` pins the synthesizer presets in `tests/fixtures/audio/presets.f32`; regenerate it with
   `UPDATE_GOLDEN=1` and say why in the commit. The worst case costs about a quarter of a render quantum, in WASM as native.
 
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per

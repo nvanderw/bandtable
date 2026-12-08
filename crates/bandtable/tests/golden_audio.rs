@@ -114,6 +114,9 @@ mod tests {
                 RATE,
             )
             .unwrap();
+            // A pad on a wave family is pinned as that family, not as the classic shapes it plays
+            // until the family's tables are built.
+            synth.finish_builds();
             for (frame, kind) in [
                 (
                     0,

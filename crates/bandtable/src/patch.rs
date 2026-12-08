@@ -14,7 +14,9 @@
 
 mod access;
 mod model;
+mod pads;
 mod params;
+mod preset_parts;
 mod presets;
 mod table;
 

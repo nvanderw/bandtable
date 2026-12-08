@@ -13,8 +13,8 @@ mod tests {
     use core::f64::consts::PI;
 
     use mt_synth::{
-        AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PatchId, SlotConfig, Source, Synth, SynthConfig, SynthEvent,
-        Target, UnisonConfig, VoiceConfig, VoiceMode, WaveFamily,
+        AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PRESETS, PatchId, SlotConfig, Source, Synth, SynthConfig,
+        SynthEvent, Target, UnisonConfig, VoiceConfig, VoiceMode, WaveFamily,
     };
     use rustfft::FftPlanner;
     use rustfft::num_complex::Complex;
@@ -165,14 +165,18 @@ mod tests {
             },
             ..steady_voice(3.0)
         };
+        check_voice(frequency_hz, &voice, &unison_pitches(frequency_hz, copies, detune_cents));
+    }
+
+    /// The pitches of `copies` copies (at least two) of a note, the outer ones `detune_cents` from it.
+    fn unison_pitches(frequency_hz: f32, copies: u8, detune_cents: f32) -> Vec<f64> {
         let last = f64::from(copies.saturating_sub(1));
-        let pitches: Vec<f64> = (0..copies)
+        (0..copies)
             .map(|index| {
                 let position = (2.0 * f64::from(index) / last) - 1.0;
                 f64::from(frequency_hz) * (position * f64::from(detune_cents) / 1200.0).exp2()
             })
-            .collect();
-        check_voice(frequency_hz, &voice, &pitches);
+            .collect()
     }
 
     #[test]
@@ -361,6 +365,65 @@ mod tests {
             WaveFamily::EXTRA,
             [WaveFamily::Sync, WaveFamily::Formant, WaveFamily::Tilt]
         ));
+    }
+
+    /// A preset held still: its envelopes at full sustain from the first millisecond, its LFOs and
+    /// drift off. Its routes then add fixed offsets, so every partial is a harmonic of a copy.
+    fn held_still(preset: &VoiceConfig) -> VoiceConfig {
+        let mut voice = *preset;
+        for envelope in &mut voice.envelopes {
+            envelope.adsr = AdsrConfig {
+                attack_seconds: 0.001,
+                decay_seconds: 0.001,
+                sustain: 1.0,
+                ..envelope.adsr
+            };
+        }
+        for lfo in &mut voice.lfos {
+            lfo.on = false;
+        }
+        voice.drift = 0.0;
+        voice
+    }
+
+    /// The pad named `name` (plans/synth-polish.md, P.5), held still, at each of `pitches`: the sync
+    /// and formant families, FM and the unison copies together. One test per pad, so the harness runs
+    /// them in parallel.
+    fn check_pad(name: &str, pitches: &[f32]) {
+        let preset = PRESETS.iter().find(|preset| preset.name == name).unwrap();
+        let voice = held_still(&preset.voice);
+        for frequency_hz in pitches {
+            let mut sounding = unison_pitches(*frequency_hz, voice.unison.copies, voice.unison.detune_cents);
+            // The FM pair is not copied: it plays at the note's own pitch.
+            sounding.push(f64::from(*frequency_hz));
+            check_voice(*frequency_hz, &voice, &sounding);
+        }
+    }
+
+    /// C2, where interpolation images would show, and C8, the top of the piano, where aliases would.
+    const BASS_AND_TOP: [f32; 2] = [65.41, 4_186.0];
+
+    #[test]
+    fn the_warm_pad_has_no_alias_energy() {
+        check_pad("Warm pad", &BASS_AND_TOP);
+    }
+
+    /// At the top only: the family's own test covers its tables in the bass, and each render here
+    /// builds the whole family.
+    #[test]
+    fn the_glass_pad_has_no_alias_energy() {
+        check_pad("Glass pad", &[4_186.0]);
+    }
+
+    /// At the top only, as the Glass pad.
+    #[test]
+    fn the_choir_pad_has_no_alias_energy() {
+        check_pad("Choir pad", &[4_186.0]);
+    }
+
+    #[test]
+    fn the_soft_fm_pad_has_no_alias_energy() {
+        check_pad("Soft FM pad", &BASS_AND_TOP);
     }
 
     /// A saw at 11.9 kHz has its second harmonic at 23.8 kHz, under Nyquist, but the copy 50
