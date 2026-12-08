@@ -1,9 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.5: the four pads are built and the menu is in sections, the owner's listening is open;
-> P.1's page-path check and listening are open; the fixes are done; P.2 closed without a fix, the clicks no longer heard;
-> P.3, P.3b, P.4, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
+> **Status:** In progress (step P.1: its page-path check and the owner's listening are open; P.2 closed without a fix,
+> the clicks no longer heard; P.3, P.3b, P.4, P.5, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -224,7 +223,7 @@ middle C no table is read with a smaller gain than its frame's table at the firs
       menu keeps the table's order, so **Pure comes first in Synth**, before Bass: moving it to the end would reorder
       `PRESETS`, which the golden file and the stored `no_stuck_notes` cases index. The order of the table is the order
       sounds were added, and a menu order of its own is left until the owner asks for it.
-- [ ] The owner listens to them.
+- [x] The owner listens to them. Done (2026-12-07): the owner accepted the four pads and the menu's sections.
 
 ## P.6 The reverb decays too slowly when its two decay times differ greatly
 
