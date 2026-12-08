@@ -131,7 +131,9 @@ threshold always draw the same number of values, so only their values can shrink
 - The corner is the draws `6 1000` and the edge `1 1000`, each one case of 7,007.
 - The threshold bug is a ball of 2,496,333,325 points among 256⁶, one case in 112,755, away from every edge. It is about a
   hundred times rarer than P.6 and has a single smooth slope, so it shows what a climbing search does on its own; P.6
-  itself, which has two draws at an edge, is the realistic check and a first user of G.4.
+  itself, which has two draws at an edge, is the realistic check and a first user of G.4. Synth-polish P.6 fixed the
+  reverb on 2026-12-07, so the real failure is gone; G.4 chooses what stands in for it (a planted copy of the old filter,
+  with gain `low` at DC, or a replay of the commit before the fix) when it is planned.
 - A command of the order bug is three draws, and its three commands are each one of 96. The least failing sequence has 10
   draws: the length and the three commands.
 

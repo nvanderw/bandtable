@@ -1,9 +1,8 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (P.6 next; P.1: two causes in the synth are found and fixed, the page-path check and the
-> owner's listening are open; P.2 closed without a fix, the clicks no longer heard; P.3, P.3b, P.4, P.7 and P.8 done)
-> · **Last updated:** 2026-12-07
+> **Status:** In progress (the fixes are done; P.5, the pads, and P.1's page-path check and listening are open; P.2
+> closed without a fix, the clicks no longer heard; P.3, P.3b, P.4, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -211,14 +210,25 @@ middle C no table is read with a smaller gain than its frame's table at the firs
 
 Found by the reverb property `any_settings_stay_finite_and_die_away` at 2048 cases per property (plans/archive/test-speed.md,
 the deep run). With low decay 6.31 s, high decay 0.1 s, size 1.37, pre-delay 0.04 s and level 0.33 (choices
-`0 85 159 0 102 222`), the tail of a burst falls only 60.0 dB in twice the low decay time, where about 120 dB is expected:
-the room rings about twice as long as it was set to. The one-pole loop filter in `Reverb::tune` has the right gain at DC
-and at Nyquist, so the cause is not yet known.
+`0 85 159 0 102 222`), the tail of a burst falls only 60.0 dB in twice the low decay time, where about 120 dB is expected.
+The one-pole loop filter in `Reverb::tune` had the right gain at DC and at Nyquist; the cause, and the measured decay
+times, are below.
 
-- [ ] Find the cause: measure the decay per frequency band of that case, and over a sweep of the high/low decay ratio.
-- [ ] Fix it, or limit the ratio the settings accept if the one-pole filter cannot do better, with the owner's choice.
-- [ ] Move the case from `crates/mt-synth/tests/known_failures/reverb_any_settings_decay.txt` (where property-search G.8
+- [x] Find the cause: measure the decay per frequency band of that case, and over a sweep of the high/low decay ratio.
+      Found (2026-12-07): the one-pole filter had gain `low` at DC, but at DC it also delays by a1/(1 − a1) samples, and
+      the design ignored that delay. When `high` is far below `low` the pole nears 1: on the longest line of this case
+      (200 samples at the property's 2 kHz) a1 = 0.9978, a delay of about 450 samples, so the loop's slowest pole, from
+      r^(L−1)·(r − a1) = b0, rings for 20.3 s where 6.31 s was set. The filter's delay in samples does not depend on the
+      sample rate, but the line's length does, so at 48 kHz the same setting rang 6.52 s (3 % long) and at 8 kHz 8.87 s.
+      A simulation of the network over high decays from 6.31 to 0.1 s at 2, 8 and 48 kHz (the T60 of the tail) agreed.
+- [x] Fix it, or limit the ratio the settings accept if the one-pole filter cannot do better, with the owner's choice.
+      Fixed without a limit, so no choice was needed: `Reverb::tune` keeps the gain `high` at Nyquist and places the pole
+      so that the loop's real pole is exactly r = low^(1/L), a1 = (low − high)/(low/r + high), b0 = high·(1 + a1). In the
+      simulation every setting of the sweep then decays in 6.31 to 6.32 s at 2 and 48 kHz. For ordinary ratios a1 moves
+      by about 1e-4.
+- [x] Move the case from `crates/mt-synth/tests/known_failures/reverb_any_settings_decay.txt` (where property-search G.8
       put it) to `tests/regressions/`, lower `KNOWN_FAILURES`, and pass a deep run (`MT_PROP_CASES=4096`) of the property.
+      `KNOWN_FAILURES` is 0; the deep run passes at seeds 0 and 7.
 
 ## P.7 A hard-panned unison copy gets a tiny negative gain
 

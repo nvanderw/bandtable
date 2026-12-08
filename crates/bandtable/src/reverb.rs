@@ -4,9 +4,9 @@
 //! **The late tail.** Eight delay lines of mutually prime lengths feed back into each other
 //! through a Householder matrix `A = I − (2/N)·11ᵀ`, which is orthogonal (so the loop alone
 //! neither gains nor loses energy) and costs O(N) per sample. Each line ends in a one-pole
-//! low-pass whose gain at DC and at Nyquist make that line decay by 60 dB in `decay_low` and
-//! `decay_high` seconds respectively (Jot's absorbent-filter design): the tail darkens as it
-//! decays, as a stone room's does. Two orthogonal sign patterns tap the lines for the left and the
+//! low-pass that makes the line decay by 60 dB in `decay_low` seconds at DC and `decay_high` at
+//! Nyquist (after Jot's absorbent filters, with the pole placed for the filter's own delay at DC):
+//! the tail darkens as it decays, as a stone room's does. Two orthogonal sign patterns tap the lines for the left and the
 //! right outputs, so the two sides are decorrelated.
 //!
 //! **The start.** The input (the dry mix, summed to mono) first passes a pre-delay, then feeds
