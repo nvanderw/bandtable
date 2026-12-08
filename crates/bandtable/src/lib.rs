@@ -58,7 +58,7 @@ pub use modulation::{
 pub use mono::{STACK_CAPACITY, VoiceMode};
 pub use oscillator::Oscillator;
 pub use patch::{
-    Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset,
+    Group, InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, PATCH_PARAMS, PRESETS, ParamSpec, Patch, PatchId, Preset, PresetGroup,
     SMOOTHING_SECONDS, Scale, pan_gains, param,
 };
 pub use reverb::{InvalidReverb, REVERB_PARAMS, REVERB_PRESETS, ReverbPreset, ReverbSettings};

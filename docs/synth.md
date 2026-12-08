@@ -107,13 +107,15 @@ The rules for `mt-synth` and everything on the audio render path.
   3.7 MB for Formant or Tilt (8), none until a patch selects it. The tilt's top slope is −2 dB per octave, not +3: the tables
   are read by linear interpolation, whose image of a flat or rising spectrum is above −80 dB (the alias test's limit).
 
-- **Presets** (`patch/presets.rs`) are whole voices inside every range: the first six suggest acoustic families (organ, flute,
-  principal, reed, strings, pure) and the rest are synthesizer sounds (a string pad, a bass, a lead, a bell, brass,
-  "Switched-On", a mono modular line for chorales, and four pads: warm saws, glassy sync, a formant choir and soft FM). A
-  preset leaves gain, pan and the effect sends (the mixer strip) as they are, so a pad's chorus, delay or reverb is the strip's
-  to set. Choosing the Glass or Choir pad builds its wave family's tables in the background, as any patch does.
-  `tests/golden_audio.rs` pins the synthesizer presets in `tests/fixtures/audio/presets.f32`; regenerate it with
-  `UPDATE_GOLDEN=1` and say why in the commit. The worst case costs about a quarter of a render quantum, in WASM as native.
+- **Presets** (`patch/presets.rs`) are whole voices inside every range: organ stops (organ, flute, principal, reed), strings
+  and brass, four pads (a string pad, warm saws, glassy sync, a formant choir), synthesizer lines (a pure sine, a bass, a lead,
+  and "Switched-On", a mono modular line for chorales), a bell and a soft FM pad. Each names its `PresetGroup`, the section of
+  the menu it is listed in (Organ, Orchestral, Pads, Synth, Bells); codegen writes `PRESET_GROUPS`, and the menu keeps the
+  order of `PRESETS` within a section, since tests and the golden file index that order. A preset leaves gain, pan and the
+  effect sends (the mixer strip) as they are, so a pad's chorus, delay or reverb is the strip's to set. Choosing the Glass or
+  Choir pad builds its wave family's tables in the background, as any patch does. `tests/golden_audio.rs` pins the synthesizer
+  presets in `tests/fixtures/audio/presets.f32`; regenerate it with `UPDATE_GOLDEN=1` and say why in the commit. The worst case
+  costs about a quarter of a render quantum, in WASM as native.
 
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest

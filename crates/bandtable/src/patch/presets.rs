@@ -20,8 +20,63 @@ use crate::voice_config::{DEFAULT_VOICE, VoiceConfig};
 pub struct Preset {
     /// What the menu says.
     pub name: &'static str,
+    /// The section of the menu it is listed in.
+    pub group: PresetGroup,
     /// The sound.
     pub voice: VoiceConfig,
+}
+
+/// A section of the preset menu (plans/synth-polish.md, P.5, the owner's grouping).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PresetGroup {
+    /// Organ stops: the default, Flute, Principal and Reed.
+    Organ,
+    /// Strings and brass.
+    Orchestral,
+    /// Slow, sustained pads.
+    Pads,
+    /// Synthesizer lines: bass, lead, the modular and the pure sine.
+    Synth,
+    /// Struck sounds and soft FM.
+    Bells,
+}
+
+impl PresetGroup {
+    /// Every section, in the menu's order.
+    pub const ALL: [Self; 5] = [Self::Organ, Self::Orchestral, Self::Pads, Self::Synth, Self::Bells];
+
+    /// A stable name for code.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Organ => "organ",
+            Self::Orchestral => "orchestral",
+            Self::Pads => "pads",
+            Self::Synth => "synth",
+            Self::Bells => "bells",
+        }
+    }
+
+    /// What the menu says.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Organ => "Organ",
+            Self::Orchestral => "Orchestral",
+            Self::Pads => "Pads",
+            Self::Synth => "Synth",
+            Self::Bells => "Bells",
+        }
+    }
+}
+
+/// A preset's table entry.
+const fn preset(name: &'static str, group: PresetGroup, voice: &VoiceConfig) -> Preset {
+    Preset {
+        name,
+        group,
+        voice: *voice,
+    }
 }
 
 /// A square-to-saw wave through a gentle low-pass that takes the edge off its buzz: a reed.
@@ -117,77 +172,44 @@ const SWITCHED_ON: VoiceConfig = {
 
 /// Every preset; the first is the synth's default sound.
 ///
-/// The first six suggest acoustic families; the others are synthesizer sounds
-/// (plans/archive/synth-sounds.md, S.9), the last four of them pads (plans/synth-polish.md, P.5).
+/// Each names its section of the menu ([`PresetGroup`]); the sounds come from plans/archive/player.md (P.7),
+/// plans/archive/synth-sounds.md (S.9) and plans/synth-polish.md (P.5).
+///
+/// The order is the order sounds were added, which tests and the golden file index; the menu lists them
+/// by [`PresetGroup`], keeping this order within a section.
 pub const PRESETS: [Preset; 16] = [
-    Preset {
-        name: "Organ",
-        voice: DEFAULT_VOICE,
-    },
-    Preset {
-        name: "Flute",
-        // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
-        // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
-        voice: voice(0.1, (adsr(0.06, 0.1, 0.9, 0.15), 0.56), 0.08, Some((4.5, 0.02))),
-    },
-    Preset {
-        name: "Principal",
-        voice: voice(0.7, (adsr(0.02, 0.05, 0.95, 0.08), 1.0), 0.15, None),
-    },
-    Preset {
-        name: "Reed",
-        voice: REED,
-    },
-    Preset {
-        name: "Strings",
-        voice: STRINGS,
-    },
-    Preset {
-        name: "Pure",
-        // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
-        // stays under Organ's peak (plans/synth-polish.md, P.4).
-        voice: voice(0.0, (adsr(0.01, 0.05, 1.0, 0.15), 0.45), 0.0, None),
-    },
-    Preset {
-        name: "String pad",
-        voice: STRING_PAD,
-    },
-    Preset {
-        name: "Bass",
-        voice: BASS,
-    },
-    Preset {
-        name: "Lead",
-        voice: LEAD,
-    },
-    Preset {
-        name: "Bell",
-        voice: BELL,
-    },
-    Preset {
-        name: "Brass",
-        voice: BRASS,
-    },
-    Preset {
-        name: "Switched-On",
-        voice: SWITCHED_ON,
-    },
-    Preset {
-        name: "Warm pad",
-        voice: WARM_PAD,
-    },
-    Preset {
-        name: "Glass pad",
-        voice: GLASS_PAD,
-    },
-    Preset {
-        name: "Choir pad",
-        voice: CHOIR_PAD,
-    },
-    Preset {
-        name: "Soft FM pad",
-        voice: SOFT_FM_PAD,
-    },
+    preset("Organ", PresetGroup::Organ, &DEFAULT_VOICE),
+    // −5 dB: a near-sine is louder than the others after the wavetables' loudness rule; at this level a
+    // four-voice chord stays under Organ's peak (plans/synth-polish.md, P.4).
+    preset(
+        "Flute",
+        PresetGroup::Organ,
+        &voice(0.1, (adsr(0.06, 0.1, 0.9, 0.15), 0.56), 0.08, Some((4.5, 0.02))),
+    ),
+    preset(
+        "Principal",
+        PresetGroup::Organ,
+        &voice(0.7, (adsr(0.02, 0.05, 0.95, 0.08), 1.0), 0.15, None),
+    ),
+    preset("Reed", PresetGroup::Organ, &REED),
+    preset("Strings", PresetGroup::Orchestral, &STRINGS),
+    // −7 dB: a sine is the loudest table after the wavetables' loudness rule; at this level a four-voice chord
+    // stays under Organ's peak (plans/synth-polish.md, P.4).
+    preset(
+        "Pure",
+        PresetGroup::Synth,
+        &voice(0.0, (adsr(0.01, 0.05, 1.0, 0.15), 0.45), 0.0, None),
+    ),
+    preset("String pad", PresetGroup::Pads, &STRING_PAD),
+    preset("Bass", PresetGroup::Synth, &BASS),
+    preset("Lead", PresetGroup::Synth, &LEAD),
+    preset("Bell", PresetGroup::Bells, &BELL),
+    preset("Brass", PresetGroup::Orchestral, &BRASS),
+    preset("Switched-On", PresetGroup::Synth, &SWITCHED_ON),
+    preset("Warm pad", PresetGroup::Pads, &WARM_PAD),
+    preset("Glass pad", PresetGroup::Pads, &GLASS_PAD),
+    preset("Choir pad", PresetGroup::Pads, &CHOIR_PAD),
+    preset("Soft FM pad", PresetGroup::Bells, &SOFT_FM_PAD),
 ];
 
 #[cfg(test)]
@@ -217,6 +239,17 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), PRESETS.len());
         assert_eq!(PRESETS[0].voice, DEFAULT_VOICE);
+    }
+
+    #[test]
+    fn every_section_of_the_menu_has_a_preset_and_keys_are_unique() {
+        for group in PresetGroup::ALL {
+            assert!(PRESETS.iter().any(|preset| preset.group == group), "{}", group.key());
+        }
+        let mut keys: alloc::vec::Vec<&str> = PresetGroup::ALL.iter().map(|group| group.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), PresetGroup::ALL.len());
     }
 
     #[test]

@@ -1,9 +1,9 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.5: the four pads are built, the menu's sections next; P.1's page-path check and
-> listening are open; the fixes are done; P.2
-> closed without a fix, the clicks no longer heard; P.3, P.3b, P.4, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
+> **Status:** In progress (step P.5: the four pads are built and the menu is in sections, the owner's listening is open;
+> P.1's page-path check and listening are open; the fixes are done; P.2 closed without a fix, the clicks no longer heard;
+> P.3, P.3b, P.4, P.6, P.7 and P.8 done) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -214,10 +214,16 @@ middle C no table is read with a smaller gain than its frame's table at the firs
       the bass. `no_stuck_notes` now sets only the four patches its notes use: setting all sixteen built the Sync and
       Formant families for every case, and the run went from 10.9 s to 19.3 s. With that fixed the pads cost
       about 1.0 s (11.9 s against `main`'s 10.9 s, back to back), which property-search G.4 wins back with the rest.
-- [ ] The preset menu in sections (the owner's choice): each preset names its group in the Rust table, codegen carries it
+- [x] The preset menu in sections (the owner's choice): each preset names its group in the Rust table, codegen carries it
       to the page, and each mixer strip's `<select>` shows one `<optgroup>` per group, in this order. **Organ:** Organ,
       Flute, Principal, Reed. **Orchestral:** Strings, Brass. **Pads:** String pad, the warm saw, glassy sync and formant
       choir pads. **Synth:** Bass, Lead, Switched-On, Pure. **Bells:** Bell and the soft FM pad.
+      Done (2026-12-07): `mt_synth::PresetGroup` names the five sections and each `Preset` its own; codegen writes
+      `PRESET_GROUPS` and a `group` on each of `PRESETS`; `web/src/timbre/preset-menu.ts` builds the one menu that the
+      mixer strip and the sound editor's toolbar both show, "Custom" first and then the sections. Within a section the
+      menu keeps the table's order, so **Pure comes first in Synth**, before Bass: moving it to the end would reorder
+      `PRESETS`, which the golden file and the stored `no_stuck_notes` cases index. The order of the table is the order
+      sounds were added, and a menu order of its own is left until the owner asks for it.
 - [ ] The owner listens to them.
 
 ## P.6 The reverb decays too slowly when its two decay times differ greatly

@@ -23,5 +23,5 @@ mod table;
 pub(crate) use model::{BusRamps, PatchTable};
 pub use model::{InvalidPatch, MAX_PATCH_GAIN, PATCH_COUNT, Patch, PatchId, SMOOTHING_SECONDS, pan_gains};
 pub use params::{Group, ParamSpec, Scale, param};
-pub use presets::{PRESETS, Preset};
+pub use presets::{PRESETS, Preset, PresetGroup};
 pub use table::PATCH_PARAMS;
