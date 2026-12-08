@@ -216,7 +216,7 @@ const SWITCHED_ON: VoiceConfig = {
 };
 
 /// Every preset; the first is the synth's default sound. The first six suggest acoustic families;
-/// the others are synthesizer sounds (plans/synth-sounds.md, S.9).
+/// the others are synthesizer sounds (plans/archive/synth-sounds.md, S.9).
 pub const PRESETS: [Preset; 12] = [
     Preset {
         name: "Organ",

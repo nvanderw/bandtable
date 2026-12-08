@@ -1,9 +1,9 @@
 # Synth polish
 
-> **Parent:** [Synth sounds](synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step P.4, built and waiting for the owner's listening; P.1: two causes in the synth are found
-> and fixed, the page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard;
-> P.3 and P.3b done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-07
+> **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
+> **Status:** In progress (the fixes P.7, P.8 and P.6 next; P.1: two causes in the synth are found and fixed, the
+> page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard; P.3, P.3b and
+> P.4 done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -192,7 +192,7 @@ middle C no table is read with a smaller gain than its frame's table at the firs
       Organ's 0.76. A new test, `tests/preset_headroom.rs`, holds every preset's chord under 0.85.
 - [x] Regenerate `tests/fixtures/audio/presets.f32` only for presets that changed, saying so in the commit: of the presets
       it pins (String pad on), only Bass changed; the other segments differ by float rounding (3e-8).
-- [ ] The owner listens again to Bass, Reed, Strings, Flute and Pure.
+- [x] The owner listens again to Bass, Reed, Strings, Flute and Pure (2026-12-07: sounds good).
 
 ## P.5 More pads
 

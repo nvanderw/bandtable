@@ -1,4 +1,4 @@
-//! Mono and legato patches through the whole synth (plans/synth-sounds.md, S.7): touching notes are
+//! Mono and legato patches through the whole synth (plans/archive/synth-sounds.md, S.7): touching notes are
 //! legato and do not start again, a rest starts a new note, a chord in one voice plays its top note,
 //! releasing the sounding note returns to the one held before it, and a legato glide arrives on time.
 

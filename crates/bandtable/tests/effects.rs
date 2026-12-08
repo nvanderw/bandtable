@@ -1,6 +1,6 @@
 //! The chorus and the delay, through the whole synth: nothing sent means nothing changes, the
 //! echoes land where the note value and the tempo say, a tempo event never makes a step, and a
-//! muted patch sends nothing (plans/synth-sounds.md, S.4).
+//! muted patch sends nothing (plans/archive/synth-sounds.md, S.4).
 
 #[cfg(test)]
 mod tests {

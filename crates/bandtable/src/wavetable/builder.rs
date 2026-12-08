@@ -583,7 +583,7 @@ mod tests {
     }
 
     /// How far, as a share of the table's peak, the mean of two neighboring sync frames may be from
-    /// the exact table between them (plans/synth-sounds.md, S.6). Measured at 1.02 with the frames
+    /// the exact table between them (plans/archive/synth-sounds.md, S.6). Measured at 1.02 with the frames
     /// half a ratio apart: a hard-synced saw changes its shape fast with the ratio, so the crossfade
     /// is a blend of two sync sounds, not the sound between them. Closing it to a quarter of the
     /// peak would take frames about 0.1 apart (71 of them, 32 MB).

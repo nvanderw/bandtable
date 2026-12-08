@@ -1,5 +1,5 @@
 //! Wave families: sets of frames, each a spectrum, that the wavetable position sweeps through
-//! (plans/synth-sounds.md, S.6).
+//! (plans/archive/synth-sounds.md, S.6).
 //!
 //! A frame is built like a classic shape (`synthesis.rs`): one table for each rung of the harmonic
 //! ladder, from the spectrum's coefficients for harmonics up to that table's highest, weighted by

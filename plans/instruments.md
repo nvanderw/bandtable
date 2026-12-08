@@ -8,7 +8,7 @@ exact harmonics. This track records the instruments that do not have that proble
 piece of synth they need (a body-resonance filter). It is a **side track, not a roadmap phase**. Its steps are named here but
 not yet planned in detail; each gets acceptance items before work on it starts. The filter, unison, noise and modulation it
 uses are built once, in the synth sounds track; see
-[synth-sounds.md, "Shared building blocks"](synth-sounds.md#shared-building-blocks).
+[synth-sounds.md, "Shared building blocks"](archive/synth-sounds.md#shared-building-blocks).
 
 ## Which instruments are easy, and why
 

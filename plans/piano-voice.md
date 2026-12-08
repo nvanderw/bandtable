@@ -9,7 +9,7 @@ wavetable cannot play: the stretched tuning of a piano and the sharp overtones o
 roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sharp overtones, are recorded in
 [instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there. Pieces shared with the other synth tracks
 (envelopes, filter, unison, noise, modulation) are each built once; see
-[synth-sounds.md, "Shared building blocks"](synth-sounds.md#shared-building-blocks).
+[synth-sounds.md, "Shared building blocks"](archive/synth-sounds.md#shared-building-blocks).
 
 ## Decisions taken with the owner (2026-12-04)
 
@@ -57,8 +57,8 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
    fitting, and both `mt-cli` and tests use it) or a module of `mt-cli`. A new crate adds a row to docs/workspace.md.
 
 5. **Which noise generator does the synth use for the hammer?** Decided with the owner on 2026-12-04
-   ([synth-sounds.md, decision 7](synth-sounds.md#decisions-taken-with-the-owner-2026-12-04)): a small generator of our own
-   in `mt-synth`, built in synth-sounds S.3, because audio noise needs no cryptographic quality and ChaCha8 lives only in
+   ([synth-sounds.md, decision 7](archive/synth-sounds.md#decisions-taken-with-the-owner-2026-12-04)): a small generator of our
+   own in `mt-synth`, built in synth-sounds S.3, because audio noise needs no cryptographic quality and ChaCha8 lives only in
    `mt-proptest` (test support). Each note is seeded from a synth seed, its key and its start frame, so rendering stays
    deterministic and does not depend on voice allocation. See V.9.
 
@@ -152,7 +152,7 @@ A piano note fades along a straight line in dB; a linear fade in amplitude sound
 
 This step is done by the synth sounds track, right after its S.0 (the sound editor), because its filter envelope needs it;
 that plan also adds the choice settings the curve is the first of
-([synth-sounds.md](synth-sounds.md#exponential-envelopes-and-choice-settings-piano-voice-v3)).
+([synth-sounds.md](archive/synth-sounds.md#exponential-envelopes-and-choice-settings-piano-voice-v3)).
 
 - A per-envelope **curve** setting (a choice): linear (default, today's sound) or exponential. Exponential decay and release
   fall linearly in dB to −80 dB and then end. The attack stays linear.

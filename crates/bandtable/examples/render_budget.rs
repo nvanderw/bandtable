@@ -69,7 +69,7 @@ fn main() -> Result<(), InvalidSynthConfig> {
     Ok(())
 }
 
-/// The worst case (docs/synth.md, decision 9 of plans/synth-sounds.md): every voice sounding with
+/// The worst case (docs/synth.md, decision 9 of plans/archive/synth-sounds.md): every voice sounding with
 /// seven detuned copies, a pulse, the resonant filter and the church reverb. The copies are read
 /// when a note starts, so the notes are played again after the patches change.
 /// The same block with the FM pair at full level on every patch, its index moved by an envelope.

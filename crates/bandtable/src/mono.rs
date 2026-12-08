@@ -6,8 +6,8 @@
 //! sounds. A note-on on the frame of the last note-off, or while a note is held, is legato: the
 //! voice that sounds moves to the new pitch without starting its envelopes again. A rest, with
 //! nothing held, releases the voice, and the next note starts one. Among notes that start on the
-//! same frame the highest wins (a chord in one voice plays its top note). Plans/synth-sounds.md,
-//! decision 1.
+//! same frame the highest wins (a chord in one voice plays its top note).
+//! Plans/archive/synth-sounds.md, decision 1.
 //!
 //! A note that stole its voice waits for the old note to fade out, and is the patch's voice all that
 //! time: a rest then releases it and a legato note takes its place, so it never starts unowned.

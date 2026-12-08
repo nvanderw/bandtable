@@ -1,14 +1,13 @@
 # Synth sounds track: synthesizers that sound like synthesizers
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md) **Status:** In
-> progress (S.0, piano-voice V.3, S.1, S.2, S.3, S.4, S.4b, S.5, S.6, S.7 and S.8 done; S.9's presets are built and wait for
-> the owner's ears) · **Last updated:** 2026-12-06
+> **Parent:** [plans/README.md, "Side tracks"](../README.md#phases) · **Index:** [plans/README.md](../README.md)
+> **Status:** Done (all 11 steps; the owner accepted the presets on 2026-12-07) · **Last updated:** 2026-12-07
 
-The [Piano voice](piano-voice.md) and [Instruments](instruments.md) tracks imitate acoustic instruments and score themselves
-against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps, detuned
-stacks, pulse-width chorusing, FM bells, glide), with no recording to match. The project's rules still hold: no aliasing,
-nothing allocated while rendering, every setting in the one patch table and smoothed, and today's sound the default, bit for
-bit. It is a **side track, not a roadmap phase**.
+The [Piano voice](../piano-voice.md) and [Instruments](../instruments.md) tracks imitate acoustic instruments and score
+themselves against recordings. This track does the opposite: it aims for the classic character of synthesizers (filter sweeps,
+detuned stacks, pulse-width chorusing, FM bells, glide), with no recording to match. The project's rules still hold: no
+aliasing, nothing allocated while rendering, every setting in the one patch table and smoothed, and today's sound the default,
+bit for bit. It is a **side track, not a roadmap phase**.
 
 A voice grows from 14 settings to about 60, so the page grows with it: a sound editor docked beside the piano roll, compact
 knobs, and modulation shown on the controls it moves (S.0, S.3).
@@ -20,8 +19,8 @@ table instead of planning their own.
 
 | Block | Built in | Also used by |
 |---|---|---|
-| Exponential envelopes | [piano-voice V.3](piano-voice.md#v3-exponential-envelopes), done by this track right after S.0 | Every track |
-| Tables from any spectrum, by inverse FFT | [piano-voice V.4](piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) | Instruments (all), S.6 here |
+| Exponential envelopes | [piano-voice V.3](../piano-voice.md#v3-exponential-envelopes), done by this track right after S.0 | Every track |
+| Tables from any spectrum, by inverse FFT | [piano-voice V.4](../piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) | Instruments (all), S.6 here |
 | Resonant filter with its own envelope | [S.1](#s1-resonant-filter) here | Instruments I.3 (body resonances), piano velocity brightness (V.5) |
 | Unison: detuned copies with stereo spread | [S.2](#s2-pulse-pwm-and-unison) here | Piano unison strings (V.9), instruments I.5 (string section) |
 | Noise source, seeded per note | [S.3](#s3-noise-and-modulation-slots) here | Piano hammer (V.9), organ chiff (I.1), harpsichord thump (I.2), winds' breath (I.4) |
@@ -108,8 +107,8 @@ played without aliasing:
 
 ## How to work through this plan
 
-- One branch and one `cargo xtask check`-green commit per step ([docs/git-workflow.md](../docs/git-workflow.md)). The commit
-  ticks the step's boxes and updates this status line and [plans/README.md](README.md). Piano-voice V.3 is ticked in its own
+- One branch and one `cargo xtask check`-green commit per step ([docs/git-workflow.md](../../docs/git-workflow.md)). The commit
+  ticks the step's boxes and updates this status line and [plans/README.md](../README.md). Piano-voice V.3 is ticked in its own
   plan.
 - **Today's sound stays.** Every new setting goes into the one patch table (`mt-synth/src/patch/params.rs`), appended with a
   new number (numbers are never reused or renumbered), and reaches the page through `cargo xtask codegen`. Its default is
@@ -130,7 +129,7 @@ played without aliasing:
 ## Steps
 
 - [x] [S.0 The sound editor](#s0-the-sound-editor)
-- [x] [piano-voice V.3 Exponential envelopes](piano-voice.md#v3-exponential-envelopes), with choice settings
+- [x] [piano-voice V.3 Exponential envelopes](../piano-voice.md#v3-exponential-envelopes), with choice settings
       ([exponential envelopes and choice settings](#exponential-envelopes-and-choice-settings-piano-voice-v3))
 - [x] [S.1 Resonant filter](#s1-resonant-filter)
 - [x] [S.2 Pulse, PWM and unison](#s2-pulse-pwm-and-unison)
@@ -141,7 +140,7 @@ played without aliasing:
 - [x] [S.6 Sync and designed tables](#s6-sync-and-designed-tables)
 - [x] [S.7 Glide and mono mode](#s7-glide-and-mono-mode)
 - [x] [S.8 Analog drift](#s8-analog-drift)
-- [ ] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
+- [x] [S.9 Presets and the check by ear](#s9-presets-and-the-check-by-ear)
 
 S.0 comes first and V.3 second. S.1 needs V.3. S.2 needs S.0. S.3 needs S.1 and S.2. S.4 needs S.0. S.5 and S.7 need S.3.
 S.6 needs piano-voice V.4. S.8 needs S.2 and S.3. S.9 comes last.
@@ -231,7 +230,7 @@ e2e (66 of 66 Playwright tests).
 
 ## Exponential envelopes and choice settings (piano-voice V.3)
 
-Piano-voice [V.3](piano-voice.md#v3-exponential-envelopes) is done here, second, because the filter envelope of S.1 sounds
+Piano-voice [V.3](../piano-voice.md#v3-exponential-envelopes) is done here, second, because the filter envelope of S.1 sounds
 wrong without it. Its acceptance items are in its own plan. This track adds what the editor needs for it:
 
 - **Choice and integer settings.** `Scale` gains `Integer` and `Choice` (a list of labels). The value is still an `f32` in
@@ -611,7 +610,7 @@ measured in WASM, which runs a few times slower, so decision 9's 50 % needs that
 ## S.6 Sync and designed tables
 
 Families of tables, built with the inverse-FFT builder of piano-voice
-[V.4](piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) and swept by the morph, so the wavetable position, its
+[V.4](../piano-voice.md#v4-tables-from-any-spectrum-by-inverse-fft) and swept by the morph, so the wavetable position, its
 envelope, LFO 1 and the slots all move through a family.
 
 - `wave_family`: Classic (sine, triangle, square, saw; the default), Sync, Formant, Tilt. The morph's range 0 – 3 is spread
@@ -727,9 +726,10 @@ unison and full drift takes the table of the copy 56 cents up). Not done: the cu
       the worst case (24 voices, seven unison copies and a pulse, the filter with an envelope on its cutoff, FM with a
       routed index, drift, chorus and delay sends, the church reverb) costs **22.8 % of a render quantum in WASM** (measured
       in Node's V8 on the built module, 608 µs a block) and 24.4 % natively, under decision 9's 50 %.
-- [ ] The owner listens to every preset, in the browser and in the download, and accepts them.
+- [x] The owner listens to every preset, in the browser and in the download, and accepts them (2026-12-07, after the
+      tuning of [synth-polish P.4](../synth-polish.md#p4-preset-tuning)).
 
-**Done as built (waiting for the owner's ears):** six presets after the first six: String pad, Bass, Lead, Bell, Brass and
+**Done:** six presets after the first six: String pad, Bass, Lead, Bell, Brass and
 Switched-On, each a whole patch in `patch/presets.rs`. They were designed from the settings, **not by ear**: this is a first
 draft to listen to and change, and the plan's last box is the owner's. A preset is a voice's sound, so the chorus and delay
 sends (a part of the mixer strip, with gain and pan) are not in it: the pad wants a chorus send and the lead a delay send, to

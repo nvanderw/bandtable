@@ -1,4 +1,4 @@
-//! Wave families through the whole synth (plans/synth-sounds.md, S.6): a family a patch asks for
+//! Wave families through the whole synth (plans/archive/synth-sounds.md, S.6): a family a patch asks for
 //! is built over the render calls and sounds as the classic shapes until it is; once built it is a
 //! different, finite and bounded sound, survives a switch of kernel, and classic patches are
 //! untouched.
