@@ -131,7 +131,7 @@ pub(crate) struct Wave {
     pub(crate) width: f32,
     pub(crate) family: WaveFamily,
     /// Where the note's pitch falls among the tables' reference notes, so each frame is read with its
-    /// gain there (plans/synth-polish.md, P.3); `None` reads the frames as they are stored, as the
+    /// gain there (plans/archive/synth-polish.md, P.3); `None` reads the frames as they are stored, as the
     /// sound editor's drawing of the wave does.
     level: Option<Level>,
 }

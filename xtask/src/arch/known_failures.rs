@@ -68,7 +68,7 @@ fn problem_of(root: &Path, case: &str, owner: &str) -> Option<&'static str> {
         return Some("not a sequence of draws (decimal numbers separated by spaces): the tests would skip this line");
     }
     if !names_a_plan_step(root, owner) {
-        return Some("a known failure names its plan and step after `#`, as in `# plans/synth-polish.md P.7: ...`");
+        return Some("a known failure names its plan and step after `#`, as in `# plans/archive/synth-polish.md P.7: ...`");
     }
     None
 }
@@ -103,8 +103,8 @@ mod tests {
     #[test]
     fn a_line_with_a_case_has_an_owner_and_other_lines_have_none() {
         assert_eq!(
-            case_and_owner("1 1000 # plans/synth-polish.md P.7: a gain"),
-            Some(("1 1000", "plans/synth-polish.md P.7: a gain"))
+            case_and_owner("1 1000 # plans/archive/synth-polish.md P.7: a gain"),
+            Some(("1 1000", "plans/archive/synth-polish.md P.7: a gain"))
         );
         assert_eq!(case_and_owner("1 1000"), Some(("1 1000", "")));
         assert_eq!(case_and_owner("# a comment"), None);

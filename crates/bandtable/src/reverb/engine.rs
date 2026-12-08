@@ -198,7 +198,7 @@ impl Reverb {
             // A one-pole low-pass with gain `high` at Nyquist, whose pole is placed so that the loop
             // of delay and filter decays by `low` a pass at DC. A gain of `low` at DC (Jot's design)
             // would ignore the filter's own delay there, a1/(1 − a1) samples, which outgrows the
-            // line when `high` is far below `low` (plans/synth-polish.md, P.6). The loop's real pole
+            // line when `high` is far below `low` (plans/archive/synth-polish.md, P.6). The loop's real pole
             // r = low^(1/length) solves r^(length−1)·(r − a1) = b0, with b0 = high·(1 + a1).
             let per_sample = libm::powf(low, 1.0 / narrow(index_to_f64(length)));
             line.a1 = (low - high) / (low / per_sample + high);

@@ -32,7 +32,7 @@ regression files.
 Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 ([archive/test-speed.md](archive/test-speed.md), T.7). Each one points at a different weakness.
 
-| Failure ([synth-polish.md](synth-polish.md)) | Size of the input space | Why random cases miss it | What finds it |
+| Failure ([synth-polish.md](archive/synth-polish.md)) | Size of the input space | Why random cases miss it | What finds it |
 | :--- | :--- | :--- | :--- |
 | P.7 `unison_gains`: a negative gain at 2 copies, spread 1.0 | 7 × 1001 = 7,007 values | One failing corner: a 1 in 7,007 draw, so a 3.6 % chance in 256 cases | G.3 tries all 7,007; G.2 draws the corner often |
 | P.6 `reverb_any_settings_decay`: the tail falls 60 dB where 120 dB is expected | 256⁶ ≈ 2.8 × 10¹⁴ | A narrow region, but the property computes a decibel figure that worsens steadily toward it | G.4 climbs that figure |
@@ -146,7 +146,7 @@ threshold always draw the same number of values, so only their values can shrink
 
 The three real failures, on commit 8a7f693 (before the fix of P.1):
 
-| Real failure ([synth-polish.md](synth-polish.md)) | First failing case of 4096, counted from zero | Draws of the case | Draws after shrinking |
+| Real failure ([synth-polish.md](archive/synth-polish.md)) | First failing case of 4096, counted from zero | Draws of the case | Draws after shrinking |
 | :--- | ---: | ---: | ---: |
 | P.7 `unison_gains` | 3200 | 2 | 2: `1 1000`, two copies at a spread of 1.0 |
 | P.6 `reverb_any_settings_decay` | 1118 | 6 | 6: `0 85 159 0 102 222` |
@@ -249,10 +249,10 @@ The threshold bug is found by none, as before. The order bug loses: its commands
 spends a draw of the list on a value that is never one of them. At one in four that loss halves the seeds that find it
 in 4096 cases, for six more seeds of the edge bug, so the share stays at one in eight.
 
-The soak round (`MT_PROP_SEED=0 MT_PROP_CASES=4096`) failed in one property, `envelope_exponential_levels_and_idle`, at
-case 1683: an exponential release restarted a hair above the −80 dB floor gets a ratio of exactly 1 and never ends
-([synth-polish.md](synth-polish.md), P.8). Its line is a known failure; `KNOWN_FAILURES` is 3. Every other property passed
-its 4096 cases, including P.6 and P.7, whose random cases are reported and not failed while they have known failures.
+The soak round (`MT_PROP_SEED=0 MT_PROP_CASES=4096`) failed in one property, `envelope_exponential_levels_and_idle`, at case
+1683: an exponential release restarted a hair above the −80 dB floor gets a ratio of exactly 1 and never ends
+([synth-polish.md](archive/synth-polish.md), P.8). Its line is a known failure; `KNOWN_FAILURES` is 3. Every other property
+passed its 4096 cases, including P.6 and P.7, whose random cases are reported and not failed while they have known failures.
 
 The whole Rust test run, tests built, five runs each, wall time from Windows through WSL: `main` took 10.75, 10.97, 10.89,
 10.63 and 10.88 s (median 10.88 s); with G.2, 12.37, 12.22, 12.06, 11.81 and 12.51 s (median 12.22 s). `main` was already
@@ -382,8 +382,9 @@ does more: it schedules inside a moving window, stops, seeks, loops, and changes
       whole control surface). A state that still leaks across a block boundary is fixed here or put on the list of G.8.
 - [ ] The first cause of P.1, put back in a scratch build, is found by each of the three; the cases needed are recorded.
 
-The page's own path (`player.ts` and `schedule.ts` over the real WASM) stays with synth-polish P.1 and the random walks of
-`web/e2e/explore.spec.ts`.
+The page's own path (`player.ts` and `schedule.ts` over the real WASM) is left to the random walks of
+`web/e2e/explore.spec.ts`: the owner dropped synth-polish P.1's check of it
+([archive/synth-polish.md](archive/synth-polish.md)).
 
 ## G.7 libFuzzer over choice sequences
 
@@ -423,7 +424,7 @@ cases of a normal run, where leaving a line out is not enough.
 - [x] The three failures of soak round 1 move to this list while they are open, and docs/testing.md describes the list in
       place of "keep the regression line out of the committed file".
 
-The known failures at the end of this step, all in `mt-synth` and all owned by [synth-polish.md](synth-polish.md)
+The known failures at the end of this step, all in `mt-synth` and all owned by [synth-polish.md](archive/synth-polish.md)
 (`KNOWN_FAILURES` was 2; G.2 added P.8's line, and G.3 the other five failing cases of `unison_gains`, which since G.3 is
 walked whole and fails on any case not listed, so `KNOWN_FAILURES` is 8):
 

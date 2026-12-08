@@ -149,7 +149,7 @@ A failing case that will be fixed in another change is written down where the te
 
 - **The list.** `tests/known_failures/<property>.txt` in the property's crate, beside `tests/regressions/`: the draws of the
   case, then `#`, the plan file and the step that will fix it, and a few words, as in
-  `1 1000 # plans/synth-polish.md P.7: a tiny negative gain`. Take the draws from the line the failing run wrote to
+  `1 1000 # plans/archive/synth-polish.md P.7: a tiny negative gain`. Take the draws from the line the failing run wrote to
   `tests/regressions/` (numbers separated by spaces, without the brackets and commas of the report), and delete that line
   there.
 - **A known failure must still fail.** Every run replays the line. When it passes, the test fails and says to move the line

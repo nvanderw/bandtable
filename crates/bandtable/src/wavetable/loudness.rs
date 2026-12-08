@@ -7,7 +7,7 @@
 //! loudness from its level above the threshold of hearing; and the specific loudness pattern is
 //! integrated over the critical-band rate with the masking slopes that spread each band upward. The
 //! slopes are what makes a sound spread over many bands louder than the same energy in one, which an
-//! energy meter misses (plans/synth-polish.md, P.3).
+//! energy meter misses (plans/archive/synth-polish.md, P.3).
 //!
 //! The constants are the standard's (its annex A), as published with Zwicker's original program and
 //! in open implementations such as `MoSQITo` (Apache-2.0). The integration follows the original

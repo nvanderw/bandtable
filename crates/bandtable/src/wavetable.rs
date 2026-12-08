@@ -13,7 +13,7 @@
 //! **Summation kernels** (plans/archive/player.md, P.13) choose how much of each harmonic a table keeps;
 //! see [`Kernel`]. Every kernel obeys both limits, and keeps the fundamental at weight 1.
 //!
-//! **Equal loudness** (plans/synth-polish.md, P.3): every table has a gain that brings it to the
+//! **Equal loudness** (plans/archive/synth-polish.md, P.3): every table has a gain that brings it to the
 //! loudness of the sine at the notes it serves, by ISO 532-1, and never past a peak of 1; a note reads
 //! its shape's gain at its own pitch (docs/synth.md).
 //!

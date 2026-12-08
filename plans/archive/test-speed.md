@@ -218,9 +218,9 @@ roughly doubles with each doubling of the count and CI's 3–4-core runners are 
       `--rounds N` stops after N rounds. A failure prints the variables that replay its round.
 - [x] `--no-fail-fast` in each round, so a failing test binary does not stop the round before the other properties run.
 - [x] Unit tests: the argument parsing (`--rounds` above 0) and that rounds cover consecutive ranges of cases.
-- [x] Measured: one round takes 77 s on the reference machine. Round 1 (`MT_PROP_SEED=0`) found three failures that 256
-      cases never reach, all recorded in plans/synth-polish.md: the reverb decay (P.6), a tiny negative unison gain (P.7)
-      and a stuck note under edits (P.1, `no_stuck_notes_with_edits`, case 2716).
+- [x] Measured: one round takes 77 s on the reference machine. Round 1 (`MT_PROP_SEED=0`) found three failures that 256 cases
+      never reach, all recorded in plans/archive/synth-polish.md: the reverb decay (P.6), a tiny negative unison gain (P.7) and
+      a stuck note under edits (P.1, `no_stuck_notes_with_edits`, case 2716).
 - [x] docs/testing.md says how and when to soak, and what to do with what it finds.
 
 Not done, by the owner's choice: a scheduled CI job running `cargo xtask soak --rounds 1`. It would need a scheduled trigger

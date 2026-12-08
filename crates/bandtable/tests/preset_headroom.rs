@@ -1,4 +1,4 @@
-//! Every preset leaves the limiter alone for an ordinary chord (plans/synth-polish.md, P.4): four
+//! Every preset leaves the limiter alone for an ordinary chord (plans/archive/synth-polish.md, P.4): four
 //! voices at velocity 0.8 peak under its threshold of 0.9, so the limiter is a safety net for dense
 //! textures, not a part of each preset's sound.
 

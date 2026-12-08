@@ -1,5 +1,5 @@
 //! The pad presets: slow, wide, sustained sounds (plans/archive/synth-sounds.md, S.9, and
-//! plans/synth-polish.md, P.5). A preset holds no effect sends, so each pad's chorus, delay or
+//! plans/archive/synth-polish.md, P.5). A preset holds no effect sends, so each pad's chorus, delay or
 //! reverb is the mixer strip's to set.
 
 use super::preset_parts::{BLANK, adsr, lfo, low_pass, unison};

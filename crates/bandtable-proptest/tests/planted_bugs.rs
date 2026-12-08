@@ -21,7 +21,7 @@ mod tests {
     const ORDINARY_CASES: u32 = 256;
 
     // The corner and the edge: one failing case each in a small grid. The corner is at the top of
-    // both ranges. The edge is the shape of plans/synth-polish.md, P.7: the top of one range and an
+    // both ranges. The edge is the shape of plans/archive/synth-polish.md, P.7: the top of one range and an
     // inner value of the other, which a draw that favors the ends of a range reaches less often.
 
     const COPIES: u64 = 7;
@@ -34,7 +34,7 @@ mod tests {
     }
 
     // The threshold: a small ball inside a space of 256⁶ points, away from every edge, with a
-    // distance that falls steadily toward it. It stands for plans/synth-polish.md, P.6, and is rarer
+    // distance that falls steadily toward it. It stands for plans/archive/synth-polish.md, P.6, and is rarer
     // and smoother than that failure, so that only a search that climbs a score finds it.
 
     const CENTER: [i64; 6] = [40, 200, 90, 130, 220, 60];
@@ -58,7 +58,7 @@ mod tests {
         distance_squared(point) > RADIUS * RADIUS
     }
 
-    // The order: three given commands, in order, anywhere in a list (plans/synth-polish.md, P.1).
+    // The order: three given commands, in order, anywhere in a list (plans/archive/synth-polish.md, P.1).
     // A command is three draws, so no chunk of 8, 4, 2 or 1 draws is one command.
 
     /// A kind, a key and an amount. The amount never matters to the bug.
