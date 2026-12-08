@@ -80,7 +80,10 @@ pub(crate) fn copy_position(count: usize, index: usize) -> f32 {
 pub(crate) fn copy_gains(count: usize, position: f32, spread: f32) -> [f32; 2] {
     let angle = (position * spread + 1.0) * core::f32::consts::FRAC_PI_4;
     let level = core::f32::consts::SQRT_2 / sqrtf(f32::from(u8::try_from(count.max(1)).unwrap_or(1)));
-    [level * cosf(angle), level * sinf(angle)]
+    // At the edge (position · spread = ±1) the angle rounds in `f32` just past 0 or π/2, where the
+    // cosine or sine is about −4e-8: a polarity flip, not a gain. Clamping it changes the power by
+    // less than 1e-14.
+    [level * cosf(angle).max(0.0), level * sinf(angle).max(0.0)]
 }
 
 /// The copies of one note.

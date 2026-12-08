@@ -173,12 +173,10 @@ impl Adsr {
         let samples_to_zero = samples_to_zero.max(1.0);
         if self.curve == Curve::Exponential {
             self.exponential = true;
-            // A level already at the floor falls to silence in one sample.
-            self.ratio = if self.level > FLOOR {
-                powf(FLOOR / self.level, 1.0 / samples_to_zero)
-            } else {
-                0.0
-            };
+            // A level at the floor, or so near it that the ratio rounds to 1 in `f32` (1.00000034e-4
+            // over 22 samples), would never fall: it falls to silence in one sample instead.
+            let ratio = powf(FLOOR / self.level, 1.0 / samples_to_zero);
+            self.ratio = if ratio < 1.0 { ratio } else { 0.0 };
         } else {
             self.exponential = false;
             self.step = -self.level / samples_to_zero;
@@ -460,6 +458,22 @@ mod tests {
         assert!((steps[0] * 40.0 - total_db).abs() < 0.5, "the fall spans the release time");
         // Rounding may leave the last sample of the 40 a hair above the floor; the next ends it.
         assert_eq!(release[40], 0.0);
+        assert!(envelope.is_idle());
+    }
+
+    #[test]
+    fn an_exponential_release_a_hair_above_the_floor_ends_at_once() {
+        let mut envelope = Adsr::new(exponential(), RATE);
+        envelope.note_on();
+        envelope.stage = Stage::Release;
+        envelope.level = 1.000_000_34e-4;
+        assert_eq!(
+            powf(FLOOR / envelope.level, 1.0 / 22.0),
+            1.0,
+            "the case: the ratio rounds to 1"
+        );
+        envelope.release_over(22.0);
+        assert_eq!(envelope.next_sample(), 0.0);
         assert!(envelope.is_idle());
     }
 

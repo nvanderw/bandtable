@@ -1,9 +1,9 @@
 # Synth polish
 
 > **Parent:** [Synth sounds](archive/synth-sounds.md) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (the fixes P.7, P.8 and P.6 next; P.1: two causes in the synth are found and fixed, the
-> page-path check and the owner's listening are open; P.2 closed without a fix, the clicks no longer heard; P.3, P.3b and
-> P.4 done; P.8 found by property-search G.2 and recorded as a known failure) · **Last updated:** 2026-12-07
+> **Status:** In progress (P.6 next; P.1: two causes in the synth are found and fixed, the page-path check and the
+> owner's listening are open; P.2 closed without a fix, the clicks no longer heard; P.3, P.3b, P.4, P.7 and P.8 done)
+> · **Last updated:** 2026-12-07
 
 Fixes and tuning from the owner's listening check of the presets (2026-12-06). Bugs first, then the sounds.
 
@@ -231,9 +231,9 @@ polarity flip about 147 dB down. Inaudible, but the constant-power balance says 
 G.3 the property runs every one of its 7,007 cases, and six fail: every count of copies from 2 to 7 at a spread of 1.0. All
 six are listed in `unison_gains.txt`; the walk skips exactly those and fails on any other.
 
-- [ ] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the six cases
+- [x] Fix `copy_gains` (clamp the two terms at 0, which keeps the power within the property's 1e-5), and move the six cases
       from `crates/mt-synth/tests/known_failures/unison_gains.txt` (where property-search G.8 and G.3 put them) to
-      `tests/regressions/`, lowering `KNOWN_FAILURES` by six.
+      `tests/regressions/`, lowering `KNOWN_FAILURES` by six. Done (2026-12-07): all 7,007 cases of the property pass.
 
 ## P.8 An exponential release restarted a hair above the floor never ends
 
@@ -245,9 +245,14 @@ the level never falls, the release never ends, and the voice is never free. `rel
 same to a voice that is releasing. The decay has the same form (`begin_decay`), though there a ratio of 1 only holds a
 level that is already at the sustain.
 
-- [ ] Fix `release_over` (and `begin_decay` if the same can happen there) so that a stage whose ratio rounds to 1 ends at
-      once, with a unit test of that level.
-- [ ] Move the case from `crates/mt-synth/tests/known_failures/envelope_exponential_levels_and_idle.txt` (where
+- [x] Fix `release_over` (and `begin_decay` if the same can happen there) so that a stage whose ratio rounds to 1 ends at
+      once, with a unit test of that level. Done (2026-12-07): a release whose ratio is not below 1 falls to silence in one
+      sample, which also covers a level at the floor (the old special case), and
+      `an_exponential_release_a_hair_above_the_floor_ends_at_once` checks the shrunk level. `begin_decay` is left as it is:
+      it always starts at a level of 1, so its ratio rounds to 1 only for a sustain within about 1.4 % of 1 (5 s at
+      96 kHz), where the level holds 0.13 dB above the sustain, the stage stays Decay, and a note-off still releases it.
+      Nothing is left sounding, and a linear decay over the same gap stalls the same way.
+- [x] Move the case from `crates/mt-synth/tests/known_failures/envelope_exponential_levels_and_idle.txt` (where
       property-search G.2 put it) to `tests/regressions/`, lowering `KNOWN_FAILURES`.
 
 ## Acceptance

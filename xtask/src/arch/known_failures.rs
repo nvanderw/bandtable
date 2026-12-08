@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// The number of known failures in the tree. A commit that fixes one lowers it; a plan step that
 /// records a new one raises it, and names that step on the new line.
-const KNOWN_FAILURES: usize = 8;
+const KNOWN_FAILURES: usize = 1;
 
 /// Checks every known failure's form and owner, and their number.
 pub(super) fn check_known_failures(root: &Path) -> Result<Vec<String>, String> {
