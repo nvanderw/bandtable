@@ -166,9 +166,12 @@ runs the Rust tests in rounds, each with `MT_PROP_CASES=4096` and `MT_PROP_SEED`
 many evaluations of search for each property with a score. It stops at the first failure and prints the two variables that
 replay that round; the failure's message says whether a random case or the search found it, and the shrunk case is saved to the
 crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C; `cargo xtask soak --rounds N`
-stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change that found it: it becomes a known
-failure. A property that has one is in effect not searched by soak until it is fixed (see "The price" below). A property
-checked with `check_all!` walks the same cases in every round: soak has nothing more to find there.
+stops after N rounds that pass. After each round that passes it prints its high watermark, the highest round passed, and
+`cargo xtask soak --from N` goes on from round N, so a soak stopped by Ctrl-C or a failure goes on without running a round
+twice (after a failure, start at the failed round again once its case is recorded). A failure it finds is a bug, but not one to
+fix in the change that found it: it becomes a known failure. A property that has one is in effect not searched by soak until it
+is fixed (see "The price" below). A property checked with `check_all!` walks the same cases in every round: soak has nothing
+more to find there.
 
 ## Known failures
 
