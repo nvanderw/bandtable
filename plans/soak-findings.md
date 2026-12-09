@@ -1,7 +1,7 @@
 # Soak findings
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step F.1) · **Last updated:** 2026-12-08
+> **Status:** In progress (steps F.1 and F.2) · **Last updated:** 2026-12-08
 
 Failures that `cargo xtask soak` finds once [property search](property-search.md) G.4 is in place. Each one is recorded
 as a known failure (docs/testing.md, "Known failures") in the commit that adds its step here, and is fixed by that step,
@@ -27,3 +27,20 @@ stealing; this case suggests a third, in how a preset choice treats a voice that
 - [ ] The fix lands with the known failure's line moved to `tests/regressions/no_stuck_notes_with_preset_choices.txt` and
       `KNOWN_FAILURES` lowered.
 - [ ] One soak round passes `no_stuck_notes_with_preset_choices` with the fix in place.
+
+## F.2 The filter's drawn response against a sine of three samples a period
+
+Soak round 4 (`MT_PROP_SEED=25769803776 MT_PROP_CASES=4096`, on commit 1a4c223) failed `filter_response_matches_render`
+at random case 3865: the low-pass at 837 Hz with no resonance, measured at 16 kHz, differs from the drawn response by
+more than 0.5 dB. Shrunk: `(1, 837, 0, 16000)`.
+
+The drawn response there is about −60 dB, just above the floor under which the test does not compare. The likelier
+cause is the test's measurement, not the filter: at 16 kHz and 48 kHz a period is exactly 3 samples, so the samples
+fall at nearly the same three phases for the whole run, and their largest magnitude can be as little as cos 30° of the
+sine's amplitude (−1.25 dB). Frequencies that do not divide the rate sweep every phase and measure the peak.
+
+- [ ] The cause is confirmed (the filter's output at that setting, against the drawn value).
+- [ ] If it is the measurement: the amplitude is measured in a way that does not depend on where the samples fall (for
+      example by correlating the output with a sine and a cosine at the frequency), and the line moves to
+      `tests/regressions/filter_response_matches_render.txt`. If it is the filter or the drawn formula: that is fixed.
+- [ ] `KNOWN_FAILURES` is lowered, and one soak round passes `filter_response_matches_render`.
