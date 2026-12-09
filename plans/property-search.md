@@ -100,7 +100,7 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 ## The order
 
 G.0, G.9, G.1, G.8, G.2, G.3, G.4, G.5, G.10, G.6, G.7, G.11, G.12. The numbers of G.0 to G.7 are kept because other plans
-cite them. The whole plan runs before Phase 1 step 1.11 (decision 8).
+cite them. The plan runs next to Phase 1 and sets no order against its steps.
 
 ## G.0 A bench of planted bugs
 
@@ -579,7 +579,7 @@ and ±100,000 otherwise, about 200,000 cases in all, which is under the cap of G
 6. **Kani: yes** (G.12).
 7. **No coverage feedback of our own.** Coverage stays in `fuzz/`; no `unsafe` in `mt-proptest`. If G.7 shows that coverage
    matters, the labels of G.5 serve the search of G.4 as a coarse map.
-8. **This plan runs before Phase 1 step 1.11.**
+8. (Withdrawn on 2026-12-08: an order of this plan before Phase 1 step 1.11 was recorded here, but the owner never set one.)
 
 Also on that day the owner asked for `cargo-nextest` in place of `cargo test` (G.9), and after a review of this plan chose:
 control-rate updates tied to a count of frames for G.10; random cases that run but are neither shrunk nor recorded while a
