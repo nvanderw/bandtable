@@ -1,5 +1,5 @@
 //! Running a property: replay the regression file and the known failures, then random cases, then
-//! shrink a failure.
+//! the search if the property gives a score (`search.rs`), then shrink a failure.
 //!
 //! Runs are deterministic. The seed of a property is a hash of its name, so a failure on one
 //! machine is a failure on every machine.
@@ -12,17 +12,18 @@ use core::fmt;
 use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use crate::chacha::ChaCha8Rng;
 use crate::config::Config;
-use crate::regression;
+use crate::regression::{recorded_failure, replay_files};
+use crate::search::{Best, Climber, climb};
 use crate::shrink::shrink;
 use crate::source::{Recording, Source};
 
-/// What a property may return. A panic inside the property is a failure too.
+/// What a property may return: `bool`, `()`, `Result<(), E: Display>`, or one of these in
+/// [`Scored`]. A panic inside the property is a failure too.
 pub trait Property {
     /// `Ok(())` if the property held, otherwise a message.
     ///
@@ -30,6 +31,36 @@ pub trait Property {
     ///
     /// The `Err` message says why the property did not hold.
     fn into_result(self) -> Result<(), String>;
+
+    /// A number the search raises toward a failure, if the property gives one ([`Scored`]).
+    fn score(&self) -> Option<f64> {
+        None
+    }
+}
+
+/// A verdict with a score: the nearer a case comes to failing, the higher its score.
+///
+/// After its random cases, a property that returns one gets as many evaluations of search, which
+/// mutate the cases of highest score (plans/property-search.md, G.4).
+///
+/// A score helps where it changes steadily from case to case toward the failure: a peak, a level
+/// in decibels, a distance. A yes-or-no outcome gives it nothing to climb.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scored<R> {
+    /// The nearer to failing, the higher. A NaN counts as no score.
+    pub score: f64,
+    /// Whether the property held.
+    pub verdict: R,
+}
+
+impl<R: Property> Property for Scored<R> {
+    fn into_result(self) -> Result<(), String> {
+        self.verdict.into_result()
+    }
+
+    fn score(&self) -> Option<f64> {
+        Some(self.score).filter(|score| !score.is_nan())
+    }
 }
 
 impl Property for bool {
@@ -88,11 +119,12 @@ fn name_hash(name: &str) -> u64 {
     })
 }
 
-/// The outcome of one evaluation: the value's `Debug` form, the failure message, if any, and what
-/// the generator drew.
+/// The outcome of one evaluation: the value's `Debug` form, the failure message, if any, the
+/// score, if the property gave one, and what the generator drew.
 pub(crate) struct Evaluation {
     pub(crate) counterexample: String,
     pub(crate) failure: Option<String>,
+    pub(crate) score: Option<f64>,
     pub(crate) recording: Recording,
 }
 
@@ -102,15 +134,20 @@ pub(crate) fn evaluate<T: fmt::Debug, R: Property>(
     property: &impl Fn(&T) -> R,
 ) -> Evaluation {
     let value = generate(&mut source);
-    let outcome = catch_unwind(AssertUnwindSafe(|| property(&value).into_result()));
-    let failure = match outcome {
-        Ok(Ok(())) => None,
-        Ok(Err(message)) => Some(message),
-        Err(payload) => Some(panic_message(payload.as_ref())),
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let report = property(&value);
+        let score = report.score();
+        report.into_result().map(|()| score)
+    }));
+    let (failure, score) = match outcome {
+        Ok(Ok(score)) => (None, score),
+        Ok(Err(message)) => (Some(message), None),
+        Err(payload) => (Some(panic_message(payload.as_ref())), None),
     };
     Evaluation {
         counterexample: format!("{value:?}"),
         failure,
+        score,
         recording: source.into_recording(),
     }
 }
@@ -164,74 +201,6 @@ pub(crate) fn lowest_failure<F: Send>(
     lowest.into_inner().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Replays every line of the regression file at `path`, and fails on the first that fails.
-///
-/// A line's draws mean what today's generator makes of them. If the cases they give are no longer
-/// the ones written beside them (the generator changed, or a type's `Debug` form did), the file is
-/// rewritten with today's, so that the change shows in `git status` and is looked at.
-fn replay_regressions<T: fmt::Debug, R: Property>(
-    path: &Path,
-    name: &str,
-    generate: &impl Fn(&mut Source) -> T,
-    property: &impl Fn(&T) -> R,
-) -> Result<(), Failure> {
-    let lines = regression::read(path);
-    let mut cases = Vec::with_capacity(lines.len());
-    for (number, line) in lines.iter().enumerate() {
-        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
-        if let Some(message) = evaluation.failure {
-            return Err(Failure {
-                name: name.to_owned(),
-                counterexample: evaluation.counterexample,
-                message,
-                choices: evaluation.recording.trace,
-                origin: format!("regression case {}", number.saturating_add(1)),
-            });
-        }
-        cases.push(regression::one_line(&evaluation.counterexample));
-    }
-    if lines.iter().zip(&cases).any(|(line, case)| line.case.as_ref() != Some(case)) {
-        // A file that cannot be written (a read-only checkout) must not fail a passing property.
-        let _annotated = regression::annotate(path, &cases);
-    }
-    Ok(())
-}
-
-/// Replays every line of the known failures at `path`, and returns the draws of each line as the
-/// generator replayed them.
-///
-/// A known failure is a case that fails today and waits for its fix in a step of a plan
-/// (docs/testing.md). Each line must still fail: when one passes, its bug is fixed, and the test
-/// fails until the line is moved to the regression file, where it is replayed forever.
-fn replay_known_failures<T: fmt::Debug, R: Property>(
-    path: &Path,
-    name: &str,
-    generate: &impl Fn(&mut Source) -> T,
-    property: &impl Fn(&T) -> R,
-) -> Result<Vec<Vec<u64>>, Failure> {
-    let lines = regression::read(path);
-    let mut known = Vec::with_capacity(lines.len());
-    for (number, line) in lines.iter().enumerate() {
-        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
-        if evaluation.failure.is_none() {
-            return Err(Failure {
-                name: name.to_owned(),
-                counterexample: evaluation.counterexample,
-                message: format!(
-                    "this known failure passes now. If the counterexample below is the case its line describes, the bug is \
-                     fixed: move the line from {} to tests/regressions/{name}.txt and lower KNOWN_FAILURES \
-                     (docs/testing.md). If it is another case, the generator changed, and the failing case must be found again",
-                    path.display()
-                ),
-                choices: evaluation.recording.trace,
-                origin: format!("known failure {}", number.saturating_add(1)),
-            });
-        }
-        known.push(evaluation.recording.trace);
-    }
-    Ok(known)
-}
-
 /// Says that a random case of a property with a known failure failed. A sample cannot tell a second
 /// bug from the known one, so the case is neither shrunk (a shrink costs thousands of replays in
 /// every run) nor recorded (a recorded line would fail the next run). Its draws are printed in the
@@ -248,52 +217,35 @@ fn report_failure_beside_a_known_one(name: &str, origin: &str, drawn: &[u64]) {
     );
 }
 
-/// The regression file of a property, if the [`Config`] has a directory for them.
-pub(crate) fn regression_path(config: &Config, name: &str) -> Option<PathBuf> {
-    config
-        .regression_dir
-        .as_ref()
-        .map(|directory| directory.join(format!("{name}.txt")))
+/// The lowest failing case of `cases` random ones, with the draws it made, or else the passing
+/// case of highest score.
+fn random_cases<T: fmt::Debug, R: Property>(
+    (cases, base_seed): (u64, u64),
+    threads: NonZeroUsize,
+    generate: &(impl Fn(&mut Source) -> T + Sync),
+    property: &(impl Fn(&T) -> R + Sync),
+) -> Result<Best, (u64, Recording)> {
+    let best = Mutex::new(Best::default());
+    let found = lowest_failure(cases, threads, |case| {
+        let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(case));
+        let evaluation = evaluate(Source::random(rng), generate, property);
+        if evaluation.failure.is_some() {
+            return Some(evaluation.recording);
+        }
+        if let Some(score) = evaluation.score {
+            let climber = Climber::new(case, score, evaluation.recording);
+            best.lock().unwrap_or_else(PoisonError::into_inner).offer(climber);
+        }
+        None
+    });
+    found.map_or_else(|| Ok(best.into_inner().unwrap_or_else(PoisonError::into_inner)), Err)
 }
 
-/// Replays a property's regression lines, then its known failures, and returns the draws of its
-/// known failures.
+/// Runs a property.
 ///
-/// # Errors
-///
-/// The first regression line that fails, or the first known failure that passes.
-pub(crate) fn replay_files<T: fmt::Debug, R: Property>(
-    config: &Config,
-    name: &str,
-    generate: &impl Fn(&mut Source) -> T,
-    property: &impl Fn(&T) -> R,
-) -> Result<Vec<Vec<u64>>, Failure> {
-    if let Some(path) = regression_path(config, name) {
-        replay_regressions(&path, name, generate, property)?;
-    }
-    config.known_failure_dir.as_ref().map_or(Ok(Vec::new()), |directory| {
-        replay_known_failures(&directory.join(format!("{name}.txt")), name, generate, property)
-    })
-}
-
-/// The failure of `evaluation`, written to the property's regression file so that every later run
-/// replays it first.
-pub(crate) fn recorded_failure(config: &Config, name: &str, origin: String, evaluation: Evaluation) -> Failure {
-    if let Some(path) = regression_path(config, name) {
-        // A write failure must not hide the property failure it was recording.
-        let _recorded = regression::record(&path, name, &evaluation.recording.trace, &evaluation.counterexample);
-    }
-    Failure {
-        name: name.to_owned(),
-        counterexample: evaluation.counterexample,
-        message: evaluation.failure.unwrap_or_default(),
-        choices: evaluation.recording.trace,
-        origin,
-    }
-}
-
-/// Runs a property. Regression cases come first, then its known failures, then `config.cases`
-/// random ones, on `config.threads` threads.
+/// Regression cases come first, then its known failures, then `config.cases` random ones, on
+/// `config.threads` threads. A property that gives a score ([`Scored`]) then gets `config.cases`
+/// evaluations of search, numbered after the random cases.
 ///
 /// # Errors
 ///
@@ -308,15 +260,19 @@ pub fn run<T: fmt::Debug, R: Property>(
     let known = replay_files(config, name, &generate, &property)?;
 
     let base_seed = name_hash(name).wrapping_add(config.seed_offset);
-    let found = lowest_failure(u64::from(config.cases), config.threads, |case| {
-        let rng = ChaCha8Rng::from_seed(base_seed.wrapping_add(case));
-        let evaluation = evaluate(Source::random(rng), &generate, &property);
-        evaluation.failure.map(|_| evaluation.recording)
-    });
-    let Some((case, drawn)) = found else {
-        return Ok(());
+    let cases = u64::from(config.cases);
+    let (origin, drawn) = match random_cases((cases, base_seed), config.threads, &generate, &property) {
+        Err((case, drawn)) => (format!("random case {case}"), drawn),
+        Ok(best) => {
+            let searched = climb(best, cases, (cases, base_seed), config.threads, |source| {
+                evaluate(source, &generate, &property)
+            });
+            let Some((number, evaluation)) = searched else {
+                return Ok(());
+            };
+            (format!("search evaluation {number}"), evaluation.recording)
+        }
     };
-    let origin = format!("random case {case}");
     if !known.is_empty() {
         report_failure_beside_a_known_one(name, &origin, &drawn.trace);
         return Ok(());
@@ -470,6 +426,95 @@ mod tests {
         );
         assert_eq!(result, Ok(()));
         assert_eq!(evaluated.into_inner(), 257);
+    }
+
+    /// A draw of 0 to 9999 that fails at 900 to 904, and a score that rises toward 900: the random
+    /// cases of these tests miss the five failing values, and the search climbs to them.
+    const NARROW: &str = "climb_to_900";
+
+    fn narrow(source: &mut Source) -> u64 {
+        source.below(10_000)
+    }
+
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "a property takes its case by reference")]
+    fn climbing(value: &u64) -> Scored<bool> {
+        Scored {
+            score: -f64::from(u32::try_from(value.abs_diff(900)).unwrap()),
+            verdict: !(900..=904).contains(value),
+        }
+    }
+
+    /// A score that falls with the value, or none (a NaN).
+    fn falling(value: u64, scored: bool) -> f64 {
+        if scored {
+            -f64::from(u32::try_from(value).unwrap())
+        } else {
+            f64::NAN
+        }
+    }
+
+    #[test]
+    fn a_property_with_a_score_gets_as_many_evaluations_of_search_and_one_without_gets_none() {
+        let count = |scored: bool| {
+            let evaluated = core::sync::atomic::AtomicU32::new(0);
+            let result = run(
+                &Config::in_memory(64),
+                "counted_search",
+                |source| source.below(10),
+                |value| {
+                    evaluated.fetch_add(1, Ordering::Relaxed);
+                    Scored {
+                        score: falling(*value, scored),
+                        verdict: true,
+                    }
+                },
+            );
+            assert_eq!(result, Ok(()));
+            evaluated.into_inner()
+        };
+        assert_eq!(count(true), 128);
+        assert_eq!(count(false), 64, "a NaN is no score");
+    }
+
+    #[test]
+    fn the_search_finds_what_the_random_cases_miss_and_its_failure_is_shrunk() {
+        let random_only = run(&Config::in_memory(256), NARROW, narrow, |value| climbing(value).verdict);
+        assert_eq!(random_only, Ok(()));
+        let failure = run(&Config::in_memory(256), NARROW, narrow, climbing).unwrap_err();
+        assert!(failure.origin.starts_with("search evaluation "), "{}", failure.origin);
+        let number: u64 = failure.origin.rsplit(' ').next().unwrap().parse().unwrap();
+        assert!((256..512).contains(&number));
+        assert_eq!(failure.counterexample, "900");
+    }
+
+    #[test]
+    fn the_search_finds_the_same_failure_on_any_number_of_threads() {
+        let attempt = |threads| {
+            let config = Config {
+                threads: NonZeroUsize::new(threads).unwrap(),
+                ..Config::in_memory(256)
+            };
+            run(&config, NARROW, narrow, climbing)
+        };
+        let one = attempt(1);
+        assert!(one.as_ref().is_err_and(|failure| failure.origin.starts_with("search")));
+        assert_eq!(attempt(5), one);
+        assert_eq!(attempt(16), one);
+    }
+
+    #[test]
+    fn a_failure_of_the_search_beside_a_known_failure_is_reported_and_not_recorded() {
+        let directory = std::env::temp_dir().join(format!("mt-proptest-known-search-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join(format!("{NARROW}.txt")), "901 # plans/some-plan.md X.1\n").unwrap();
+        let config = Config {
+            known_failure_dir: Some(directory.clone()),
+            regression_dir: Some(directory.join("regressions")),
+            ..Config::in_memory(256)
+        };
+        assert_eq!(run(&config, NARROW, narrow, climbing), Ok(()));
+        assert!(!directory.join("regressions").exists());
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

@@ -489,8 +489,9 @@ mod tests {
     /// output stays finite, and twice the longest decay time after the burst has ended and the
     /// pre-delay has passed, it is 60 dB below its peak. A decay time (RT60) counts from when the
     /// source stops, so the window starts there; counted from time zero, a 0.2 s room was checked
-    /// before one decay time had passed.
-    fn stays_finite_and_decays(values: &[f32; 6]) -> Result<(), String> {
+    /// before one decay time had passed. The score is the tail's level against the peak in decibels,
+    /// which rises toward the failure at −60 dB (plans/property-search.md, G.4).
+    fn stays_finite_and_decays(values: &[f32; 6]) -> mt_proptest::Scored<Result<(), String>> {
         const BURST: usize = 200;
         let mut settings = ReverbSettings::default();
         for (spec, value) in REVERB_PARAMS.iter().zip(values) {
@@ -515,13 +516,18 @@ mod tests {
             .collect();
         let peak = levels.iter().copied().fold(0.0_f32, f32::max);
         let last = levels.iter().rev().take(200).copied().fold(0.0_f32, f32::max);
-        if peak.is_finite() && last <= peak * 1e-3 {
-            return Ok(());
-        }
         let below_db = 20.0 * libm::log10f(peak / last);
-        Err(format!(
-            "peak {peak:e}, last {last:e}: {below_db:.1} dB below the peak after {frames} frames, not 60"
-        ))
+        let verdict = if peak.is_finite() && last <= peak * 1e-3 {
+            Ok(())
+        } else {
+            Err(format!(
+                "peak {peak:e}, last {last:e}: {below_db:.1} dB below the peak after {frames} frames, not 60"
+            ))
+        };
+        mt_proptest::Scored {
+            score: -f64::from(below_db),
+            verdict,
+        }
     }
 
     #[test]

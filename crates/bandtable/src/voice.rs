@@ -567,6 +567,11 @@ mod tests {
         }
     }
 
+    /// A sample's size, a sample that is not finite counting as infinite.
+    fn magnitude(sample: f32) -> f32 {
+        if sample.is_finite() { sample.abs() } else { f32::INFINITY }
+    }
+
     #[test]
     fn whatever_the_routes_the_output_stays_finite_and_bounded() {
         let tables = Wavetables::default();
@@ -589,7 +594,12 @@ mod tests {
                     })
                     .collect();
                 let out = play(&tables, &routed(&routes, 0.3), (2, 5), 440.0, 1500);
-                out.iter().all(|sample| sample.is_finite() && sample.abs() < 20.0)
+                // The search climbs the peak (plans/property-search.md, G.4); a NaN is a failure at once.
+                let peak = out.iter().copied().map(magnitude).fold(0.0_f32, f32::max);
+                mt_proptest::Scored {
+                    score: f64::from(peak),
+                    verdict: peak < 20.0,
+                }
             }
         );
     }

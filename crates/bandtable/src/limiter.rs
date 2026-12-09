@@ -158,14 +158,24 @@ mod tests {
         source.vec_of(0, 400, |s| [sample(s, limit), sample(s, limit)])
     }
 
+    /// A sample's size, with a non-finite sample as infinite, so that `f32::max` cannot drop a NaN.
+    fn magnitude(sample: f32) -> f32 {
+        if sample.is_finite() { sample.abs() } else { f32::INFINITY }
+    }
+
+    /// The search climbs the peak toward the threshold (plans/property-search.md, G.4).
     #[test]
     fn neither_channel_ever_exceeds_the_threshold() {
         mt_proptest::check!("synth_limiter_bounded_stereo", |source| stereo(source, 30_000), |input| {
             let mut limiter = Limiter::new(RATE);
-            run_stereo(&mut limiter, input)
+            let peak = run_stereo(&mut limiter, input)
                 .iter()
                 .flatten()
-                .all(|sample| sample.abs() <= THRESHOLD + 1e-5)
+                .fold(0.0_f32, |peak, sample| peak.max(magnitude(*sample)));
+            mt_proptest::Scored {
+                score: f64::from(peak),
+                verdict: peak <= THRESHOLD + 1e-5,
+            }
         });
     }
 

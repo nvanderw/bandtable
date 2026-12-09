@@ -20,13 +20,14 @@ mod config;
 mod exhaustive;
 mod regression;
 mod runner;
+mod search;
 mod shrink;
 mod source;
 
 pub use chacha::ChaCha8Rng;
 pub use config::Config;
 pub use exhaustive::run_all;
-pub use runner::{Failure, Property, run};
+pub use runner::{Failure, Property, Scored, run};
 pub use source::Source;
 
 /// Runs a property over generated values and panics with a readable report if it fails.
@@ -34,10 +35,22 @@ pub use source::Source;
 /// `check!(name, generator, property)` uses the calling crate's `tests/regressions/` and
 /// `tests/known_failures/` directories.
 /// The generator is `Fn(&mut Source) -> T`. The property is `Fn(&T) -> R`, where `R` is `bool`,
-/// `()` or `Result<(), E: Display>`. A panic inside the property counts as a failure. Both are
-/// `Sync`, because the random cases run on several threads.
+/// `()` or `Result<(), E: Display>`, or one of these with a score to climb ([`Scored`]). A panic
+/// inside the property counts as a failure. Both are `Sync`, because the random cases run on
+/// several threads.
+///
+/// `check!(name, generator, property, cases = 64)` runs 64 random cases in place of 256
+/// ([`Config::with_cases`]).
 #[macro_export]
 macro_rules! check {
+    ($name:expr, $generator:expr, $property:expr, cases = $cases:expr $(,)?) => {
+        $crate::check_with(
+            &$crate::Config::for_crate(env!("CARGO_MANIFEST_DIR")).with_cases($cases),
+            $name,
+            $generator,
+            $property,
+        )
+    };
     ($name:expr, $generator:expr, $property:expr $(,)?) => {
         $crate::check_with(
             &$crate::Config::for_crate(env!("CARGO_MANIFEST_DIR")),

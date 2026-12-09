@@ -1,7 +1,7 @@
 # Property search
 
 > **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (step G.4; G.0, G.9, G.1, G.8, G.2 and G.3 are done) · **Last updated:** 2026-12-07
+> **Status:** In progress (step G.5; G.0, G.9, G.1, G.8, G.2, G.3 and G.4 are done) · **Last updated:** 2026-12-08
 
 `mt-proptest` finds failures by drawing uniform random cases: 256 per property in every run, and 4096 more per round of
 `cargo xtask soak`. This plan replaces "more random cases" with searches that look where bugs are: at the edges of ranges,
@@ -87,10 +87,10 @@ Round 1 of `cargo xtask soak` found three failures that 256 cases never reach
 - **The tests get no slower** (decision 3). The ceiling is the median of five runs of the whole Rust test run under
   `cargo-nextest`, measured in G.0 and fixed in G.9 at 6.76 s, so that the time nextest saves is not spent on searching. Synth
   work on `main` had raised the run to 10.88 s before G.2, so the ceiling is now that time (the owner's choice, 2026-12-06);
-  G.2 went over it by 1.3 s and G.3 by 1.0 s more, which G.4 wins back. A step that adds evaluations (the search of G.4) pays
-  for them with random cases saved in other properties, each named in the table of G.4 with its count before and after and what
-  covers it instead (`check_all!`, edge bias or a score). Each step measures the run before and after, as archive/test-speed.md
-  did. Deeper searching belongs to `cargo xtask soak`.
+  G.2 went over it by 1.3 s and G.3 by 1.0 s more, which G.4 won back: 4.07 s against the ceiling's 9.42 s in one sitting. A
+  step that adds evaluations (the search of G.4) pays for them with random cases saved in other properties, each named in the
+  table of G.4 with its count before and after and what covers it instead (`check_all!`, edge bias or a score). Each step
+  measures the run before and after, as archive/test-speed.md did. Deeper searching belongs to `cargo xtask soak`.
 - **No new dependency and no `unsafe`** ([docs/dependencies.md](../docs/dependencies.md)). `mt-proptest` stays a leaf with at
   most nine files of under 350 lines; it has six beside `lib.rs` after G.8, and the steps add about two more. The three new
   tools (`cargo-nextest`, `cargo-mutants`, Kani) check our code and are linked into nothing.
@@ -332,27 +332,87 @@ asks for on toy models. Nothing is built for that here.
 
 ## G.4 Climbing a score
 
-- [ ] A property may return a report that carries a score to maximize beside its verdict. Properties that return `bool`,
+- [x] A property may return a report that carries a score to maximize beside its verdict. Properties that return `bool`,
       `()` or a `Result` run exactly as today.
-- [ ] After its 256 random cases, a property with scores gets 256 evaluations of search, in every run and not only under
+- [x] After its 256 random cases, a property with scores gets 256 evaluations of search, in every run and not only under
       soak (decision 3): fixed batches of mutants of
       the best few cases, evaluated in parallel, the winner chosen by score and then by lowest number. The mutations: move a
       draw by one, set it to an edge, redraw it, redraw everything after it, and duplicate or delete an element (the spans
       of G.1). `Source` records the bound of each draw so that a mutant stays in range. Starting values, to be tuned on
-      the bench: batches of 16 mutants from the best 4 cases.
-- [ ] The planted threshold bug is found within 512 evaluations at all 32 seeds; uniform cases find it at none.
-- [ ] First users: the reverb decay (the shortfall in decibels), the limiter and
+      the bench: batches of 16 mutants from the best 4 cases. **Tuned to batches of 4 mutants of the one best case, and a
+      move of 1, 2, 4 … steps, drawn twice as often as each other mutation** (below).
+- [x] The planted threshold bug is found within 512 evaluations at all 32 seeds; uniform cases find it at none.
+- [x] First users: the reverb decay (the shortfall in decibels), the limiter and
       `whatever_the_routes_the_output_stays_finite_and_bounded` (the peak), the filter (the peak after the input ends).
-- [ ] The evaluations the search adds are paid for (the law "the tests get no slower"). A property may set its own number
+      **The filter's peak is taken over the whole run**: its input never ends before the case does.
+- [x] The evaluations the search adds are paid for (the law "the tests get no slower"). A property may set its own number
       of random cases, and `MT_PROP_CASES` scales it for soak in the same proportion. The table goes here: each property
       that runs fewer random cases, its count before and after, what covers it instead, and the bench or the argument that
       shows nothing is lost. The whole run is at or under the ceiling (the run before G.2, see the law above), so the
       1.3 s G.2 added, the 1.0 s of G.3 and the 1.0 s of synth-polish P.5's pads (their alias tests and table builds)
       are won back too. The two are measured in one sitting: the same commit of `main`
-      measured 10.88 s before a restart of WSL and 11.84 s after it.
-- [ ] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
-- [ ] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says
+      measured 10.88 s before a restart of WSL and 11.84 s after it. **No property runs fewer cases** (the owner's choice,
+      2026-12-08: make the tests cheaper, found by profiling, and push well past the ceiling so that later coverage has
+      room); the table is therefore empty, and what paid is below.
+- [x] `cargo xtask soak` scales the search with `MT_PROP_CASES`, and prints which phase found a failure.
+- [x] docs/testing.md says when a score helps and when it cannot (finding 5), and its "Test speed" section no longer says
       that every property runs 256 cases: it gives the rule for a property's own count.
+
+### After G.4 (2026-12-08, WSL2)
+
+**The search** (`crates/mt-proptest/src/search.rs`). A passing case with a score is offered to `Best`, which keeps the best
+(by score, then by the lower number). Mutant `n` is drawn with the seed of case `n`, from the best as it stood before its
+batch, so the run is the same on any number of threads. A failure is shrunk and recorded as any other, with the origin
+`search evaluation N`. `Source::continued` replays a mutant's recorded draws and then draws at random, so a mutation that
+lengthens a list still makes a full case.
+
+Tuning on the bench, in an ordinary run (256 cases and 256 evaluations of search), seeds that find the planted threshold:
+
+| Batch | Seeds of 32 | Seeds of 256 |
+| :--- | ---: | ---: |
+| 16 mutants of the best 4 (the plan's start) | 16 | – |
+| 8 of the best 2 | 24 | – |
+| 4 of the best 1 | 29 | – |
+| 8 of 2, a list mutation not drawn where the case has no list | 32 | 233 |
+| 4 of 1, the same | 32 | 247 |
+| 8 of 2, a move twice as likely, in steps of 1, 2, 4 … | – | 250 |
+| **4 of 1, the same (kept)** | **32** | **255** |
+
+A smooth slope rewards following the best case closely: four mutants of one parent move twice as far in 256 evaluations as
+eight of two. The always-run test holds 32 seeds of 32 under the name `planted_threshold`; the bench, under its own names:
+
+| Planted bug | Seeds of 32 that find it in 256 cases | In 4096 | Median cases to the failure | Median draws shrunk |
+| :--- | ---: | ---: | ---: | ---: |
+| Threshold, no score | 0 | 0 | none | – |
+| Threshold, scored | 0 | 32 | 4178 | 6 |
+
+and in an ordinary run of 512 evaluations, 255 seeds of 256, a median of 350 evaluations. (Its random cases find nothing:
+"4178" counts the 4096 random cases and 82 of search.)
+
+**The old P.6.** Synth-polish P.6 fixed the reverb, so the stand-in is a scratch build with the fix reverted, the reverb
+property scored by its shortfall in decibels: random cases alone find it at 30 seeds of 32, with the search at 32 of 32
+(the two others found at search evaluations 262 and 271). Not committed.
+
+**What paid for it.** The branch at the start of G.4 took 12.46 to 12.93 s; every saving was found with `perf` (frame
+pointers, `--call-graph fp`) and keeps the tables bit for bit: a hash of every sample and gain of every kernel and family
+(`509a8914639403d6`) is the same before and after each.
+
+| Change | Measured |
+| :--- | :--- |
+| `libm` at `opt-level = 3` in the dev profile: its `pow` was 53 % of the stuck-note property with edits | that property 35.6 s → 19.3 s of CPU |
+| A family build copies the frames the tables in use hold (the classic shapes, families built before) instead of building them again | run 7.45 s, the edits property 2.06 s |
+| Leveling: a constant table in place of a `pow` per band, levels at unit gain taken once per search, no `log10` for a harmonic of no power | build of every table of every kernel and family, debug: 0.54 s → 0.51 s |
+| FFT: the stages that only copy a bin across its run of zeros are skipped | build 0.37 s |
+| The bisection decides its steps from the gains already measured, after a few secant steps: 6.3 loudness measurements in place of 24 | build 0.27 s |
+| A frame's coefficients taken once for its 28 tables, not 56 times | build 0.22 s |
+| The FFT's twiddles laid out stage by stage, read in order | build 0.19 s; run 4.75 s |
+| `alias_spectrum.rs`: the window computed once, not for every spectrum | – |
+| The arch check: the directory walk's file types, the directories with sources known from the walk, files read on 8 threads (9p under WSL) | 2.0 s → 0.34 s |
+| `mt-core`, `mt-io`, `mt-corpus`, `mt-playback` at `opt-level = 3` | run 4.27 s → 3.90 s; a rebuild after an edit of `mt-core` 3.9 s → 4.0 s |
+
+The whole Rust test run, five runs each, alternating, in one sitting: the ceiling (d611d57, the run before G.2) 8.74 to 9.75 s,
+median **9.42 s**; G.4 3.72 to 4.12 s, median **4.07 s**, 57 % under it with 24 more tests. `wavetable/tables.rs` passed 350
+lines with the frame copy, so `TableSet` and `Fade`, which touch no private field, moved to `wavetable/table_set.rs`.
 
 ## G.5 Labels
 

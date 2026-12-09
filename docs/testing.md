@@ -54,6 +54,18 @@ Example-based tests come on top of these, to pin down specific musical facts.
   whole walk takes about a second or less in a debug build; a larger or slower one stays sampled. Regression lines and
   known failures are replayed first, as with `check!`, and a known failure is exact here: the walk skips the listed cases
   and fails on any other.
+- **A property can climb a score.** A property that returns `mt_proptest::Scored { score, verdict }` in place of a `bool`,
+  `()` or `Result` gets, after its random cases, as many evaluations of search: mutants of the best case so far (a draw
+  moved by 1, 2, 4 … steps, set to an edge, redrawn, the draws after it redrawn, a list element repeated or deleted), in
+  batches of a fixed size, so the result does not depend on the thread count. The score is maximized, so it should rise
+  toward a failure: a peak that must stay under a bound, a shortfall in decibels. A failure names its phase (`random case
+  N` or `search evaluation N`) and is shrunk like any other; a NaN score counts as none.
+  - **A score helps only where it has a slope**: where it changes from case to case on the way to the failure, as a peak,
+    a gain or a decibel figure does. On a planted bug of one case in 112,755 with a smooth slope, 256 random cases and 256
+    evaluations of search find it at 255 seeds of 256, where 4096 random cases find it at none. A yes-or-no fact ("a voice
+    is still held") gives a score no slope, and climbing it is a random walk: such a property returns its verdict alone.
+  - Give a score where the property already computes the figure its bound is checked on. The search doubles the
+    property's evaluations, so a slow property with no slope pays for nothing.
 - **The shrinker deletes whole elements of a list**, because `Source::vec_of` records which draws made each element. Build
   lists with `vec_of`, and not with a length drawn by hand and a loop, or a failing case keeps its elements. For text over
   an alphabet, or a list over a few values, `Source::picks` is `vec_of` with one choice per element.
@@ -106,19 +118,28 @@ Rules:
 
 ## Test speed
 
-The Rust tests take about thirteen seconds once built: `cargo nextest run --workspace --all-features`, which is the `test`
+The Rust tests take about four seconds once built: `cargo nextest run --workspace --all-features`, which is the `test`
 step of `cargo xtask check` ([plans/archive/test-speed.md](../plans/archive/test-speed.md) brought them from 189 s to about
 ten under `cargo test`; [plans/property-search.md](../plans/property-search.md), G.0, measured 9.81 s against 6.76 s under
-nextest, G.2 10.88 s before its edge draws and 12.22 s after, and G.3 11.84 s before its walks of whole domains and
-12.86 s after). What keeps them there:
+nextest, G.2 10.88 s before its edge draws and 12.22 s after, G.3 11.84 s before its walks of whole domains and 12.86 s
+after, and G.4 brought them to 4.07 s with its search, by making the code under test cheaper). What keeps them there:
 
 - **`cargo-nextest` runs the tests**, each in a process of its own, as many at once as the machine has cores; `cargo test`
   runs one test binary after another. No test shares state with another, so both give the same results, and
   `cargo test` still works for one test or an `--ignored` one. nextest runs no doc-tests (see "Doc-tests are off" below).
-- **`mt-synth` and `rustfft` are optimized in the dev profile** (`opt-level = 3`, in the root `Cargo.toml`). The synth's tests
-  render seconds of audio and build wavetables by FFT; at `opt-level = 0` they took three minutes. Debug assertions and
-  overflow checks stay on. The price: an edit to `mt-synth` compiles a few seconds slower, and a debugger shows fewer of its
-  variables. No other crate's tests need it.
+- **The crates whose tests do heavy work are optimized in the dev profile** (`opt-level = 3`, in the root `Cargo.toml`):
+  `mt-synth`, `rustfft` and `libm`, because the synth's tests render seconds of audio and build wavetables by FFT (at
+  `opt-level = 0` they took three minutes, and `libm`'s `pow` alone was half of building a table); and `mt-core`, `mt-io`,
+  `mt-corpus` and `mt-playback`, whose tests parse the whole manifest and render pieces (3.90 s against 4.27 s, with a
+  rebuild after an edit of `mt-core` as fast either way). Optimization does not change a float result in Rust, and debug
+  assertions and overflow checks stay on. The price: a debugger shows fewer of their variables.
+- **Profile before cutting anything.** When the run grows, find where the time goes and make that cheaper, not the
+  coverage smaller. Under WSL2, `perf` (`linux-tools-generic`, run as root) on a test binary built with
+  `RUSTFLAGS="-C force-frame-pointers=yes"` into a separate target directory gives whole call stacks with
+  `perf record --call-graph fp`; DWARF stacks come out cut short. G.4 found this way that a family build rebuilt the tables
+  already in use, that a loudness bisection measured 24 points where 6 decide it, and that the arch check waited on one
+  file read at a time. Keep a change to the synth's tables bit for bit when it is only meant to be faster: a hash of every
+  sample and gain of every kernel and family, before and after, shows it.
 - **Property cases run in parallel.** `mt-proptest` runs a property's random cases on as many threads as the machine can run
   at once (`std::thread::available_parallelism`, which honors CPU limits on CI runners and containers). Each case's seed
   depends only on its number, and the runner reports the lowest failing case, so the result is the same as on one thread.
@@ -134,14 +155,20 @@ nextest, G.2 10.88 s before its edge draws and 12.22 s after, and G.3 11.84 s be
 - **No test lowers its case count in a debug build.** If a property is too slow to run its full count, make the code under test
   faster, or optimize its crate in the dev profile.
 
-**Every run uses 256 cases per property; `cargo xtask soak` looks further.** It runs the Rust tests in rounds, each with
-`MT_PROP_CASES=4096` and `MT_PROP_SEED` set to the round's first case number, so every round tries 4096 cases of every property
-that no earlier round tried. It stops at the first failure and prints the two variables that replay that round; the shrunk case
-is saved to the crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C;
-`cargo xtask soak --rounds N` stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change
-that found it: it becomes a known failure. A property that has one is in effect not searched by soak until it is fixed (see
-"The price" below). A property checked with `check_all!` walks the same cases in every round: soak has nothing more to find
-there.
+**A property runs 256 random cases unless it sets its own count; `cargo xtask soak` looks further.**
+`check!(name, generator, property, cases = N)` runs N in place of 256, and `MT_PROP_CASES` scales N in the same proportion
+(`N × MT_PROP_CASES / 256`), so soak still gives every property the same share. A property may run fewer cases only when
+something else covers what the dropped cases did (its domain walked whole, the edges drawn, a score climbed), the test says
+which, and the change records the count before and after and the measurement that shows nothing is lost; never only to save
+time. A property with a score runs as many evaluations of search as it has cases, so its count sets both. `cargo xtask soak`
+runs the Rust tests in rounds, each with `MT_PROP_CASES=4096` and `MT_PROP_SEED` set to the number of rounds before it times
+2³³, so every round tries 4096 cases of every property (scaled, for one with its own count) that no earlier round tried, and as
+many evaluations of search for each property with a score. It stops at the first failure and prints the two variables that
+replay that round; the failure's message says whether a random case or the search found it, and the shrunk case is saved to the
+crate's `tests/regressions/` as in any run. `cargo xtask soak` runs until a failure or Ctrl-C; `cargo xtask soak --rounds N`
+stops after N rounds that pass. A failure it finds is a bug, but not one to fix in the change that found it: it becomes a known
+failure. A property that has one is in effect not searched by soak until it is fixed (see "The price" below). A property
+checked with `check_all!` walks the same cases in every round: soak has nothing more to find there.
 
 ## Known failures
 

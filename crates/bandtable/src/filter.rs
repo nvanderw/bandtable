@@ -252,6 +252,11 @@ mod tests {
         }
     }
 
+    /// A sample's size, a sample that is not finite counting as infinite.
+    fn magnitude(sample: f32) -> f32 {
+        if sample.is_finite() { sample.abs() } else { f32::INFINITY }
+    }
+
     #[test]
     fn the_output_stays_bounded_and_finite_when_the_cutoff_and_resonance_change_every_sample() {
         mt_proptest::check!(
@@ -264,14 +269,18 @@ mod tests {
             )),
             |steps| {
                 let mut filter = Svf::default();
-                steps.iter().all(|&(mode, cutoff, resonance, input)| {
+                // The search climbs the peak (plans/property-search.md, G.4); a NaN is a failure at once.
+                let peak = steps.iter().fold(0.0_f32, |peak, &(mode, cutoff, resonance, input)| {
                     let mode = FilterMode::from_value(f32::from(u8::try_from(mode).unwrap_or(0)));
                     let cutoff = f32::from(u16::try_from(cutoff).unwrap_or(0));
                     let c = Coefficients::new(cutoff, unit(resonance), RATE);
                     let input = f32::from(i16::try_from(input).unwrap_or(0)) / 1000.0;
-                    let out = filter.process(input, &c, mode);
-                    out.is_finite() && out.abs() < 1000.0
-                })
+                    peak.max(magnitude(filter.process(input, &c, mode)))
+                });
+                mt_proptest::Scored {
+                    score: f64::from(peak),
+                    verdict: peak < 1000.0,
+                }
             }
         );
     }

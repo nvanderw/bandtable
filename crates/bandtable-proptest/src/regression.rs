@@ -8,10 +8,18 @@
 //! A sequence means what today's generator makes of it. The `Debug` form beside it is how a reader
 //! sees the case, and how a change of the generator is noticed: a replay that gives another form
 //! rewrites the line, and the file then shows as changed in `git status`.
+//!
+//! The files of known failures have the same form. Before its random cases, a property replays its
+//! regression lines, which must pass, and then its known failures, which must fail.
 
+use core::fmt;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use crate::config::Config;
+use crate::runner::{Evaluation, Failure, Property, evaluate};
+use crate::source::Source;
 
 /// One sequence of a regression file.
 #[derive(Debug, Eq, PartialEq)]
@@ -107,6 +115,118 @@ pub(crate) fn annotate(path: &Path, cases: &[String]) -> io::Result<()> {
     fs::write(path, rewritten)
 }
 
+/// Replays every line of the regression file at `path`, and fails on the first that fails.
+///
+/// A line's draws mean what today's generator makes of them. If the cases they give are no longer
+/// the ones written beside them (the generator changed, or a type's `Debug` form did), the file is
+/// rewritten with today's, so that the change shows in `git status` and is looked at.
+fn replay_regressions<T: fmt::Debug, R: Property>(
+    path: &Path,
+    name: &str,
+    generate: &impl Fn(&mut Source) -> T,
+    property: &impl Fn(&T) -> R,
+) -> Result<(), Failure> {
+    let lines = read(path);
+    let mut cases = Vec::with_capacity(lines.len());
+    for (number, line) in lines.iter().enumerate() {
+        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
+        if let Some(message) = evaluation.failure {
+            return Err(Failure {
+                name: name.to_owned(),
+                counterexample: evaluation.counterexample,
+                message,
+                choices: evaluation.recording.trace,
+                origin: format!("regression case {}", number.saturating_add(1)),
+            });
+        }
+        cases.push(one_line(&evaluation.counterexample));
+    }
+    if lines.iter().zip(&cases).any(|(line, case)| line.case.as_ref() != Some(case)) {
+        // A file that cannot be written (a read-only checkout) must not fail a passing property.
+        let _annotated = annotate(path, &cases);
+    }
+    Ok(())
+}
+
+/// Replays every line of the known failures at `path`, and returns the draws of each line as the
+/// generator replayed them.
+///
+/// A known failure is a case that fails today and waits for its fix in a step of a plan
+/// (docs/testing.md). Each line must still fail: when one passes, its bug is fixed, and the test
+/// fails until the line is moved to the regression file, where it is replayed forever.
+fn replay_known_failures<T: fmt::Debug, R: Property>(
+    path: &Path,
+    name: &str,
+    generate: &impl Fn(&mut Source) -> T,
+    property: &impl Fn(&T) -> R,
+) -> Result<Vec<Vec<u64>>, Failure> {
+    let lines = read(path);
+    let mut known = Vec::with_capacity(lines.len());
+    for (number, line) in lines.iter().enumerate() {
+        let evaluation = evaluate(Source::replay(line.choices.clone()), generate, property);
+        if evaluation.failure.is_none() {
+            return Err(Failure {
+                name: name.to_owned(),
+                counterexample: evaluation.counterexample,
+                message: format!(
+                    "this known failure passes now. If the counterexample below is the case its line describes, the bug is \
+                     fixed: move the line from {} to tests/regressions/{name}.txt and lower KNOWN_FAILURES \
+                     (docs/testing.md). If it is another case, the generator changed, and the failing case must be found again",
+                    path.display()
+                ),
+                choices: evaluation.recording.trace,
+                origin: format!("known failure {}", number.saturating_add(1)),
+            });
+        }
+        known.push(evaluation.recording.trace);
+    }
+    Ok(known)
+}
+
+/// The regression file of a property, if the [`Config`] has a directory for them.
+fn regression_path(config: &Config, name: &str) -> Option<PathBuf> {
+    config
+        .regression_dir
+        .as_ref()
+        .map(|directory| directory.join(format!("{name}.txt")))
+}
+
+/// Replays a property's regression lines, then its known failures, and returns the draws of its
+/// known failures.
+///
+/// # Errors
+///
+/// The first regression line that fails, or the first known failure that passes.
+pub(crate) fn replay_files<T: fmt::Debug, R: Property>(
+    config: &Config,
+    name: &str,
+    generate: &impl Fn(&mut Source) -> T,
+    property: &impl Fn(&T) -> R,
+) -> Result<Vec<Vec<u64>>, Failure> {
+    if let Some(path) = regression_path(config, name) {
+        replay_regressions(&path, name, generate, property)?;
+    }
+    config.known_failure_dir.as_ref().map_or(Ok(Vec::new()), |directory| {
+        replay_known_failures(&directory.join(format!("{name}.txt")), name, generate, property)
+    })
+}
+
+/// The failure of `evaluation`, written to the property's regression file so that every later run
+/// replays it first.
+pub(crate) fn recorded_failure(config: &Config, name: &str, origin: String, evaluation: Evaluation) -> Failure {
+    if let Some(path) = regression_path(config, name) {
+        // A write failure must not hide the property failure it was recording.
+        let _recorded = record(&path, name, &evaluation.recording.trace, &evaluation.counterexample);
+    }
+    Failure {
+        name: name.to_owned(),
+        counterexample: evaluation.counterexample,
+        message: evaluation.failure.unwrap_or_default(),
+        choices: evaluation.recording.trace,
+        origin,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,7 +261,7 @@ mod tests {
         assert_eq!(format_line(&[7], "Case {\n    a: 1,\n}"), "7 # Case { a: 1, }");
     }
 
-    fn scratch(name: &str) -> std::path::PathBuf {
+    fn scratch(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("mt-proptest-{name}-{}", std::process::id()))
     }
 

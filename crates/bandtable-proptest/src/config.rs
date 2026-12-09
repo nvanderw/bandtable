@@ -64,6 +64,21 @@ impl Config {
         }
     }
 
+    /// A property's own number of random cases, in place of the default 256, scaled as the default
+    /// is: under `MT_PROP_CASES=4096` (a round of `cargo xtask soak`), 64 cases become 1024. A
+    /// property that sets its own count names what covers the cases it no longer draws
+    /// (docs/testing.md, "Test speed").
+    #[must_use]
+    pub fn with_cases(self, cases: u32) -> Self {
+        let scaled = u64::from(cases)
+            .saturating_mul(u64::from(self.cases))
+            .div_euclid(u64::from(DEFAULT_CASES));
+        Self {
+            cases: u32::try_from(scaled).unwrap_or(u32::MAX),
+            ..self
+        }
+    }
+
     /// No files, a fixed case count, one thread: for the harness's own tests.
     #[must_use]
     pub const fn in_memory(cases: u32) -> Self {
@@ -93,5 +108,15 @@ mod tests {
         assert_eq!(count(Some("many"), sixteen), 16);
         assert_eq!(count(None, None), 1);
         assert_eq!(count(Some("4"), None), 4);
+    }
+
+    #[test]
+    fn a_property_s_own_case_count_scales_with_the_default() {
+        let cases = |default, own| Config::in_memory(default).with_cases(own).cases;
+        assert_eq!(cases(256, 64), 64);
+        assert_eq!(cases(4096, 64), 1024);
+        assert_eq!(cases(0, 64), 0);
+        assert_eq!(cases(256, 1000), 1000);
+        assert_eq!(cases(u32::MAX, u32::MAX), u32::MAX);
     }
 }

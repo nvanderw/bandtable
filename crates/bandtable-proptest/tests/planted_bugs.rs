@@ -11,7 +11,7 @@ mod tests {
     use core::fmt::Debug;
     use core::sync::atomic::{AtomicU32, Ordering};
 
-    use mt_proptest::{Config, Source, run};
+    use mt_proptest::{Config, Property, Scored, Source, run};
 
     /// Seed offsets measured, each a run of [`CASES`] cases that no other offset shares.
     const SEEDS: u64 = 32;
@@ -19,6 +19,9 @@ mod tests {
     const CASES: u32 = 4096;
     /// Cases of an ordinary run.
     const ORDINARY_CASES: u32 = 256;
+    /// Seed offsets measured for the search: more than [`SEEDS`], because an ordinary run is cheap
+    /// here and a rate near one needs many seeds to be seen.
+    const SEARCH_SEEDS: u64 = 256;
 
     // The corner and the edge: one failing case each in a small grid. The corner is at the top of
     // both ranges. The edge is the shape of plans/archive/synth-polish.md, P.7: the top of one range and an
@@ -56,6 +59,14 @@ mod tests {
 
     fn threshold_holds(point: [u8; 6]) -> bool {
         distance_squared(point) > RADIUS * RADIUS
+    }
+
+    /// The threshold property with a score for the search (G.4): the nearer the center, the higher.
+    fn threshold_scored(point: [u8; 6]) -> Scored<bool> {
+        Scored {
+            score: -f64::from(i32::try_from(distance_squared(point)).unwrap()),
+            verdict: threshold_holds(point),
+        }
     }
 
     // The order: three given commands, in order, anywhere in a list (plans/archive/synth-polish.md, P.1).
@@ -152,17 +163,36 @@ mod tests {
         assert!(order_holds(&[]));
     }
 
-    /// How many cases a run needed, from the origin of its failure (`random case N`, counted from
-    /// zero).
+    /// How many evaluations a run needed, from the origin of its failure (`random case N` or
+    /// `search evaluation N`, counted from zero over both).
     fn cases_to_failure(origin: &str) -> u32 {
-        let case = origin.strip_prefix("random case ").unwrap().parse::<u32>().unwrap();
-        case.saturating_add(1)
+        let number = origin
+            .strip_prefix("random case ")
+            .or_else(|| origin.strip_prefix("search evaluation "))
+            .unwrap();
+        number.parse::<u32>().unwrap().saturating_add(1)
     }
 
     #[test]
     fn the_measurement_reads_the_case_number_of_a_failure() {
         let failure = run(&Config::in_memory(1), "always_fails", grid, |_| false).unwrap_err();
         assert_eq!(cases_to_failure(&failure.origin), 1);
+        assert_eq!(cases_to_failure("search evaluation 300"), 301);
+    }
+
+    /// The target of G.4: 256 random cases and 256 of search find the threshold bug at every seed,
+    /// where 4096 random cases find it at none.
+    #[test]
+    fn the_search_finds_the_threshold_bug_within_512_evaluations_at_every_seed() {
+        for seed in 0..SEEDS {
+            let config = Config {
+                seed_offset: seed.saturating_mul(u64::from(CASES)),
+                ..Config::in_memory(ORDINARY_CASES)
+            };
+            let failure = run(&config, "planted_threshold", threshold, |point| threshold_scored(*point));
+            let origin = failure.err().map_or_else(|| "not found".to_owned(), |failure| failure.origin);
+            assert!(origin.starts_with("search evaluation"), "seed {seed}: {origin}");
+        }
     }
 
     /// The middle value, and the upper of the two middle values of an even count.
@@ -177,11 +207,11 @@ mod tests {
     ///
     /// The cases run on one thread, so that the evaluations can be counted: every case up to the
     /// failure, then the shrinker's replays, then one more for the report.
-    fn measure<T: Debug>(
+    fn measure<T: Debug, R: Property>(
         name: &str,
         least: &[u64],
         generator: impl Fn(&mut Source) -> T + Sync,
-        property: impl Fn(&T) -> bool + Sync,
+        property: impl Fn(&T) -> R + Sync,
     ) -> String {
         let evaluations = AtomicU32::new(0);
         let counted = |case: &T| {
@@ -218,6 +248,33 @@ mod tests {
         )
     }
 
+    /// One row for a property with a score, in an ordinary run (256 random cases and 256 of
+    /// search): over [`SEARCH_SEEDS`] seed offsets, how often the bug is found, and the median
+    /// number of evaluations to the failure.
+    fn searched<T: Debug, R: Property>(
+        name: &str,
+        generator: impl Fn(&mut Source) -> T + Sync,
+        property: impl Fn(&T) -> R + Sync,
+    ) -> String {
+        let mut found: Vec<u32> = (0..SEARCH_SEEDS)
+            .filter_map(|seed| {
+                let config = Config {
+                    seed_offset: seed.saturating_mul(u64::from(CASES)),
+                    ..Config::in_memory(ORDINARY_CASES)
+                };
+                run(&config, name, &generator, &property)
+                    .err()
+                    .map(|failure| cases_to_failure(&failure.origin))
+            })
+            .collect();
+        format!(
+            "| {name}, ordinary run | {} of {SEARCH_SEEDS} in {} evaluations | median {:?} |",
+            found.len(),
+            ORDINARY_CASES.saturating_mul(2),
+            median(&mut found)
+        )
+    }
+
     #[test]
     #[ignore = "a measurement for plans/property-search.md, not a check; run with --ignored --nocapture"]
     #[expect(clippy::print_stdout, reason = "the bench prints its table")]
@@ -233,6 +290,16 @@ mod tests {
             measure("planted_threshold", &LEAST_IN_THE_BALL, threshold, |point| threshold_holds(
                 *point
             ))
+        );
+        println!(
+            "{}",
+            measure("planted_threshold_scored", &LEAST_IN_THE_BALL, threshold, |point| {
+                threshold_scored(*point)
+            })
+        );
+        println!(
+            "{}",
+            searched("planted_threshold_scored", threshold, |point| threshold_scored(*point))
         );
         println!(
             "{}",

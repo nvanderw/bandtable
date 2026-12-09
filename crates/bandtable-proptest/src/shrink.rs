@@ -119,7 +119,7 @@ fn is_smaller(candidate: &[u64], than: &[u64]) -> bool {
 
 /// `recording`'s draws without the element of span `index`, and with its list one shorter. `None`
 /// if the list is already at its shortest.
-fn without_element(recording: &Recording, index: usize) -> Option<Vec<u64>> {
+pub(crate) fn without_element(recording: &Recording, index: usize) -> Option<Vec<u64>> {
     let span = recording.spans.get(index)?;
     let shorter = recording.trace.get(span.length_draw)?.checked_sub(1)?;
     let mut candidate = without_range(&recording.trace, span.start, span.end);

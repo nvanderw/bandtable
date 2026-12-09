@@ -17,7 +17,8 @@
 use core::fmt;
 
 use crate::config::Config;
-use crate::runner::{Failure, Property, evaluate, lowest_failure, recorded_failure, replay_files};
+use crate::regression::{recorded_failure, replay_files};
+use crate::runner::{Failure, Property, evaluate, lowest_failure};
 use crate::source::{Recording, Source};
 
 /// The most cases a check of every case accepts. A domain larger than this is sampled with

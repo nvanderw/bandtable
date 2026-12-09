@@ -15,8 +15,13 @@ const EDGE_ONE_IN: u64 = 8;
 enum Mode {
     /// Fresh random draws.
     Random(ChaCha8Rng),
-    /// Replay of a recorded sequence; once it runs out, draws return 0 (the simplest choice).
-    Replay { choices: Vec<u64>, cursor: usize },
+    /// Replay of a recorded sequence; once it runs out, draws return 0 (the simplest choice), or
+    /// fresh random draws if `then` is given (a mutant of the search, G.4).
+    Replay {
+        choices: Vec<u64>,
+        cursor: usize,
+        then: Option<ChaCha8Rng>,
+    },
 }
 
 /// The draws of one element of a list that [`Source::vec_of`] generated. Knowing them, the shrinker
@@ -75,7 +80,20 @@ impl Source {
     /// A source that replays `choices`, then returns zeros.
     #[must_use]
     pub const fn replay(choices: Vec<u64>) -> Self {
-        Self::with_mode(Mode::Replay { choices, cursor: 0 })
+        Self::with_mode(Mode::Replay {
+            choices,
+            cursor: 0,
+            then: None,
+        })
+    }
+
+    /// A source that replays `choices`, then draws at random from `rng`.
+    pub(crate) const fn continued(choices: Vec<u64>, rng: ChaCha8Rng) -> Self {
+        Self::with_mode(Mode::Replay {
+            choices,
+            cursor: 0,
+            then: Some(rng),
+        })
     }
 
     /// Consumes the source and returns what it drew.
@@ -108,7 +126,11 @@ impl Source {
         let value = match &mut self.mode {
             Mode::Random(rng) => random_draw(rng, bound, inner),
             // Shrinking may lower an earlier draw so that a later bound shrinks too.
-            Mode::Replay { choices, cursor } => take(choices, cursor).min(bound.saturating_sub(1)),
+            Mode::Replay { choices, cursor, then } => match (take(choices, cursor), then) {
+                (Some(recorded), _) => recorded.min(bound.saturating_sub(1)),
+                (None, Some(rng)) => random_draw(rng, bound, inner),
+                (None, None) => 0,
+            },
         };
         self.push(value, Some(bound))
     }
@@ -127,7 +149,11 @@ impl Source {
         }
         let value = match &mut self.mode {
             Mode::Random(rng) => rng.next_u64(),
-            Mode::Replay { choices, cursor } => take(choices, cursor),
+            Mode::Replay { choices, cursor, then } => match (take(choices, cursor), then) {
+                (Some(recorded), _) => recorded,
+                (None, Some(rng)) => rng.next_u64(),
+                (None, None) => 0,
+            },
         };
         self.push(value, None)
     }
@@ -213,9 +239,9 @@ impl Source {
     }
 }
 
-/// The recorded draw at `cursor`, or 0 (the simplest choice) once the record runs out.
-fn take(recorded: &[u64], cursor: &mut usize) -> u64 {
-    let value = recorded.get(*cursor).copied().unwrap_or(0);
+/// The recorded draw at `cursor`, or `None` once the record has run out.
+fn take(recorded: &[u64], cursor: &mut usize) -> Option<u64> {
+    let value = recorded.get(*cursor).copied();
     *cursor = cursor.saturating_add(1);
     value
 }
@@ -293,6 +319,20 @@ mod tests {
         let mut above = Source::random(ChaCha8Rng::from_seed(7));
         assert!((0..2000).all(|_| (5..=9).contains(&above.i64_in(5, 9))));
         assert_eq!(above.i64_in(5, 4), 5);
+    }
+
+    #[test]
+    fn a_continued_replay_draws_at_random_once_its_record_runs_out() {
+        let draws = |rng| {
+            let mut source = Source::continued(vec![3, 300], rng);
+            let drawn: Vec<u64> = (0..40).map(|_| source.below(100)).collect();
+            (drawn, source.any_u64())
+        };
+        let (first, unbounded) = draws(ChaCha8Rng::from_seed(8));
+        assert_eq!(first.get(..2), Some([3, 99].as_slice()), "replayed, and clamped to the bound");
+        assert!(first.iter().skip(2).any(|draw| *draw != 0));
+        assert_ne!(unbounded, 0);
+        assert_eq!(draws(ChaCha8Rng::from_seed(8)), (first, unbounded));
     }
 
     #[test]
