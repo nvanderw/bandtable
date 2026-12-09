@@ -1,4 +1,4 @@
-//! Band-limited wavetable storage, shape harmonic series, and crossfade descriptors.
+//! Band-limited wavetable storage and shape harmonic series.
 
 use alloc::vec::Vec;
 
@@ -91,38 +91,6 @@ pub struct Wavetables {
     kernel: Kernel,
 }
 
-/// The tables a stretch of audio is rendered from: the current set and, while a switch of kernel
-/// is crossfading, the set being left.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TableSet<'a> {
-    pub(crate) current: &'a Wavetables,
-    pub(crate) leaving: Option<Fade<'a>>,
-}
-
-/// A crossfade from an older set to the current one. The weight of the current set rises by
-/// `step` per sample and stops at 1.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Fade<'a> {
-    pub(crate) from: &'a Wavetables,
-    /// The weight of the current set at the next sample.
-    pub(crate) weight: f32,
-    pub(crate) step: f32,
-}
-
-impl Fade<'_> {
-    /// Moves to the next sample's weight.
-    pub(crate) fn advance(&mut self) {
-        self.weight = (self.weight + self.step).min(1.0);
-    }
-}
-
-impl<'a> From<&'a Wavetables> for TableSet<'a> {
-    /// A single set, with no crossfade.
-    fn from(current: &'a Wavetables) -> Self {
-        Self { current, leaving: None }
-    }
-}
-
 /// The highest harmonic of each table: `round(2^(k/3))`, so 1, 1, 2, 2, 3, 3, 4, 5, 6, 8 … 512.
 pub(super) fn harmonic_ladder() -> [u16; TABLE_COUNT] {
     let mut ladder = [1_u16; TABLE_COUNT];
@@ -211,12 +179,23 @@ impl Wavetables {
         if !self.is_built(family) {
             return &[];
         }
-        let storage = family
-            .extra_index()
-            .map_or(Some(&self.tables), |extra| self.families.get(extra));
         Self::table_range(frame, index)
-            .and_then(|range| storage.and_then(|samples| samples.get(range)))
+            .and_then(|range| self.storage(family).and_then(|samples| samples.get(range)))
             .unwrap_or(&[])
+    }
+
+    /// The samples of every frame of `family`.
+    fn storage(&self, family: WaveFamily) -> Option<&Vec<f32>> {
+        family
+            .extra_index()
+            .map_or(Some(&self.tables), |extra| self.families.get(extra))
+    }
+
+    /// The samples of every frame of `family`, to write.
+    fn storage_mut(&mut self, family: WaveFamily) -> Option<&mut Vec<f32>> {
+        family
+            .extra_index()
+            .map_or(Some(&mut self.tables), |extra| self.families.get_mut(extra))
     }
 
     /// The summation kernel these tables were built with.
@@ -243,10 +222,7 @@ impl Wavetables {
         let Some(range) = Self::table_range(frame, index) else {
             return;
         };
-        let storage = family
-            .extra_index()
-            .map_or(Some(&mut self.tables), |extra| self.families.get_mut(extra));
-        let Some(out) = storage.and_then(|samples| samples.get_mut(range)) else {
+        let Some(out) = self.storage_mut(family).and_then(|samples| samples.get_mut(range)) else {
             return;
         };
         let mut peak = 0.0_f32;
@@ -259,6 +235,21 @@ impl Wavetables {
             *last = guard;
         }
         self.levels.set((family, frame), index, (narrow(gain), peak));
+    }
+
+    /// Copies every table of frame `frame` of `family`, with their gains and ceilings, from `source`.
+    /// Returns `false` if either set has no storage for the frame.
+    pub(super) fn copy_frame(&mut self, source: &Self, (family, frame): (WaveFamily, usize)) -> bool {
+        let (Some(first), Some(last)) = (Self::table_range(frame, 0), Self::table_range(frame, TABLE_COUNT - 1)) else {
+            return false;
+        };
+        let range = first.start..last.end;
+        let from = source.storage(family).and_then(|samples| samples.get(range.clone()));
+        let (Some(from), Some(to)) = (from, self.storage_mut(family).and_then(|samples| samples.get_mut(range))) else {
+            return false;
+        };
+        to.copy_from_slice(from);
+        self.levels.copy_row(&source.levels, (family, frame))
     }
 
     /// Flat index range for table `index` of frame `frame`, or `None` if `index` is out of range.

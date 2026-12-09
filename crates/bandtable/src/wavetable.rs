@@ -28,6 +28,7 @@ mod leveling;
 mod levels;
 mod loudness;
 mod synthesis;
+mod table_set;
 mod tables;
 
 pub(crate) use builder::TableBuilder;
@@ -35,5 +36,5 @@ pub use families::WaveFamily;
 pub use kernel::Kernel;
 pub(crate) use leveling::WAVETABLE_MAKE_UP_DB;
 pub(crate) use levels::{Level, MIDDLE_C_HZ};
-pub(crate) use tables::{Fade, TableSet};
+pub(crate) use table_set::{Fade, TableSet};
 pub use tables::{MAX_HARMONIC, Shape, TABLE_COUNT, TABLE_SIZE, Wavetables};

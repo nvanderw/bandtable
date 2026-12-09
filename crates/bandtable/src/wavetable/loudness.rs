@@ -48,6 +48,32 @@ const LTQ: [f64; 20] = [
     30.0, 18.0, 12.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0,
 ];
 
+/// The factor of each critical band's core loudness, `0.0635 · 10^(0.025 · LTQ)`, as `libm` computes it
+/// (pinned bit for bit by a test): a constant, which cost a `pow` for each band at every step of the
+/// leveling's bisection when computed (plans/property-search.md, G.4).
+const BASE: [f64; 20] = [
+    0.357_086_741_495_871_7,
+    0.178_967_316_135_292_82,
+    0.126_699_157_000_523_87,
+    0.100_640_717_721_280_72,
+    0.095_010_964_161_996_53,
+    0.089_696_134_083_544_9,
+    0.084_678_610_942_371_07,
+    0.079_941_763_648_929_62,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+    0.075_469_891_442_250_68,
+];
+
 /// Correction of levels by the transmission through the outer ear, free field (dB).
 const A0: [f64; 20] = [
     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5, -1.6, -3.2, -5.4, -5.6, -4.0, -1.5, 2.0, 5.0, 12.0,
@@ -123,13 +149,13 @@ fn core_loudness(levels: &[f64; BANDS]) -> [f64; 21] {
     let low = low_critical_bands(levels);
     let critical_levels = low.iter().chain(levels.iter().skip(11));
     let mut core = [0.0; 21];
-    for (slot, (level, ((ltq, a0), dcb))) in core.iter_mut().zip(critical_levels.zip(LTQ.iter().zip(A0).zip(DCB))) {
+    let constants = LTQ.iter().zip(A0).zip(DCB).zip(BASE);
+    for (slot, (level, (((ltq, a0), dcb), base))) in core.iter_mut().zip(critical_levels.zip(constants)) {
         let level = level - a0;
         if level <= *ltq {
             continue;
         }
         let excess = pow(10.0, (level - dcb - ltq) / 10.0);
-        let base = 0.0635 * pow(10.0, 0.025 * ltq);
         *slot = (base * (pow(0.75 + 0.25 * excess, 0.25) - 1.0)).max(0.0);
     }
     if let Some(first) = core.first_mut() {
@@ -244,6 +270,13 @@ mod tests {
         let mut levels = [-100.0; BANDS];
         levels[band] = level;
         levels
+    }
+
+    #[test]
+    fn each_base_is_the_standard_s_formula_bit_for_bit() {
+        for (base, ltq) in BASE.iter().zip(LTQ) {
+            assert_eq!(base.to_bits(), (0.0635 * pow(10.0, 0.025 * ltq)).to_bits(), "{ltq}");
+        }
     }
 
     #[test]

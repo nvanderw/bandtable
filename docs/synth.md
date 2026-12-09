@@ -172,11 +172,13 @@ The rules for `mt-synth` and everything on the audio render path.
   sone) to within 0.001. Each table has a *gain*, kept beside its samples: its harmonics at the note it serves (its
   *reference note*, the geometric middle of its range at a reference rate of 48 kHz) are summed into one-third-octave bands at
   a listening level where a full-scale sine is 70 dB SPL, and the gain that gives it the loudness of a full-scale sine at that
-  note is found by bisection. The gain never takes a table above a peak of 1, so the sine (gain exactly 1) is the loudest any
-  table can be and the brighter shapes come down, by about 14 dB for a saw at middle C and more in the bass, where a sine is
-  barely audible (but see the bass floor below); at the top a table with few harmonics may stay a little quieter. A table
-  played above 12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics all lie past it), have a
-  gain of 1.
+  note is found by bisection, halving −60 to 80 dB 24 times. Loudness rises strictly with gain, so a few secant steps toward
+  the root first decide most of the steps without measuring them: about six loudness measurements in place of 24, and the same
+  gain to the last bit (plans/property-search.md, G.4). The gain never takes a table above a peak of 1, so the sine (gain
+  exactly 1) is the loudest any table can be and the brighter shapes come down, by about 14 dB for a saw at middle C and more
+  in the bass, where a sine is barely audible (but see the bass floor below); at the top a table with few harmonics may stay a
+  little quieter. A table played above 12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics
+  all lie past it), have a gain of 1.
 
   A voice reads its shapes with their gains **at its own pitch**, interpolated in log frequency between the reference notes
   on either side and followed every four samples, so its level is smooth as the pitch glides or wavers. A gain in the
@@ -206,15 +208,21 @@ The rules for `mt-synth` and everything on the audio render path.
   whose imaginary part is the sine series. The transform is linear, so this is the same table as summing the sines (a test
   holds it within 1e-9 for random spectra and every kernel; the tables, within 1e-6 of the old sum), crossfading two tables
   of one highest harmonic is exactly the table of the interpolated spectrum, and every spectrum shares the phase of a sine
-  series. A table costs about 36 µs and its loudness search about 90 µs; the whole build, 112 tables, about 14 ms for every
-  kernel.
+  series. A table's bins all lie below a power of two, so after the bit reversal each is followed by zeros, and the
+  transform's first stages, which would only copy it across them, are skipped: a table of 8 harmonics takes 4 of the 12
+  stages. A frame's coefficients are taken once for its 28 tables. Before these savings (G.4) a table cost about 36 µs and
+  its loudness search about 90 µs, and the whole build, 112 tables, about 14 ms for every kernel; in the debug build of the
+  tests, building every table of every kernel and family went from 0.53 s to 0.19 s, the samples and gains bit for bit
+  the same.
 
-  The kernel is global, not per voice. Dirichlet is the default: the plain truncated sum, which its tables match to within
-  a millionth. Another kernel is built in the spare table set a few rows per render call
-  (`BUILD_ROWS_PER_RENDER`, a row being one table's transform or its scaling: 224 rows, about 0.15 s at 48 kHz), then the
-  voices crossfade to it over 5 ms; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C
-  ABI sets it by number (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels
-  to `web/src/generated/synth_params.ts`.
+  The kernel is global, not per voice. Dirichlet is the default: the plain truncated sum, which its tables match to within a
+  millionth. Another kernel is built in the spare table set a few rows per render call (`BUILD_ROWS_PER_RENDER`, a row being
+  one table's transform or its scaling: 224 rows, about 0.15 s at 48 kHz), then the voices crossfade to it over 5 ms. A wave
+  family asked for is built the same way, as a switch to the same kernel with the family added; every frame the tables in use
+  already hold for that kernel (the classic shapes, the families built before) is copied in one row instead of built, so only
+  the new family is built; the build allocates nothing, because the scratch area is allocated in `Synth::new`. The C ABI sets
+  it by number (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels to
+  `web/src/generated/synth_params.ts`.
 
 - **The download sounds like the page.** The page's WAV link carries one `sound=` parameter (unpadded base64url of JSON, by
   setting name; `crates/mt-server/src/routes/sound.rs`), written from everything the transport has sent to the synth: the

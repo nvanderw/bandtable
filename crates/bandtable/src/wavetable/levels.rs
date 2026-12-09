@@ -111,6 +111,23 @@ impl Levels {
         }
     }
 
+    /// Copies the gains and ceilings of frame `frame` of `family` from `source`. Returns `false`,
+    /// copying nothing, if either has no row for it.
+    pub(super) fn copy_row(&mut self, source: &Self, (family, frame): (WaveFamily, usize)) -> bool {
+        let Some(row) = source.row(family, frame).copied() else {
+            return false;
+        };
+        let slot = family.extra_index().map_or_else(
+            || self.classic.get_mut(frame),
+            |extra| self.families.get_mut(extra).and_then(|rows| rows.get_mut(frame)),
+        );
+        let Some(slot) = slot else {
+            return false;
+        };
+        *slot = row;
+        true
+    }
+
     fn row(&self, family: WaveFamily, frame: usize) -> Option<&Row> {
         family.extra_index().map_or_else(
             || self.classic.get(frame),

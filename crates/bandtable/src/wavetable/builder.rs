@@ -21,7 +21,7 @@ use super::leveling::{reference_notes_hz, table_gain};
 use super::synthesis::Synthesis;
 #[cfg(test)]
 use super::tables::Shape;
-use super::tables::{TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
+use super::tables::{MAX_HARMONIC, TABLE_COUNT, TABLE_SIZE, Wavetables, harmonic_ladder};
 
 /// Where a build is within one shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,6 +43,10 @@ pub(crate) struct TableBuilder {
     notes: [f64; TABLE_COUNT],
     /// One shape's tables as `f64`, before scaling: `TABLE_COUNT × TABLE_SIZE`.
     scratch: Vec<f64>,
+    /// The frame's coefficient of each harmonic, `0..=MAX_HARMONIC`: taken once, by its first table's
+    /// transform, for the frame's 28 transforms and the leveling of each (a sync frame's cost a sine and a
+    /// cosine for each piece of the cycle).
+    coefficients: Vec<(f64, f64)>,
     synthesis: Synthesis,
     /// Which on-demand families to build, after the classic shapes (which are always built).
     wanted: [bool; 3],
@@ -66,6 +70,7 @@ impl TableBuilder {
             highest: harmonic_ladder(),
             notes: reference_notes_hz(&harmonic_ladder()),
             scratch: alloc::vec![0.0; TABLE_COUNT * TABLE_SIZE],
+            coefficients: alloc::vec![(0.0, 0.0); usize::from(MAX_HARMONIC) + 1],
             synthesis: Synthesis::new(),
             wanted: [false; 3],
             job: 0,
@@ -116,9 +121,18 @@ impl TableBuilder {
     /// Does at most `rows` rows of work into `target`. Returns `true` once every table is
     /// written (and then stamps `target` with the kernel); further calls do nothing.
     pub(crate) fn step(&mut self, target: &mut Wavetables, rows: usize) -> bool {
+        self.step_from(target, None, rows)
+    }
+
+    /// As [`Self::step`], but a frame that `source`, a finished set, holds built with the same kernel
+    /// is copied from it in one row instead of being built: when a family is added to the tables in
+    /// use, only the new family is built. The copy is what a build would write, bit for bit, because a
+    /// frame's build depends only on the kernel and the frame.
+    pub(crate) fn step_from(&mut self, target: &mut Wavetables, source: Option<&Wavetables>, rows: usize) -> bool {
+        let source = source.filter(|source| source.kernel() == self.kernel);
         let mut left = rows;
         while left > 0 && !self.is_done() {
-            if self.advance(target) {
+            if self.copied(target, source) || self.advance(target) {
                 left = left.saturating_sub(1);
                 self.rows = self.rows.saturating_add(1);
             }
@@ -144,6 +158,19 @@ impl TableBuilder {
             left = left.saturating_sub(family.frames());
         }
         None
+    }
+
+    /// At the start of a frame that `source` holds built, copies it whole into `target` and moves to
+    /// the next. Returns `true` if it did (a row).
+    fn copied(&mut self, target: &mut Wavetables, source: Option<&Wavetables>) -> bool {
+        let (Phase::Start, Some(source), Some(at)) = (self.phase, source, self.current()) else {
+            return false;
+        };
+        if !source.is_built(at.0) || !target.copy_frame(source, at) {
+            return false;
+        }
+        self.job = self.job.saturating_add(1);
+        true
     }
 
     /// Does the next piece of work. Returns `true` if it cost a row; starting a shape costs none,
@@ -181,9 +208,15 @@ impl TableBuilder {
         let Some((family, frame)) = self.current() else {
             return false;
         };
+        if self.table == 0 {
+            for (harmonic, slot) in (1..).zip(self.coefficients.iter_mut().skip(1)) {
+                *slot = family.coefficient(frame, harmonic);
+            }
+        }
         if let Some(slot) = table_of(&mut self.scratch, self.table) {
-            self.synthesis
-                .table(|harmonic| family.coefficient(frame, harmonic), (self.kernel, highest), slot);
+            let coefficients = &self.coefficients;
+            let coefficient = |harmonic: u16| coefficients.get(usize::from(harmonic)).copied().unwrap_or((0.0, 0.0));
+            self.synthesis.table(coefficient, (self.kernel, highest), slot);
             self.peak = peak_of(slot, self.peak);
         }
         self.table = self.table.saturating_add(1);
@@ -205,7 +238,7 @@ impl TableBuilder {
         let Some(source) = self.scratch.get(from..from.saturating_add(TABLE_SIZE)) else {
             return;
         };
-        let (Some((family, frame)), Some(highest), Some(note)) = (
+        let (Some(at), Some(highest), Some(note)) = (
             self.current(),
             self.highest.get(self.table).copied(),
             self.notes.get(self.table).copied(),
@@ -213,12 +246,12 @@ impl TableBuilder {
             return;
         };
         let power = |harmonic: u16| {
-            let (sine, cosine) = family.coefficient(frame, harmonic);
+            let (sine, cosine) = self.coefficients.get(usize::from(harmonic)).copied().unwrap_or((0.0, 0.0));
             let weight = self.kernel.weight(harmonic, highest) * shape_scale;
             (sine * sine + cosine * cosine) * weight * weight / 2.0
         };
         let gain = table_gain(power, (highest, note), peak_of(source, 0.0) * shape_scale);
-        target.write_scaled_table((family, frame), self.table, source, (shape_scale, gain));
+        target.write_scaled_table(at, self.table, source, (shape_scale, gain));
     }
 }
 

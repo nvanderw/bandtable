@@ -11,6 +11,7 @@
 #[cfg(test)]
 mod tests {
     use core::f64::consts::PI;
+    use std::sync::OnceLock;
 
     use mt_synth::{
         AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PRESETS, PatchId, SlotConfig, Source, Synth, SynthConfig,
@@ -78,20 +79,29 @@ mod tests {
         out.split_off(SETTLE)
     }
 
-    /// Magnitudes of bins `0..LENGTH / 2` of the Blackman–Harris-windowed signal.
+    /// The 4-term Blackman–Harris window over `LENGTH` samples, computed once for every spectrum.
+    fn window() -> &'static [f64] {
+        static WINDOW: OnceLock<Vec<f64>> = OnceLock::new();
+        WINDOW.get_or_init(|| {
+            (0..LENGTH)
+                .map(|index| {
+                    let x = 2.0 * PI * real(index) / real(LENGTH);
+                    [(0.358_75, 0.0), (-0.488_29, 1.0), (0.141_28, 2.0), (-0.011_68, 3.0)]
+                        .iter()
+                        .map(|(coefficient, order)| coefficient * (order * x).cos())
+                        .sum::<f64>()
+                })
+                .collect()
+        })
+    }
+
+    /// Magnitudes of bins `0..LENGTH / 2` of the Blackman–Harris-windowed signal (`LENGTH` samples).
     fn spectrum(samples: &[f32]) -> Vec<f64> {
-        let size = real(samples.len());
+        assert_eq!(samples.len(), LENGTH);
         let mut buffer: Vec<Complex<f64>> = samples
             .iter()
-            .enumerate()
-            .map(|(index, sample)| {
-                let x = 2.0 * PI * real(index) / size;
-                let window = [(0.358_75, 0.0), (-0.488_29, 1.0), (0.141_28, 2.0), (-0.011_68, 3.0)]
-                    .iter()
-                    .map(|(coefficient, order)| coefficient * (order * x).cos())
-                    .sum::<f64>();
-                Complex::new(f64::from(*sample) * window, 0.0)
-            })
+            .zip(window())
+            .map(|(sample, window)| Complex::new(f64::from(*sample) * window, 0.0))
             .collect();
         FftPlanner::<f64>::new().plan_fft_forward(buffer.len()).process(&mut buffer);
         buffer.iter().take(samples.len().div_euclid(2)).map(|c| c.norm()).collect()

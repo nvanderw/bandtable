@@ -31,7 +31,8 @@ use crate::cast::index_to_f64;
 const REVERSE_SHIFT: u32 = usize::BITS - TABLE_SIZE.trailing_zeros();
 
 /// The scratch of the transform: the real and imaginary parts of the bins, and the twiddle factors
-/// `e^{i2π·k/N}` for `k` below `N/2`.
+/// `e^{i2π·k/N}` for `k` below `N/2`, laid out stage by stage: a block of length `2h` takes the `h`
+/// factors from `h − 1` on, `e^{i2π·j/(2h)}` for `j` below `h`, so its butterflies read them in order.
 #[derive(Debug)]
 pub(super) struct Synthesis {
     real: Vec<f64>,
@@ -44,8 +45,12 @@ impl Synthesis {
     /// The scratch and the twiddle factors. This allocates; nothing after it does.
     pub(super) fn new() -> Self {
         let twiddle = |function: fn(f64) -> f64| -> Vec<f64> {
-            (0..TABLE_SIZE >> 1)
+            let factors: Vec<f64> = (0..TABLE_SIZE >> 1)
                 .map(|bin| function(2.0 * core::f64::consts::PI * index_to_f64(bin) / index_to_f64(TABLE_SIZE)))
+                .collect();
+            let halves = core::iter::successors(Some(1_usize), |half| Some(half << 1)).take_while(|half| *half < TABLE_SIZE);
+            halves
+                .flat_map(|half| factors.iter().step_by(TABLE_SIZE.div_euclid(half << 1)).take(half).copied())
                 .collect()
         };
         Self {
@@ -66,20 +71,26 @@ impl Synthesis {
         (kernel, highest): (Kernel, u16),
         out: &mut [f64],
     ) {
+        let top = highest.min(MAX_HARMONIC);
+        // Every bin is below `span`, so after the bit reversal each one starts a run of `run` slots
+        // whose others are zero, and the first stages only copy it across its run: it is written
+        // there at once, and the transform starts at the first stage that adds (V.4; the run of a
+        // table of 8 harmonics is 256, so it takes 4 stages of 12).
+        let span = usize::from(top).saturating_add(1).next_power_of_two();
+        let run = TABLE_SIZE >> span.trailing_zeros();
         self.real.fill(0.0);
         self.imaginary.fill(0.0);
-        for harmonic in 1..=highest.min(MAX_HARMONIC) {
+        for harmonic in 1..=top {
             let weight = kernel.weight(harmonic, highest);
             let (sine, cosine) = coefficient(harmonic);
-            if let (Some(real), Some(imaginary)) = (
-                self.real.get_mut(usize::from(harmonic)),
-                self.imaginary.get_mut(usize::from(harmonic)),
-            ) {
-                *real = sine * weight;
-                *imaginary = cosine * weight;
+            let at = reversed(usize::from(harmonic));
+            let slots = at..at.saturating_add(run);
+            if let (Some(real), Some(imaginary)) = (self.real.get_mut(slots.clone()), self.imaginary.get_mut(slots)) {
+                real.fill(sine * weight);
+                imaginary.fill(cosine * weight);
             }
         }
-        self.transform();
+        self.stages(run << 1);
         for (slot, value) in out.iter_mut().zip(&self.imaginary) {
             *slot = *value;
         }
@@ -105,35 +116,50 @@ impl Synthesis {
 
     /// The inverse DFT of the bins, in place: `Σ c[k]·e^{+i2π·k·n/N}`. A radix-2 decimation in
     /// time over a bit-reversed array.
+    #[cfg(test)]
     fn transform(&mut self) {
         for index in 0..TABLE_SIZE {
-            let reversed = index.reverse_bits() >> REVERSE_SHIFT;
+            let reversed = reversed(index);
             if reversed > index {
                 self.real.swap(index, reversed);
                 self.imaginary.swap(index, reversed);
             }
         }
-        let (mut length, mut stride) = (2_usize, TABLE_SIZE >> 1);
+        self.stages(2);
+    }
+
+    /// The stages of the transform from blocks of `length` (a power of two) up, over the bit-reversed
+    /// array.
+    fn stages(&mut self, mut length: usize) {
         while length <= TABLE_SIZE {
+            let half = length >> 1;
+            let factors = half.saturating_sub(1)..length.saturating_sub(1);
+            let (Some(cosines), Some(sines)) = (self.cosines.get(factors.clone()), self.sines.get(factors)) else {
+                return;
+            };
             for (real, imaginary) in self
                 .real
                 .chunks_exact_mut(length)
                 .zip(self.imaginary.chunks_exact_mut(length))
             {
-                combine((real, imaginary), (&self.cosines, &self.sines), stride);
+                combine((real, imaginary), (cosines, sines));
             }
             length <<= 1;
-            stride >>= 1;
         }
     }
 }
 
+/// `index` (below [`TABLE_SIZE`]) with its bits reversed.
+const fn reversed(index: usize) -> usize {
+    index.reverse_bits() >> REVERSE_SHIFT
+}
+
 /// Joins the two halves of a block, each already a transform of its own, into the transform of the
-/// block: the butterflies of one stage. `stride` steps the twiddle factors for this block's length.
-fn combine((real, imaginary): (&mut [f64], &mut [f64]), (cosines, sines): (&[f64], &[f64]), stride: usize) {
+/// block: the butterflies of one stage, with this block length's twiddle factors.
+fn combine((real, imaginary): (&mut [f64], &mut [f64]), (cosines, sines): (&[f64], &[f64])) {
     let half = real.len() >> 1;
     let ((real_low, real_high), (imaginary_low, imaginary_high)) = (real.split_at_mut(half), imaginary.split_at_mut(half));
-    let twiddles = cosines.iter().step_by(stride).zip(sines.iter().step_by(stride));
+    let twiddles = cosines.iter().zip(sines);
     let pairs = real_low
         .iter_mut()
         .zip(real_high.iter_mut())
@@ -199,6 +225,44 @@ mod tests {
                 Synthesis::new().table(|harmonic| (amplitude(harmonic), 0.0), (kernel, highest), &mut out);
                 let expected = summed(&amplitude, kernel, highest);
                 out.iter().zip(&expected).all(|(a, b)| (a - b).abs() < 1e-9)
+            }
+        );
+    }
+
+    /// The table by the full transform: every bin in place, every stage run.
+    fn transformed(coefficient: &impl Fn(u16) -> (f64, f64), kernel: Kernel, highest: u16) -> Vec<f64> {
+        let mut synthesis = Synthesis::new();
+        for harmonic in 1..=highest.min(MAX_HARMONIC) {
+            let weight = kernel.weight(harmonic, highest);
+            let (sine, cosine) = coefficient(harmonic);
+            synthesis.real[usize::from(harmonic)] = sine * weight;
+            synthesis.imaginary[usize::from(harmonic)] = cosine * weight;
+        }
+        synthesis.transform();
+        synthesis.imaginary
+    }
+
+    /// The pruned transform skips only stages that copy, so it adds the same numbers in the same order.
+    /// Compared as numbers: a bin of exactly −0.0 may come out as +0.0 in one transform and −0.0 in the other.
+    #[test]
+    fn the_pruned_transform_equals_the_full_transform_exactly() {
+        mt_proptest::check!(
+            "synthesis_pruned_is_full",
+            |source| (
+                source.vec_of(0, 520, |s| (
+                    f64::from(s.i32_in(-1000, 1000)) / 1000.0,
+                    f64::from(s.i32_in(-1000, 1000)) / 1000.0
+                )),
+                source.usize_in(0, Kernel::ALL.len() - 1),
+                source.usize_in(0, usize::from(MAX_HARMONIC) + 8),
+            ),
+            |(list, kernel, highest)| {
+                let kernel = Kernel::ALL[*kernel];
+                let highest = u16::try_from(*highest).unwrap();
+                let coefficient = |h: u16| list.get(usize::from(h).wrapping_sub(1)).copied().unwrap_or((0.0, 0.0));
+                let mut out = alloc::vec![0.0; TABLE_SIZE];
+                Synthesis::new().table(coefficient, (kernel, highest), &mut out);
+                out == transformed(&coefficient, kernel, highest)
             }
         );
     }

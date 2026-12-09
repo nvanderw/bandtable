@@ -126,7 +126,10 @@ impl KernelSwitch {
         if self.builder.kernel() != self.requested || self.builder.wanted() != self.wanted {
             self.builder.restart(self.requested, self.wanted);
         }
-        if self.builder.step(&mut self.spare, BUILD_ROWS_PER_RENDER) {
+        if self
+            .builder
+            .step_from(&mut self.spare, Some(&self.tables), BUILD_ROWS_PER_RENDER)
+        {
             self.switch = Switch::Fading { frames: 0 };
         }
     }
@@ -186,6 +189,7 @@ impl KernelSwitch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wavetable::TABLE_COUNT;
 
     const RATE: f32 = 8_000.0;
 
@@ -235,15 +239,49 @@ mod tests {
             blocks += 1;
             assert!(blocks < 2_000, "never finished");
         }
-        // 4 + 15 frames of 28 tables, each a transform and a scaling, 4 rows to a call.
-        assert!((260..=290).contains(&blocks), "{blocks} blocks");
+        // The 4 classic frames copied from the tables in use, a row each, and 15 frames of 28 tables
+        // built, each a transform and a scaling: 844 rows, 4 to a call.
+        assert!((205..=225).contains(&blocks), "{blocks} blocks");
         assert_eq!(switch.active(), Kernel::Dirichlet);
+        let eager = Wavetables::new(Kernel::Dirichlet);
+        assert!(switch.tables().same_samples(&eager), "the copied classic frames are as built");
+        let mut built = Wavetables::empty(Kernel::Dirichlet);
+        built.allocate(WaveFamily::Sync);
+        let mut builder = TableBuilder::new(Kernel::Dirichlet);
+        builder.restart(Kernel::Dirichlet, [true, false, false]);
+        builder.finish(&mut built);
+        same_as_built(switch.tables(), &built, WaveFamily::Sync);
         // Asked for again, and the others untouched: nothing more to build.
         switch.require(WaveFamily::Sync);
         assert!(!switch.tables().is_built(WaveFamily::Formant));
         let rows = switch.builder.rows();
         step_block(&mut switch, 128);
         assert_eq!(switch.builder.rows(), rows);
+        // A second family copies the first from the tables in use, gains and all.
+        switch.require(WaveFamily::Formant);
+        while !switch.tables().is_built(WaveFamily::Formant) {
+            step_block(&mut switch, 128);
+            blocks += 1;
+            assert!(blocks < 4_000, "never finished");
+        }
+        assert!(switch.tables().same_samples(&eager));
+        same_as_built(switch.tables(), &built, WaveFamily::Sync);
+    }
+
+    /// Asserts that every table of `family` in `tables`, and its gain, is `built`'s to the bit.
+    fn same_as_built(tables: &Wavetables, built: &Wavetables, family: WaveFamily) {
+        for (frame, index) in (0..family.frames()).flat_map(|frame| (0..TABLE_COUNT).map(move |index| (frame, index))) {
+            let (left, right) = (
+                tables.frame_table(family, frame, index),
+                built.frame_table(family, frame, index),
+            );
+            assert!(
+                left.iter().zip(right).all(|(l, r)| l.to_bits() == r.to_bits()),
+                "{frame} {index}"
+            );
+            let gain = |set: &Wavetables| set.levels().stored((family, frame), index).to_bits();
+            assert_eq!(gain(tables), gain(built), "gain {frame} {index}");
+        }
     }
 
     #[test]
