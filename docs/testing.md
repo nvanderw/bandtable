@@ -113,6 +113,9 @@ Rules:
   `cargo xtask e2e`; `MT_E2E_SEEDS` (`7`, `1-30`, `7,12,20-25`) chooses others, and a single seed reproduces a failure. A new
   invariant is worth adding when a bug is found this way: it should fail a seed first.
 - **A test fails on any page error, console error or failed request** it does not expect (`watchProblems` in `e2e/player.ts`).
+- **Tests run in parallel**, on half the machine's cores, in any order (`fullyParallel`). Each has its own browser context and
+  the server only reads, so a test must never depend on another's state. When a failure looks like contention, set `workers`
+  to `1` in `web/playwright.config.ts` and run `cargo xtask e2e` again.
 - Listening is not automated: a step that changes the sound still lists a check by ear for a person.
 
 ## Test speed
