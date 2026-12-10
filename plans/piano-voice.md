@@ -64,7 +64,7 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
 
 ## How to work through this plan
 
-- One branch and one `cargo xtask check`-green commit per step ([docs/git-workflow.md](../docs/git-workflow.md)). The commit
+- One `cargo xtask check`-green commit on `main` per step ([docs/git-workflow.md](../docs/git-workflow.md)). The commit
   ticks the step's boxes and updates this status line and [plans/README.md](README.md).
 - **Dependencies.** Only `rustfft`, already approved as a math library (docs/dependencies.md), in the fitting code; and in
   `mt-synth` only if it builds under `no_std` + `alloc`, else a radix-2 real inverse FFT of our own (V.4). The audio file
