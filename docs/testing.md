@@ -110,9 +110,8 @@ Rules:
   the plan is unit tested) and polls the page's invariants after each: no page error, a playhead inside the piece, the Play
   button's label agreeing with the transport, a loop inside the piece, a title and attribution shown, and a silent meter when
   stopped or when every voice is muted. A failure prints its seed and the actions so far. A fixed set of seeds runs in
-  `cargo xtask e2e`; `MT_E2E_SEEDS` (`7`, `1-30`, `7,12,20-25`) chooses others, and a single seed reproduces a failure (under
-  WSL2 add `WSLENV=MT_E2E_SEEDS/u`, so the variable reaches the Windows side). A new invariant is worth adding when a bug is
-  found this way: it should fail a seed first.
+  `cargo xtask e2e`; `MT_E2E_SEEDS` (`7`, `1-30`, `7,12,20-25`) chooses others, and a single seed reproduces a failure. A new
+  invariant is worth adding when a bug is found this way: it should fail a seed first.
 - **A test fails on any page error, console error or failed request** it does not expect (`watchProblems` in `e2e/player.ts`).
 - Listening is not automated: a step that changes the sound still lists a check by ear for a person.
 
@@ -134,7 +133,7 @@ after, and G.4 brought them to 4.07 s with its search, by making the code under 
   rebuild after an edit of `mt-core` as fast either way). Optimization does not change a float result in Rust, and debug
   assertions and overflow checks stay on. The price: a debugger shows fewer of their variables.
 - **Profile before cutting anything.** When the run grows, find where the time goes and make that cheaper, not the
-  coverage smaller. Under WSL2, `perf` (`linux-tools-generic`, run as root) on a test binary built with
+  coverage smaller. On Linux (including WSL2), `perf` (`linux-tools-generic`, run as root) on a test binary built with
   `RUSTFLAGS="-C force-frame-pointers=yes"` into a separate target directory gives whole call stacks with
   `perf record --call-graph fp`; DWARF stacks come out cut short. G.4 found this way that a family build rebuilt the tables
   already in use, that a loudness bisection measured 24 points where 6 decide it, and that the arch check waited on one
