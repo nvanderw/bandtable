@@ -14,7 +14,7 @@ doctest = false
 libm = { workspace = true }
 
 [dev-dependencies]
-mt-proptest = { path = "../mt-proptest" }
+mt-proptest = { path = "../bandtable-proptest" }
 rustfft = { workspace = true }
 
 [lints]

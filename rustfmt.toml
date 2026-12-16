@@ -1,0 +1,4 @@
+edition = "2024"
+max_width = 127
+newline_style = "Unix"
+style_edition = "2024"

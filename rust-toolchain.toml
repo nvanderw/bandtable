@@ -1,0 +1,8 @@
+# Pinned to an exact release, not `stable`. The workspace denies whole clippy groups (pedantic,
+# nursery, cargo), so every new release can add lints that fail a commit that passed before. A pin
+# keeps every commit on `main` re-checkable. Upgrading is its own commit, `toolchain: bump to X`,
+# which also fixes whatever the new lints find and updates `rust-version` in Cargo.toml.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

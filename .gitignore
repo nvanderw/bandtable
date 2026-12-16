@@ -1,0 +1,29 @@
+# Rust build output
+/target/
+
+# Coverage and mutation-testing output
+*.profraw
+*.profdata
+/mutants.out*/
+
+# The package and its Node tools
+node_modules/
+*.tsbuildinfo
+web/dist/
+# The WASM module, built by `cargo xtask wasm` (never committed)
+web/public/*.wasm
+
+# Secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# Editor and OS cruft
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Note: the property-test harness's regression files (shrunk failing cases) are committed on
+# purpose, and must never be ignored here (docs/testing.md).

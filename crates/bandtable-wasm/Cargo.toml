@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
-mt-synth = { path = "../mt-synth" }
+mt-synth = { path = "../bandtable" }
 
 [lints]
 workspace = true
