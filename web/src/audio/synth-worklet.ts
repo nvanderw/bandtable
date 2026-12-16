@@ -96,4 +96,4 @@ class SynthProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("mt-synth", SynthProcessor);
+registerProcessor("bandtable", SynthProcessor);

@@ -239,7 +239,7 @@ export class Transport {
     const module = await synthModule(this.options.moduleUrl);
     await context.audioWorklet.addModule(this.options.workletUrl);
     const processorOptions: SynthProcessorOptions = { module, sampleRate: context.sampleRate };
-    const node = new AudioWorkletNode(context, "mt-synth", {
+    const node = new AudioWorkletNode(context, "bandtable", {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
