@@ -6,9 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { KERNELS, PATCH_PARAMS } from "../generated/synth_params.ts";
-import { type PlaybackView } from "../generated/wire.ts";
-import { playbackNote } from "../testing/wire.api.ts";
+import { KERNELS, PATCH_PARAMS, type SynthNote } from "../generated/synth_params.ts";
+import { synthNote } from "./notes.api.ts";
 import { Player } from "./player.ts";
 import { RENDER_QUANTUM, SynthEngine } from "./synth-engine.ts";
 
@@ -27,8 +26,8 @@ const PARAM_PAN = param("pan");
 const WASM = new URL("../../public/mt_synth.wasm", import.meta.url);
 const built = existsSync(WASM);
 
-function note(key: number, start: number, end: number, frequency: number, patch = 0): PlaybackView {
-  return playbackNote({
+function note(key: number, start: number, end: number, frequency: number, patch = 0): SynthNote {
+  return synthNote({
     key,
     startSeconds: start,
     endSeconds: end,
@@ -195,7 +194,7 @@ describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
   it("plays a piece far longer than the synth’s queue, because it schedules a window at a time", () => {
     const synth = engine();
     // 20,000 notes, five times the queue's 4,096 notes: all of them would not fit at once.
-    const notes: PlaybackView[] = [];
+    const notes: SynthNote[] = [];
     for (let key = 0; key < 20_000; key += 1) {
       notes.push(note(key, key * 0.005, key * 0.005 + 0.004, 440));
     }

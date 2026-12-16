@@ -58,6 +58,27 @@ export interface Preset {
 /** The C ABI version the page speaks (`mt_synth_wasm::engine::ABI_VERSION`). */
 export const SYNTH_ABI_VERSION = 15;
 
+/** A note to play (`synth_schedule`; `mt_synth_wasm::engine::NoteRequest`), in seconds of the piece. */
+export interface SynthNote {
+  /** The note's identity; a unison is two notes with two keys. */
+  readonly key: number;
+  readonly start_seconds: number;
+  /** When it is released. */
+  readonly end_seconds: number;
+  readonly frequency_hz: number;
+  /** Its loudness, 0 to 1. */
+  readonly velocity: number;
+  /** The patch it plays with, below `PATCH_COUNT`. */
+  readonly patch: number;
+}
+
+/** A change of tempo (`synth_schedule_tempo`): the delay's note values follow it. */
+export interface TempoChange {
+  readonly start_seconds: number;
+  /** How long a quarter note lasts from then on. */
+  readonly seconds_per_quarter: number;
+}
+
 /** How many patches the synth has. */
 export const PATCH_COUNT = 16;
 

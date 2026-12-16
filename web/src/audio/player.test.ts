@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { type PlaybackView } from "../generated/wire.ts";
+import { type SynthNote } from "../generated/synth_params.ts";
 import { check } from "../testing/seeded.ts";
-import { playbackNote, tempoChange } from "../testing/wire.api.ts";
+import { synthNote, tempoChange } from "./notes.api.ts";
 import { Player, WINDOW_SECONDS, type Synth } from "./player.ts";
 
 /** A synth that records what it was given, with each time made absolute (seconds of the piece). */
@@ -12,7 +12,7 @@ class Recorder implements Synth {
   public stops = 0;
   public refuseAfter = Infinity;
 
-  public schedule(event: PlaybackView, startSeconds: number, endSeconds: number): boolean {
+  public schedule(event: SynthNote, startSeconds: number, endSeconds: number): boolean {
     if (this.scheduled.length >= this.refuseAfter) {
       return false;
     }
@@ -43,8 +43,8 @@ class Recorder implements Synth {
 
 const RATE = 1000;
 
-function note(key: number, start: number, end: number): PlaybackView {
-  return playbackNote({ key, startSeconds: start, endSeconds: end });
+function note(key: number, start: number, end: number): SynthNote {
+  return synthNote({ key, startSeconds: start, endSeconds: end });
 }
 
 /** Renders blocks of the given sizes, keeping the recorder's clock in step with the player's. */
@@ -60,7 +60,7 @@ describe("the player", () => {
     check(
       200,
       random => {
-        const list: PlaybackView[] = [];
+        const list: SynthNote[] = [];
         const count = random.integer(0, 60);
         for (let key = 0; key < count; key += 1) {
           const start = random.integer(0, 200) / 10;

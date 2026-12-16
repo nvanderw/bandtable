@@ -5,7 +5,7 @@
 // Plain TypeScript with no browser API: the worklet owns one, and Node tests drive one over the
 // real WASM module or over a fake synth.
 
-import { type PlaybackView, type TempoView } from "../generated/wire.ts";
+import { type SynthNote, type TempoChange } from "../generated/synth_params.ts";
 import { Schedule } from "./schedule.ts";
 
 /** How far ahead of the render position notes are handed to the synth, in seconds. */
@@ -14,7 +14,7 @@ export const WINDOW_SECONDS = 4;
 /** What the player needs of the synth (`SynthEngine`, or a fake in tests). */
 export interface Synth {
   /** Schedules a note relative to the next sample; false if refused. */
-  schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean;
+  schedule(note: SynthNote, startSeconds: number, endSeconds: number): boolean;
   /** Schedules a tempo change relative to the next sample; false if refused. */
   scheduleTempo(startSeconds: number, secondsPerQuarter: number): boolean;
   /** Stops every voice and drops every waiting event. */
@@ -26,11 +26,11 @@ export interface Synth {
 export class Player {
   private readonly synth: Synth;
   private readonly sampleRate: number;
-  private schedule: Schedule<PlaybackView> | undefined;
+  private schedule: Schedule<SynthNote> | undefined;
   private offset = 0;
   private frames = 0;
   private refusedCount = 0;
-  private tempos: readonly TempoView[] = [];
+  private tempos: readonly TempoChange[] = [];
   private nextTempo = 0;
 
   constructor(synth: Synth, sampleRate: number) {
@@ -52,7 +52,7 @@ export class Player {
    * Stops whatever was playing and plays `notes` (sorted by start) from `offset` seconds, with
    * the piece's `tempos` (sorted by start) for the delay's note values.
    */
-  public play(notes: readonly PlaybackView[], offset: number, tempos: readonly TempoView[] = []): void {
+  public play(notes: readonly SynthNote[], offset: number, tempos: readonly TempoChange[] = []): void {
     this.synth.stop();
     this.schedule = new Schedule(notes, offset);
     // The tempo in force at the offset applies from the first sample; later ones as they come due.

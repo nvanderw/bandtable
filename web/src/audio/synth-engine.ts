@@ -1,8 +1,7 @@
 // The WASM synth behind its C ABI (crates/mt-synth-wasm). Plain TypeScript with no browser API, so
 // the worklet uses it and Node tests can run the real module.
 
-import { PREVIEW_MAX, SYNTH_ABI_VERSION } from "../generated/synth_params.ts";
-import { type PlaybackView } from "../generated/wire.ts";
+import { PREVIEW_MAX, SYNTH_ABI_VERSION, type SynthNote } from "../generated/synth_params.ts";
 import { type SynthExports } from "./synth-wasm.abi.ts";
 
 /** `Status::Ok` of the C ABI. */
@@ -63,7 +62,7 @@ export class SynthEngine {
    * next sample to be rendered. Returns false if the synth refused it (a full queue or a bad
    * argument).
    */
-  public schedule(note: PlaybackView, startSeconds: number, endSeconds: number): boolean {
+  public schedule(note: SynthNote, startSeconds: number, endSeconds: number): boolean {
     const status = this.exports.synth_schedule(
       this.handle,
       note.key,

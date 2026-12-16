@@ -2,10 +2,10 @@
 // allocates while rendering, docs/synth.md), so a piece is fed to it a window at a time instead of
 // all at once (plans/archive/player.md, P.4). Plain logic over plain data, with no browser API.
 
-import { type NoteView } from "../generated/wire.ts";
+import { type SynthNote } from "../generated/synth_params.ts";
 
 /** What the schedule needs of a note: when it starts and ends, in seconds of the piece. */
-export type Timed = Pick<NoteView, "start_seconds" | "end_seconds">;
+export type Timed = Pick<SynthNote, "start_seconds" | "end_seconds">;
 
 /**
  * The notes of one playback, from `offset` on, handed out in start order as the window moves.

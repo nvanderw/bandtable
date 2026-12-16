@@ -42,6 +42,33 @@ export interface Preset {
 }
 ";
 
+/// What the synth is given to play: a note as `synth_schedule` takes it (the fields of
+/// [`mt_synth_wasm::engine::NoteRequest`], in seconds of the piece rather than from the next sample)
+/// and a tempo change as `synth_schedule_tempo` takes it. The page's own wire types must be
+/// assignable to these, which a test of the page holds.
+const SCHEDULE_TYPES: &str = "
+/** A note to play (`synth_schedule`; `mt_synth_wasm::engine::NoteRequest`), in seconds of the piece. */
+export interface SynthNote {
+  /** The note's identity; a unison is two notes with two keys. */
+  readonly key: number;
+  readonly start_seconds: number;
+  /** When it is released. */
+  readonly end_seconds: number;
+  readonly frequency_hz: number;
+  /** Its loudness, 0 to 1. */
+  readonly velocity: number;
+  /** The patch it plays with, below `PATCH_COUNT`. */
+  readonly patch: number;
+}
+
+/** A change of tempo (`synth_schedule_tempo`): the delay's note values follow it. */
+export interface TempoChange {
+  readonly start_seconds: number;
+  /** How long a quarter note lasts from then on. */
+  readonly seconds_per_quarter: number;
+}
+";
+
 const PRESET_GROUP_TYPES: &str = "
 /** A section of the preset menu. */
 export interface PresetGroup {
@@ -212,6 +239,7 @@ pub(super) fn typescript() -> String {
         "SYNTH_ABI_VERSION",
         ABI_VERSION,
     ));
+    text.push_str(SCHEDULE_TYPES);
     text.push_str(&constant("How many patches the synth has.", "PATCH_COUNT", PATCH_COUNT));
     text.push_str(&constant(
         "The most samples a waveform preview has.",
@@ -305,6 +333,8 @@ fn preset_entry(name: &str, values: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use mt_synth_wasm::engine::NoteRequest;
+
     use super::*;
 
     #[test]
@@ -349,6 +379,44 @@ mod tests {
             return true;
         };
         names.iter().all(|name| text.contains(&format!("'{name}'")))
+    }
+
+    #[test]
+    fn the_note_type_has_every_field_of_the_note_request() {
+        // An exhaustive pattern: a field added to `NoteRequest` fails to compile here.
+        let NoteRequest {
+            key: _,
+            start_seconds: _,
+            end_seconds: _,
+            frequency_hz: _,
+            velocity: _,
+            patch: _,
+        } = NoteRequest {
+            key: 0,
+            start_seconds: 0.0,
+            end_seconds: 0.0,
+            frequency_hz: 0.0,
+            velocity: 0.0,
+            patch: 0,
+        };
+        let note = interface_body("SynthNote");
+        for field in ["key", "start_seconds", "end_seconds", "frequency_hz", "velocity", "patch"] {
+            assert!(note.contains(&format!("  readonly {field}: number;")), "{field}");
+        }
+        let tempo = interface_body("TempoChange");
+        for field in ["start_seconds", "seconds_per_quarter"] {
+            assert!(tempo.contains(&format!("  readonly {field}: number;")), "{field}");
+        }
+    }
+
+    /// The text between an interface's opening brace and its closing one, so a field is looked for
+    /// in its own type and not in its neighbor.
+    fn interface_body(name: &str) -> &'static str {
+        SCHEDULE_TYPES
+            .split(&format!("export interface {name} {{"))
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .unwrap()
     }
 
     #[test]

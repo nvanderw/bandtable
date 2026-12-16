@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { check, type Seeded } from "../testing/seeded.ts";
-import { timedSpan } from "../testing/wire.api.ts";
+import { timedSpan } from "./notes.api.ts";
 import { Schedule, type Timed } from "./schedule.ts";
 
 type Note = Timed & { readonly id: number };

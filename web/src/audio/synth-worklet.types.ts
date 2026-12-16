@@ -1,4 +1,4 @@
-import { type PlaybackView, type TempoView } from "../generated/wire.ts";
+import { type SynthNote, type TempoChange } from "../generated/synth_params.ts";
 
 /** What the main thread passes in `processorOptions`. */
 export interface SynthProcessorOptions {
@@ -10,8 +10,8 @@ export interface SynthProcessorOptions {
 export type ToWorklet =
   | {
       readonly type: "play";
-      readonly notes: readonly PlaybackView[];
-      readonly tempos: readonly TempoView[];
+      readonly notes: readonly SynthNote[];
+      readonly tempos: readonly TempoChange[];
       readonly offsetSeconds: number;
     }
   | { readonly type: "stop" }

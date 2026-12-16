@@ -5,7 +5,7 @@
 // The graph is worklet (stereo) → gain (volume) → destination, and after the gain a splitter feeds
 // one analyser per channel, so the meter shows what is heard on each side.
 
-import { type PlaybackView, type TempoView } from "../generated/wire.ts";
+import { type SynthNote, type TempoChange } from "../generated/synth_params.ts";
 import { type SoundState } from "../sound/state.ts";
 import { volumeGain } from "./level.ts";
 import { synthModule } from "./module.ts";
@@ -40,8 +40,8 @@ export class Transport {
   private startedAt: number | undefined;
   private offset = 0;
   private requested = false;
-  private notes: readonly PlaybackView[] = [];
-  private tempos: readonly TempoView[] = [];
+  private notes: readonly SynthNote[] = [];
+  private tempos: readonly TempoChange[] = [];
   private volume = 0.8;
   /** Every patch parameter set so far, by patch and parameter, so a new worklet gets them too. */
   private readonly params = new Map<string, { patch: number; param: number; value: number }>();
@@ -89,7 +89,7 @@ export class Transport {
    * Swaps in a new performance of the same piece (another tempo) with the playhead at `seconds`
    * of it. While playing, playback carries on from there with the new notes.
    */
-  public replace(notes: readonly PlaybackView[], tempos: readonly TempoView[], seconds: number): void {
+  public replace(notes: readonly SynthNote[], tempos: readonly TempoChange[], seconds: number): void {
     this.notes = notes;
     this.tempos = tempos;
     if (this.playing) {
@@ -100,7 +100,7 @@ export class Transport {
   }
 
   /** Starts playing `notes` from the current start point. */
-  public async play(notes: readonly PlaybackView[], tempos: readonly TempoView[]): Promise<void> {
+  public async play(notes: readonly SynthNote[], tempos: readonly TempoChange[]): Promise<void> {
     this.playGeneration += 1;
     const generation = this.playGeneration;
     this.requested = true;
