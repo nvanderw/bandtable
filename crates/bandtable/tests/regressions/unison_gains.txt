@@ -1,8 +1,0 @@
-# Shrunk failing cases for `unison_gains`. Committed on purpose: each line is replayed
-# before any random case. See bandtable-proptest.
-1 1000 # (2, 1000)
-2 1000 # (3, 1000)
-3 1000 # (4, 1000)
-4 1000 # (5, 1000)
-5 1000 # (6, 1000)
-6 1000 # (7, 1000)

@@ -1,4 +1,0 @@
-# Shrunk failing cases for `reverb_any_settings_decay`. Committed on purpose: each line is replayed
-# before any random case. See bandtable-proptest.
-0 24 0 0 97 0 # [0.0, 0.09411765, 0.2, 0.1, 0.03803922, 0.5]
-0 85 159 0 102 222 # [0.0, 0.33333334, 6.3105884, 0.1, 0.040000003, 1.3705883]

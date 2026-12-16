@@ -1,19 +1,18 @@
 {
-  "name": "bandtable-repository",
+  "name": "bandtable",
+  "version": "0.1.0",
   "private": true,
-  "workspaces": [
-    "web"
+  "description": "A band-limited wavetable synthesizer for the browser and Node: the WASM engine, a player, and an AudioWorklet transport.",
+  "files": [
+    "dist"
   ],
   "type": "module",
-  "devDependencies": {
-    "@types/node": "^26.6.11",
-    "cspell": "^9.8.0",
-    "oxfmt": "^0.80.0",
-    "oxlint": "^1.95.0",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2"
-  },
-  "engines": {
-    "node": ">=22.18.0"
+  "exports": {
+    ".": {
+      "types": "./dist/bandtable.d.ts",
+      "default": "./dist/bandtable.js"
+    },
+    "./bandtable.wasm": "./dist/bandtable.wasm",
+    "./worklet.js": "./dist/worklet.js"
   }
 }

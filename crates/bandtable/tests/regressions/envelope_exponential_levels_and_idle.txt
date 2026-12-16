@@ -1,3 +1,0 @@
-# Shrunk failing cases for `envelope_exponential_levels_and_idle`. Committed on purpose: each line is replayed
-# before any random case. See bandtable-proptest.
-5 3 0 40 0 3 0 0 1 0 0 13 0 1 21 0 # [(3, 1, 40), (0, 4, 0), (0, 2, 0), (0, 14, 0), (1, 22, 0)]

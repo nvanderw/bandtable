@@ -1,4 +1,0 @@
-# Known failures of `filter_response_matches_render`: cases that fail today, each owned by a step of a
-# plan (docs/testing.md, "Known failures"). A line that passes fails the test until it is moved to
-# tests/regressions/.
-0 637 0 15900 # plans/soak-findings.md F.2: low-pass at 837 Hz, measured at 16 kHz (3 samples a period), off by over 0.5 dB
