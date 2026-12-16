@@ -1,5 +1,5 @@
 // Runs the real WASM module in Node, the way the worklet does. The module is built by
-// `cargo xtask wasm` into public/, which is git-ignored. Without it the file fails, never skips:
+// `cargo xtask wasm` into dist/, which is git-ignored. Without it the file fails, never skips:
 // the module is what this package delivers. `cargo xtask check` builds it before the web checks.
 
 import { existsSync, readFileSync } from "node:fs";
@@ -23,7 +23,7 @@ function param(key: string): number {
 const PARAM_GAIN = param("gain");
 const PARAM_PAN = param("pan");
 
-const WASM = new URL("../../public/bandtable.wasm", import.meta.url);
+const WASM = new URL("../../dist/bandtable.wasm", import.meta.url);
 if (!existsSync(WASM)) {
   throw new Error(`${WASM.pathname} is not built: run \`cargo xtask wasm\``);
 }

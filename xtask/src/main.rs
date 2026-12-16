@@ -13,6 +13,7 @@ mod check;
 mod codegen;
 mod fix;
 mod python;
+mod release;
 mod soak;
 mod wasm;
 mod web;
@@ -27,7 +28,8 @@ Usage: cargo xtask <COMMAND>
 Commands:
   fix              Auto-format code and refresh web/src/generated/synth_params.ts
   check [TARGET]   Run every check or a single target (all, arch, fmt, clippy, test, rust, deny, toml, docs, spell, codegen, wasm, linters, web)
-  wasm             Build the WASM module and copy it into web/public/
+  wasm             Build the WASM module and copy it into web/dist/
+  release          Check, build the package, and tag the release of the version in Cargo.toml (v… and web-v…)
   soak             Run the Rust tests in rounds of 4096 new property cases each, until a test fails
   soak --rounds N  The same, stopping after N rounds that pass
   soak --from N    Start at round N (the high watermark a run prints, plus one); combines with --rounds
@@ -52,6 +54,8 @@ enum Request {
     Codegen { mode: codegen::Mode },
     /// Run `cargo xtask soak`.
     Soak(soak::Options),
+    /// Run `cargo xtask release`.
+    Release,
 }
 
 /// Interprets the arguments after the program name. No arguments prints the help.
@@ -74,6 +78,7 @@ fn parse(arguments: &[String]) -> Result<Request, String> {
             mode: codegen::Mode::Check,
         }),
         [command, rest @ ..] if command == "soak" => soak::Options::parse(rest).map(Request::Soak),
+        [command] if command == "release" => Ok(Request::Release),
         [first, ..] => Err(format!("unknown command or argument `{first}`; try --help")),
     }
 }
@@ -93,6 +98,7 @@ fn main() -> ExitCode {
         Request::Wasm => wasm::run(),
         Request::Codegen { mode } => codegen::run(mode),
         Request::Soak(options) => soak::run(&options),
+        Request::Release => release::run(),
     });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -135,6 +141,7 @@ mod tests {
             })
         );
         assert_eq!(parse_strs(&["wasm"]), Ok(Request::Wasm));
+        assert_eq!(parse_strs(&["release"]), Ok(Request::Release));
         assert_eq!(
             parse_strs(&["codegen"]),
             Ok(Request::Codegen {
@@ -168,5 +175,6 @@ mod tests {
         assert!(parse_strs(&["codegen", "--fast"]).is_err());
         assert!(parse_strs(&["check", "--fast"]).is_err());
         assert!(parse_strs(&["fix", "--all"]).is_err());
+        assert!(parse_strs(&["release", "0.1.0"]).is_err());
     }
 }

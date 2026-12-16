@@ -80,6 +80,7 @@
         "splitmix",
         "typechecks",
         "vigna",
+        "vite",
         "xoshiro",
         "zavalishin"
       ]

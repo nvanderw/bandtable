@@ -15,15 +15,7 @@
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "ignorePatterns": [
-    "**/.venv",
-    "**/__pycache__",
-    "**/node_modules",
-    "**/target",
-    "web/dist",
-    "web/public",
-    "web/src/generated"
-  ],
+  "ignorePatterns": ["**/.venv", "**/__pycache__", "**/node_modules", "**/target", "web/dist", "web/src/generated"],
   "rules": {
     "eslint/complexity": [
       "error",

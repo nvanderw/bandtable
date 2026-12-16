@@ -3,15 +3,29 @@
   "version": "0.0.0",
   "private": true,
   "description": "A band-limited wavetable synthesizer for the browser and Node: the WASM engine, a player, and an AudioWorklet transport.",
+  "files": [
+    "dist"
+  ],
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/bandtable.d.ts",
+      "default": "./dist/bandtable.js"
+    },
+    "./bandtable.wasm": "./dist/bandtable.wasm",
+    "./worklet.js": "./dist/worklet.js"
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "oxlint --config ../.oxlintrc.json .",
-    "format:check": "oxfmt --config ../.oxfmtrc.json --check .",
+    "build:library": "tsc -p tsconfig.build.json",
+    "build:worklet": "vite build --config vite.worklet.config.ts",
     "format": "oxfmt --config ../.oxfmtrc.json --write .",
-    "test": "vitest run"
+    "format:check": "oxfmt --config ../.oxfmtrc.json --check .",
+    "lint": "oxlint --config ../.oxlintrc.json .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "vite": "8.3.8",
     "vitest": "4.1.12"
   }
 }

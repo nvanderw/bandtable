@@ -14,7 +14,7 @@ import { type FromWorklet, type SynthProcessorOptions, type ToWorklet } from "./
 export interface TransportOptions {
   /** The address of the WASM module. */
   readonly moduleUrl: string;
-  /** The address of the worklet file (`synth-worklet.ts`, built to one file). */
+  /** The address of the worklet file (`bandtable/worklet.js`: `synth-worklet.ts` built to one file). */
   readonly workletUrl: string;
   /**
    * Connects the synth's stereo output onward. Called once, when the audio starts; by default it
