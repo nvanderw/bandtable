@@ -149,12 +149,12 @@ mod tests {
     }
 
     /// A sample from small integers, in hundredths, up to ±`limit`.
-    fn sample(source: &mut mt_proptest::Source, limit: i32) -> f32 {
+    fn sample(source: &mut bandtable_proptest::Source, limit: i32) -> f32 {
         f32::from(i16::try_from(source.i32_in(limit.saturating_neg(), limit)).unwrap_or(0)) / 100.0
     }
 
     /// Two independent channels, up to ±`limit` hundredths.
-    fn stereo(source: &mut mt_proptest::Source, limit: i32) -> Vec<[f32; 2]> {
+    fn stereo(source: &mut bandtable_proptest::Source, limit: i32) -> Vec<[f32; 2]> {
         source.vec_of(0, 400, |s| [sample(s, limit), sample(s, limit)])
     }
 
@@ -166,13 +166,13 @@ mod tests {
     /// The search climbs the peak toward the threshold (plans/property-search.md, G.4).
     #[test]
     fn neither_channel_ever_exceeds_the_threshold() {
-        mt_proptest::check!("synth_limiter_bounded_stereo", |source| stereo(source, 30_000), |input| {
+        bandtable_proptest::check!("synth_limiter_bounded_stereo", |source| stereo(source, 30_000), |input| {
             let mut limiter = Limiter::new(RATE);
             let peak = run_stereo(&mut limiter, input)
                 .iter()
                 .flatten()
                 .fold(0.0_f32, |peak, sample| peak.max(magnitude(*sample)));
-            mt_proptest::Scored {
+            bandtable_proptest::Scored {
                 score: f64::from(peak),
                 verdict: peak <= THRESHOLD + 1e-5,
             }
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn a_signal_below_the_threshold_comes_out_unchanged_only_later() {
-        mt_proptest::check!("synth_limiter_transparent_stereo", |source| stereo(source, 90), |input| {
+        bandtable_proptest::check!("synth_limiter_transparent_stereo", |source| stereo(source, 90), |input| {
             let mut limiter = Limiter::new(RATE);
             let latency = limiter.latency();
             let output = run_stereo(&mut limiter, input);

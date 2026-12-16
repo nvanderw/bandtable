@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn switched_off_the_output_is_the_input_exactly() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "reverb_off_is_transparent",
             |source| source.vec_of(0, 300, |s| [f32::from(s.u8()) / 255.0, -f32::from(s.u8()) / 255.0]),
             |input| {
@@ -473,7 +473,7 @@ mod tests {
 
     #[test]
     fn any_settings_stay_finite_and_die_away() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "reverb_any_settings_decay",
             |source| {
                 REVERB_PARAMS.map(|spec| {
@@ -491,7 +491,7 @@ mod tests {
     /// source stops, so the window starts there; counted from time zero, a 0.2 s room was checked
     /// before one decay time had passed. The score is the tail's level against the peak in decibels,
     /// which rises toward the failure at −60 dB (plans/property-search.md, G.4).
-    fn stays_finite_and_decays(values: &[f32; 6]) -> mt_proptest::Scored<Result<(), String>> {
+    fn stays_finite_and_decays(values: &[f32; 6]) -> bandtable_proptest::Scored<Result<(), String>> {
         const BURST: usize = 200;
         let mut settings = ReverbSettings::default();
         for (spec, value) in REVERB_PARAMS.iter().zip(values) {
@@ -524,7 +524,7 @@ mod tests {
                 "peak {peak:e}, last {last:e}: {below_db:.1} dB below the peak after {frames} frames, not 60"
             ))
         };
-        mt_proptest::Scored {
+        bandtable_proptest::Scored {
             score: -f64::from(below_db),
             verdict,
         }

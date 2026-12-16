@@ -9,7 +9,7 @@
 mod tests {
     use std::path::PathBuf;
 
-    use mt_synth::{EventKind, NoteKey, PRESETS, PatchId, Synth, SynthConfig, SynthEvent};
+    use bandtable::{EventKind, NoteKey, PRESETS, PatchId, Synth, SynthConfig, SynthEvent};
 
     const RATE: f32 = 8_000.0;
     const FRAMES: usize = 8_000;

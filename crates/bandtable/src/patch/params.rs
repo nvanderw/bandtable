@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn every_setting_reads_back_what_was_set_and_refuses_what_is_out_of_range() {
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "patch_params_set_get_and_range",
             |source| {
                 let id = u32::try_from(source.usize_in(0, PATCH_PARAMS.len())).unwrap_or(0);

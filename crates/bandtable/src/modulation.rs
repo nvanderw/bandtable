@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn whatever_the_amounts_every_offset_stays_inside_its_full_scale() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "modulation_offsets_bounded",
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
                 s.usize_in(0, 11),

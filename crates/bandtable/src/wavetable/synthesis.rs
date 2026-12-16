@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_table_by_transform_equals_the_table_by_summing_for_random_spectra_and_every_kernel() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "synthesis_equals_summation",
             |source| (
                 source.vec_of(0, 130, |s| f64::from(s.i32_in(-1000, 1000)) / 1000.0),
@@ -246,7 +246,7 @@ mod tests {
     /// Compared as numbers: a bin of exactly −0.0 may come out as +0.0 in one transform and −0.0 in the other.
     #[test]
     fn the_pruned_transform_equals_the_full_transform_exactly() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "synthesis_pruned_is_full",
             |source| (
                 source.vec_of(0, 520, |s| (

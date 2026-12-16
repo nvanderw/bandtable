@@ -1,5 +1,5 @@
 [package]
-name = "mt-synth"
+name = "bandtable"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,7 +14,7 @@ doctest = false
 libm = { workspace = true }
 
 [dev-dependencies]
-mt-proptest = { path = "../bandtable-proptest" }
+bandtable-proptest = { path = "../bandtable-proptest" }
 rustfft = { workspace = true }
 
 [lints]

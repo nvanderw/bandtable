@@ -363,7 +363,7 @@ mod tests {
     fn random_sequences_agree_with_the_reference_model() {
         // Built once for the property, not once per case: the tables are immutable.
         let tables = Wavetables::default();
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "synth_voice_pool_model",
             |source| {
                 let voices = source.usize_in(1, 5);

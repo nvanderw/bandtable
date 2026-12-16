@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_synth::{EventKind, NoteKey, PRESETS, PatchId, Synth, SynthConfig, SynthEvent};
+    use bandtable::{EventKind, NoteKey, PRESETS, PatchId, Synth, SynthConfig, SynthEvent};
 
     const RATE: f32 = 48_000.0;
 
@@ -12,7 +12,7 @@ mod tests {
     const HIGHEST_PEAK: f32 = 0.85;
 
     /// The peak of a C major chord (C4, E4, G4, C5) on `preset`, held a second and released.
-    fn chord_peak(preset: &mt_synth::Preset) -> f32 {
+    fn chord_peak(preset: &bandtable::Preset) -> f32 {
         let config = SynthConfig {
             queue_capacity: 16,
             voice: preset.voice,

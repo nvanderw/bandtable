@@ -4,14 +4,14 @@
 //!
 //! The tests that always run hold each planted bug to its description. The measurement is
 //! `#[ignore]`d, because it is a table for the plan and checks nothing. Run it with
-//! `cargo test -p mt-proptest --test planted_bugs -- --ignored --nocapture`.
+//! `cargo test -p bandtable-proptest --test planted_bugs -- --ignored --nocapture`.
 
 #[cfg(test)]
 mod tests {
     use core::fmt::Debug;
     use core::sync::atomic::{AtomicU32, Ordering};
 
-    use mt_proptest::{Config, Property, Scored, Source, run};
+    use bandtable_proptest::{Config, Property, Scored, Source, run};
 
     /// Seed offsets measured, each a run of [`CASES`] cases that no other offset shares.
     const SEEDS: u64 = 32;

@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn the_low_pass_has_unit_gain_at_dc_and_the_high_pass_none_at_every_resonance() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "filter_dc_gain",
             |source| (source.usize_in(20, 20_000), source.usize_in(0, 1000)),
             |&(cutoff, resonance)| {
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn the_output_stays_bounded_and_finite_when_the_cutoff_and_resonance_change_every_sample() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "filter_stable_under_fast_modulation",
             |source| source.vec_of(1000, 3000, |s| (
                 s.usize_in(0, 3),
@@ -277,7 +277,7 @@ mod tests {
                     let input = f32::from(i16::try_from(input).unwrap_or(0)) / 1000.0;
                     peak.max(magnitude(filter.process(input, &c, mode)))
                 });
-                mt_proptest::Scored {
+                bandtable_proptest::Scored {
                     score: f64::from(peak),
                     verdict: peak < 1000.0,
                 }
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn the_drawn_response_matches_the_rendered_filter_within_half_a_decibel() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "filter_response_matches_render",
             |source| (
                 source.usize_in(1, 3),

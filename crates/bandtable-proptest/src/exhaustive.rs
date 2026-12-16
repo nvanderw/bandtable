@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_walk_skips_only_the_listed_known_failures_and_fails_on_any_other() {
-        let directory = std::env::temp_dir().join(format!("mt-proptest-walk-known-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bandtable-proptest-walk-known-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(
             directory.join("listed.txt"),

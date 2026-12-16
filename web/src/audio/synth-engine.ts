@@ -1,4 +1,4 @@
-// The WASM synth behind its C ABI (crates/mt-synth-wasm). Plain TypeScript with no browser API, so
+// The WASM synth behind its C ABI (crates/bandtable-wasm). Plain TypeScript with no browser API, so
 // the worklet uses it and Node tests can run the real module.
 
 import { PREVIEW_MAX, SYNTH_ABI_VERSION, type SynthNote } from "../generated/synth_params.ts";

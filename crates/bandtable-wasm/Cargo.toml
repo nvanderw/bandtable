@@ -1,9 +1,9 @@
 [package]
-name = "mt-synth-wasm"
+name = "bandtable-wasm"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "C ABI around mt-synth for the browser's AudioWorklet (no wasm-bindgen)."
+description = "C ABI around bandtable for the browser's AudioWorklet (no wasm-bindgen)."
 publish.workspace = true
 
 [lib]
@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
-mt-synth = { path = "../bandtable" }
+bandtable = { path = "../bandtable" }
 
 [lints]
 workspace = true

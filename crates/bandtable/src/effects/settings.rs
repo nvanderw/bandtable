@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn a_setting_reads_back_and_a_bad_value_changes_nothing() {
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "effect_settings_set_get_and_range",
             |source| (source.usize_in(0, 8), source.usize_in(0, 1002)),
             |&(id, pick)| {

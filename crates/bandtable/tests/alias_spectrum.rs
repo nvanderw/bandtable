@@ -13,7 +13,7 @@ mod tests {
     use core::f64::consts::PI;
     use std::sync::OnceLock;
 
-    use mt_synth::{
+    use bandtable::{
         AdsrConfig, Curve, EventKind, FmConfig, Kernel, NoteKey, PRESETS, PatchId, SlotConfig, Source, Synth, SynthConfig,
         SynthEvent, Target, UnisonConfig, VoiceConfig, VoiceMode, WaveFamily,
     };

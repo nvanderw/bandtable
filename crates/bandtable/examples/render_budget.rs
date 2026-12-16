@@ -2,12 +2,12 @@
 //! the real-time budget of one Web Audio render quantum (128 / 48,000 s ≈ 2.67 ms).
 //!
 //! A measurement, not a test (tests never read the clock, docs/testing.md). Run it with
-//! `cargo run --release -p mt-synth --example render_budget`.
+//! `cargo run --release -p bandtable --example render_budget`.
 #![expect(clippy::print_stdout, reason = "an example reports its measurement on the terminal")]
 
 use std::time::Instant;
 
-use mt_synth::{
+use bandtable::{
     EventKind, FilterMode, FmConfig, InvalidSynthConfig, Kernel, NoteKey, PatchId, REVERB_PRESETS, SlotConfig, Source, Synth,
     SynthConfig, SynthEvent, Target, UnisonConfig, Wavetables,
 };

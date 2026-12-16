@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn the_pulse_at_one_half_is_the_square_table() {
         let tables = Wavetables::default();
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "oscillator_pulse_half_is_square",
             |source| (source.usize_in(0, 27), source.usize_in(0, 999)),
             |&(index, thousandths)| {
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn a_pulse_has_no_dc_and_never_exceeds_the_squares_level() {
         let tables = Wavetables::default();
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "oscillator_pulse_no_dc_and_bounded",
             // From tables with about 16 harmonics: with fewer, the ripple of a narrow pulse is a
             // larger share of its height than the square's, which has half as many edges.

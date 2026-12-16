@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn levels_stay_within_zero_and_one_under_any_sequence_of_events() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "envelope_level_in_range_with_configure",
             |source| { source.vec_of(0, 60, |s| { (s.usize_in(0, 4), s.usize_in(1, 30), s.usize_in(0, 100)) }) },
             |steps| {
@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn an_exponential_envelope_retriggers_from_its_level_and_always_reaches_idle() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "envelope_exponential_levels_and_idle",
             |source| source.vec_of(0, 60, |s| (s.usize_in(0, 4), s.usize_in(1, 30), s.usize_in(0, 100))),
             |steps| {

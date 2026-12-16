@@ -1,6 +1,6 @@
 //! A small noise generator of our own: xoshiro128** (Blackman & Vigna 2018), seeded per note.
 //!
-//! Audio noise needs no cryptographic quality, and `mt-proptest`'s ChaCha8 is test support, so the
+//! Audio noise needs no cryptographic quality, and `bandtable-proptest`'s ChaCha8 is test support, so the
 //! synth carries its own. A note's generator is seeded from `SynthConfig::seed` and the note's key
 //! alone, never from the pool voice it lands in or the frame it is scheduled at (the page counts
 //! frames from whenever it was started, the WAV from zero), so the same score sounds the same in
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn the_values_stay_in_range_and_are_balanced() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "noise_range_and_mean",
             |source| (source.any_u64(), source.any_u64()),
             |&(seed, key)| {

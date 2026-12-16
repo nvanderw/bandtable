@@ -1,4 +1,4 @@
-/** What `mt-synth-wasm` exports. The C-ABI names and status codes are owned by `crates/mt-synth-wasm`. */
+/** What `bandtable-wasm` exports. The C-ABI names and status codes are owned by `crates/bandtable-wasm`. */
 export interface SynthExports {
   readonly memory: WebAssembly.Memory;
   synth_abi_version(): number;

@@ -4,7 +4,7 @@
 //! detach the worklet's `Float32Array` view of the buffer (the loader re-creates the view if
 //! `memory.buffer` has changed, but a steady state is better).
 
-use mt_synth::{
+use bandtable::{
     EventKind, InvalidSynthConfig, Kernel, NoteKey, NoteSpec, PATCH_PARAMS, Patch, PatchId, Synth, SynthConfig, SynthEvent,
     WaveFamily, note_events,
 };
@@ -21,7 +21,7 @@ pub const RENDER_QUANTUM: usize = 128;
 ///
 /// The loader refuses a module with another version, so a page and a module built from different
 /// commits fail clearly instead of misreading each other. Version 2: stereo output, patches
-/// (plans/archive/player.md, P.6). Version 3: every patch setting of `mt_synth::PATCH_PARAMS`, and the
+/// (plans/archive/player.md, P.6). Version 3: every patch setting of `bandtable::PATCH_PARAMS`, and the
 /// waveform preview (P.7). Version 4: the reverb's settings, `synth_set_reverb` (P.8). Version 5:
 /// the summation kernel, `synth_set_kernel` and `synth_kernel` (P.13). Version 6: choice settings
 /// and the envelope curves (piano-voice V.3). Version 7: the filter's settings and
@@ -77,7 +77,7 @@ pub struct NoteRequest {
     pub frequency_hz: f32,
     /// Its loudness, 0 to 1.
     pub velocity: f32,
-    /// The patch it plays with, below `mt_synth::PATCH_COUNT`.
+    /// The patch it plays with, below `bandtable::PATCH_COUNT`.
     pub patch: u32,
 }
 
@@ -128,7 +128,7 @@ impl Engine {
             .ok()?;
         let filter = patch.voice.filter;
         let out = self.preview.get_mut(..samples)?;
-        mt_synth::filter_response_curve(
+        bandtable::filter_response_curve(
             filter.mode,
             (filter.cutoff_hz, filter.resonance),
             self.synth.sample_rate(),
@@ -193,7 +193,7 @@ impl Engine {
         Some((left.get(..frames)?, right.get(..frames)?))
     }
 
-    /// Sets one setting of the reverb, by its number in `mt_synth::REVERB_PARAMS`.
+    /// Sets one setting of the reverb, by its number in `bandtable::REVERB_PARAMS`.
     /// `InvalidArgument` for an unknown setting or a value out of range; nothing changes then.
     pub fn set_reverb(&mut self, param: u32, value: f32) -> Status {
         let changed = self.synth.reverb().with(param, value);
@@ -203,7 +203,7 @@ impl Engine {
         }
     }
 
-    /// Sets one setting of the chorus or the delay, by its number in `mt_synth::EFFECT_PARAMS`.
+    /// Sets one setting of the chorus or the delay, by its number in `bandtable::EFFECT_PARAMS`.
     /// `InvalidArgument` for an unknown setting or a value out of range; nothing changes then.
     pub fn set_effect(&mut self, param: u32, value: f32) -> Status {
         let changed = self.synth.effects().with(param, value);
@@ -233,7 +233,7 @@ impl Engine {
         }
     }
 
-    /// Asks for the summation kernel with this number in `mt_synth::Kernel::ALL`. The synth
+    /// Asks for the summation kernel with this number in `bandtable::Kernel::ALL`. The synth
     /// builds its tables over the next render calls and crossfades to them; [`Engine::kernel`]
     /// reports the switch when it is done. `InvalidArgument` for an unknown number.
     pub fn set_kernel(&mut self, index: u32) -> Status {
@@ -252,7 +252,7 @@ impl Engine {
         self.synth.kernel().index()
     }
 
-    /// Sets one setting of one patch, by its number in `mt_synth::PATCH_PARAMS`.
+    /// Sets one setting of one patch, by its number in `bandtable::PATCH_PARAMS`.
     /// `InvalidArgument` for an unknown patch or parameter, or a value out of range; nothing
     /// changes then.
     pub fn set_param(&mut self, patch: u32, param: u32, value: f32) -> Status {
@@ -275,7 +275,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use mt_synth::EFFECT_PARAMS;
+    use bandtable::EFFECT_PARAMS;
 
     use super::*;
 

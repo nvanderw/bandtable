@@ -3,7 +3,7 @@
 //! Every function is a thin wrapper: it checks the handle for null and calls the safe
 //! [`engine`](crate::engine) module, where the logic and its tests live.
 
-use mt_synth::WaveFamily;
+use bandtable::WaveFamily;
 
 use crate::engine::{ABI_VERSION, Engine, NoteRequest, Status};
 
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn synth_set_reverb(handle: *mut Engine, param: u32, value
     engine.set_reverb(param, value).code()
 }
 
-/// Sets one setting of the chorus or the delay, by its number in `mt_synth::EFFECT_PARAMS`.
+/// Sets one setting of the chorus or the delay, by its number in `bandtable::EFFECT_PARAMS`.
 /// Returns a [`Status`] code.
 ///
 /// # Safety
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn synth_schedule_tempo(handle: *mut Engine, start_seconds
     engine.schedule_tempo(start_seconds, seconds_per_quarter).code()
 }
 
-/// Asks for a summation kernel, by its number in `mt_synth::Kernel::ALL`. The synth builds the
+/// Asks for a summation kernel, by its number in `bandtable::Kernel::ALL`. The synth builds the
 /// tables over the next `synth_render` calls and crossfades to them. Returns a [`Status`] code.
 ///
 /// # Safety

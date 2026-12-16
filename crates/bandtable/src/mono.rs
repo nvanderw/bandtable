@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn the_stack_never_loses_a_held_note_but_the_oldest_past_its_capacity() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "mono_stack_holds",
             |source| source.vec_of(0, 40, |s| (s.usize_in(0, 12), s.bool())),
             |events| matches_model(events)

@@ -10,7 +10,7 @@ mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
-    use mt_synth::{EventKind, Kernel, NoteKey, Patch, PatchId, Synth, SynthConfig, SynthEvent};
+    use bandtable::{EventKind, Kernel, NoteKey, Patch, PatchId, Synth, SynthConfig, SynthEvent};
 
     thread_local! {
         /// Allocations made on this thread. A `const` initializer means the cell itself never

@@ -112,7 +112,7 @@ opt-level = 3
 # tests take minutes, at 3 about ten seconds (docs/testing.md, "Test speed"). Debug assertions and
 # overflow checks stay on, so checked arithmetic is still tested. `rustfft`'s own dependencies need
 # no entry: its generic code is instantiated in the synth's test crates.
-[profile.dev.package.mt-synth]
+[profile.dev.package.bandtable]
 opt-level = 3
 
 [profile.dev.package.rustfft]

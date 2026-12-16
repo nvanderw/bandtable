@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn a_cap_never_raises_the_index_and_never_lets_the_sidebands_pass_the_limit() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "fm_index_cap",
             |source| (source.usize_in(20, 15_000), source.usize_in(1, 64), source.usize_in(0, 100)),
             |&(carrier, ratio_quarters, index_tenths)| {

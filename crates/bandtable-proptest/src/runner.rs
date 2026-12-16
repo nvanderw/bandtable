@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn a_failure_of_the_search_beside_a_known_failure_is_reported_and_not_recorded() {
-        let directory = std::env::temp_dir().join(format!("mt-proptest-known-search-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bandtable-proptest-known-search-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join(format!("{NARROW}.txt")), "901 # plans/some-plan.md X.1\n").unwrap();
         let config = Config {
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn regression_cases_are_replayed_first_and_failures_are_recorded() {
-        let directory = std::env::temp_dir().join(format!("mt-proptest-run-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bandtable-proptest-run-{}", std::process::id()));
         let config = Config {
             regression_dir: Some(directory.clone()),
             ..Config::in_memory(300)
@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn a_known_failure_must_still_fail_and_lets_the_random_cases_fail_beside_it() {
-        let directory = std::env::temp_dir().join(format!("mt-proptest-known-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bandtable-proptest-known-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("small.txt");
         std::fs::write(&path, "900 # plans/some-plan.md X.1: too large\n").unwrap();
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn a_passing_replay_writes_the_case_beside_its_line_and_rewrites_it_when_the_generator_changes() {
-        let directory = std::env::temp_dir().join(format!("mt-proptest-rewrite-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("bandtable-proptest-rewrite-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("annotated.txt");
         std::fs::write(&path, "# header\n3 4\n").unwrap();

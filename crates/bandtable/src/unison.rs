@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn the_copies_are_spaced_evenly_with_one_exact_when_the_count_is_odd() {
-        mt_proptest::check_all!("unison_positions", |source| source.usize_in(2, MAX_COPIES), |&count| {
+        bandtable_proptest::check_all!("unison_positions", |source| source.usize_in(2, MAX_COPIES), |&count| {
             let positions: alloc::vec::Vec<f32> = (0..count).map(|index| copy_position(count, index)).collect();
             let steps_equal = positions
                 .windows(2)
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn every_copy_has_constant_power_and_a_spread_of_zero_puts_them_all_in_the_middle() {
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "unison_gains",
             |source| (source.usize_in(1, MAX_COPIES), source.usize_in(0, 1000)),
             |&(count, thousandths)| {

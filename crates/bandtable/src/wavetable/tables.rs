@@ -489,7 +489,7 @@ mod tests {
     }
 
     /// Prints the overshoot of every kernel at a few table sizes, for the plan's Done notes:
-    /// `cargo test -p mt-synth overshoot_table -- --ignored --nocapture`.
+    /// `cargo test -p bandtable overshoot_table -- --ignored --nocapture`.
     #[test]
     #[ignore = "prints measurements for the plan; asserts nothing"]
     #[expect(clippy::print_stderr, reason = "the point of this test is to print its measurements")]
@@ -578,7 +578,7 @@ mod tests {
     #[test]
     fn table_selection_keeps_every_harmonic_below_nyquist() {
         let tables = tables();
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "synth_output_nyquist_invariant",
             |source| {
                 let rate = *source

@@ -88,7 +88,7 @@ pub(crate) fn record(path: &Path, name: &str, sequence: &[u64], case: &str) -> i
     let mut text = fs::read_to_string(path).unwrap_or_else(|_| {
         format!(
             "# Shrunk failing cases for `{name}`. Committed on purpose: each line is replayed\n\
-             # before any random case. See mt-proptest.\n"
+             # before any random case. See bandtable-proptest.\n"
         )
     });
     if !text.ends_with('\n') {
@@ -262,7 +262,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("mt-proptest-{name}-{}", std::process::id()))
+        std::env::temp_dir().join(format!("bandtable-proptest-{name}-{}", std::process::id()))
     }
 
     #[test]

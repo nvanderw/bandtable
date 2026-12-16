@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn the_queue_always_pops_in_sorted_order() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "synth_event_queue_sorted",
             |source| source.vec_of(0, 40, |s| s.i64_in(0, 50)),
             |frames| {

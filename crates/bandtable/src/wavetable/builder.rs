@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn a_build_in_any_sequence_of_steps_equals_the_eager_build() {
         let eager: Vec<Wavetables> = Kernel::ALL.into_iter().map(Wavetables::new).collect();
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "table_builder_incremental_equals_eager",
             |source| {
                 let sizes: Vec<usize> = source.vec_of(1, 6, |inner| inner.usize_in(1, 4000));
@@ -457,7 +457,7 @@ mod tests {
                     .collect()
             })
             .collect();
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "leveled_read_within_one",
             |source| {
                 let family = source.usize_in(0, WaveFamily::ALL.len() - 1);

@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn with_feedback_below_one_the_echoes_always_die_away() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "delay_impulse_decays",
             |source| (source.usize_in(0, 950), source.usize_in(5, 40)),
             |&(feedback, milliseconds)| echoes_die_away(feedback, milliseconds)

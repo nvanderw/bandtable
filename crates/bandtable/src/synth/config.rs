@@ -221,7 +221,7 @@ mod tests {
         ];
         const STEAL_FADES: [f32; 4] = [-0.01, f32::INFINITY, f32::NAN, 0.002];
 
-        mt_proptest::check_all!(
+        bandtable_proptest::check_all!(
             "synth_new_matches_validate",
             |source| {
                 let voices = source.usize_in(0, 4);
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn note_events_always_order_note_off_at_or_after_note_on() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "note_events_frame_order",
             |source| {
                 let key = u32::try_from(source.usize_in(0, 1024)).unwrap_or(0);

@@ -5,7 +5,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_synth::{
+    use bandtable::{
         EventKind, Kernel, NoteKey, PATCH_PARAMS, PatchId, Synth, SynthConfig, SynthEvent, VoiceConfig, WaveFamily,
     };
 

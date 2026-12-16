@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn the_output_is_bounded_by_the_input_times_the_level() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "chorus_bounded",
             |source| (source.usize_in(1, 800), source.usize_in(0, 1000), source.usize_in(0, 1000)),
             |&(rate, depth, level)| stays_bounded(rate, depth, level)

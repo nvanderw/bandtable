@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn the_search_finds_the_gain_of_the_plain_bisection_bit_for_bit() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "leveling_search_is_the_bisection",
             |source| {
                 // A band from 20 to 120 dB, or (one in six) silent; the target is the loudness at a gain.
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn no_gain_takes_a_table_above_a_peak_of_one() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "leveling_never_above_one",
             |source| {
                 let highest = u16::try_from(source.usize_in(1, 512)).unwrap();

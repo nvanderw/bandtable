@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_synth::{
+    use bandtable::{
         AdsrConfig, Curve, EFFECT_PARAMS, EffectSettings, EventKind, NoteKey, PATCH_PARAMS, PatchId, Synth, SynthConfig,
         SynthEvent, VoiceConfig,
     };

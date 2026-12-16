@@ -3,7 +3,7 @@
 //! passes it prints its high watermark, and `--from N` starts a later run there, so soaking can stop
 //! and go on without running a round twice.
 //!
-//! `mt-proptest` seeds case `i` of a property with the hash of its name plus `MT_PROP_SEED` plus
+//! `bandtable-proptest` seeds case `i` of a property with the hash of its name plus `MT_PROP_SEED` plus
 //! `i`. So round `r`, run with `MT_PROP_SEED = r * STRIDE` and `MT_PROP_CASES = CASES`, runs cases
 //! from `r * STRIDE` on of every property: new cases each round, every property the same share, and
 //! any round replays exactly from the two variables it prints. A failure is shrunk and saved to its

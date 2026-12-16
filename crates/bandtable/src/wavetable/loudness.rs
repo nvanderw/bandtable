@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn silence_has_no_loudness_and_more_level_is_never_quieter() {
         assert!(loudness(&[-100.0; BANDS]) < 1.0e-9);
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "loudness_rises_with_level",
             |source| {
                 let levels: [f64; BANDS] = core::array::from_fn(|_| f64::from(u8::try_from(source.below(100)).unwrap()));

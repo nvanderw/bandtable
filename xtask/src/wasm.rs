@@ -15,8 +15,8 @@ const BUDGET_BYTES: u64 = 200 * 1024;
 /// The target that has no operating system, which is what an `AudioWorklet` can instantiate.
 const TARGET: &str = "wasm32-unknown-unknown";
 
-/// The file name `cargo` gives the `cdylib` of `mt-synth-wasm`.
-const BUILT_NAME: &str = "mt_synth_wasm.wasm";
+/// The file name `cargo` gives the `cdylib` of `bandtable-wasm`.
+const BUILT_NAME: &str = "bandtable_wasm.wasm";
 
 /// The file name the web shell loads.
 pub(crate) const PUBLISHED_NAME: &str = "mt_synth.wasm";
@@ -24,9 +24,9 @@ pub(crate) const PUBLISHED_NAME: &str = "mt_synth.wasm";
 /// Builds the module, checks its size and copies it to `web/public/`.
 pub(crate) fn run() -> Result<(), String> {
     let root = workspace::root()?;
-    println!("xtask: wasm: cargo build -p mt-synth-wasm --release --target {TARGET}");
+    println!("xtask: wasm: cargo build -p bandtable-wasm --release --target {TARGET}");
     let status = workspace::cargo(&root)
-        .args(["build", "-p", "mt-synth-wasm", "--release", "--target", TARGET])
+        .args(["build", "-p", "bandtable-wasm", "--release", "--target", TARGET])
         .status()
         .map_err(|error| format!("failed to start cargo: {error}"))?;
     if !status.success() {

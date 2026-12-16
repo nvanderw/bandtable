@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn whatever_the_routes_the_output_stays_finite_and_bounded() {
         let tables = Wavetables::default();
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "voice_routes_bounded",
             |source| source.vec_of(SLOT_COUNT, SLOT_COUNT, |s| (
                 s.usize_in(0, 11),
@@ -596,7 +596,7 @@ mod tests {
                 let out = play(&tables, &routed(&routes, 0.3), (2, 5), 440.0, 1500);
                 // The search climbs the peak (plans/property-search.md, G.4); a NaN is a failure at once.
                 let peak = out.iter().copied().map(magnitude).fold(0.0_f32, f32::max);
-                mt_proptest::Scored {
+                bandtable_proptest::Scored {
                     score: f64::from(peak),
                     verdict: peak < 20.0,
                 }

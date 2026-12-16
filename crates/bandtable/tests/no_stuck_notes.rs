@@ -4,8 +4,8 @@
 
 #[cfg(test)]
 mod tests {
-    use mt_proptest::Source;
-    use mt_synth::{NoteKey, NoteSpec, PATCH_PARAMS, PRESETS, Patch, PatchId, Synth, SynthConfig, note_events};
+    use bandtable::{NoteKey, NoteSpec, PATCH_PARAMS, PRESETS, Patch, PatchId, Synth, SynthConfig, note_events};
+    use bandtable_proptest::Source;
 
     /// A low rate keeps the properties fast in a debug build; what they check does not depend on it.
     const RATE: f32 = 8_000.0;
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn once_every_note_has_ended_and_released_nothing_sounds_and_no_voice_is_held() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "no_stuck_notes",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_same_holds_when_presets_are_chosen_while_notes_sound() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "no_stuck_notes_with_preset_choices",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn the_same_holds_when_settings_are_edited_while_notes_sound() {
-        mt_proptest::check!(
+        bandtable_proptest::check!(
             "no_stuck_notes_with_edits",
             |source| Scenario {
                 voices: source.usize_in(1, 8),
