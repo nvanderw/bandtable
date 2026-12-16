@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 # The pinned toolchain in rust-toolchain.toml, the only version the checks run on. An older MSRV
 # would be a claim nothing tests. Bump both together.

@@ -6,9 +6,9 @@ This is the index of every implementation plan, and the one place that records w
 
 | | |
 |---|---|
-| **Status** | The synth, its WASM module, its Web Audio code and the property-test harness moved here from the music-synthesis repository on 2026-12-15, with their history ([its synth split plan](https://github.com/nvanderw/music-synthesis/blob/main/plans/synth-split.md), steps X.5 and X.6). The crates are `bandtable`, `bandtable-wasm` and `bandtable-proptest`; `cargo xtask check` holds the workspace. The package and the first release, 0.1.0, are that plan's X.7, done here next. |
+| **Status** | The synth, its WASM module, its Web Audio code and the property-test harness moved here from the music-synthesis repository on 2026-12-15, with their history ([its synth split plan](https://github.com/nvanderw/music-synthesis/blob/main/plans/synth-split.md), steps X.5 and X.6). The crates are `bandtable`, `bandtable-wasm` and `bandtable-proptest`; `cargo xtask check` holds the workspace. The npm package `bandtable` and the first release, 0.1.0, are that plan's X.7 (2026-12-16): `cargo xtask release` tags `v0.1.0` for the crates and `web-v0.1.0` for the built package, and an empty npm project and an empty Cargo project were shown to take them by git ([docs/workspace.md](../docs/workspace.md), "Releases"). |
 | **Known failures** | 2, both owned by [soak-findings.md](soak-findings.md) (F.1 and F.2) |
-| **Last updated** | 2026-12-15 |
+| **Last updated** | 2026-12-16 |
 
 ## Plans
 
