@@ -114,8 +114,8 @@ The rules for `mt-synth` and everything on the audio render path.
   order of `PRESETS` within a section, since tests and the golden file index that order. A preset leaves gain, pan and the
   effect sends (the mixer strip) as they are, so a pad's chorus, delay or reverb is the strip's to set. Choosing the Glass or
   Choir pad builds its wave family's tables in the background, as any patch does. `tests/golden_audio.rs` pins the synthesizer
-  presets in `tests/fixtures/audio/presets.f32`; regenerate it with `UPDATE_GOLDEN=1` and say why in the commit. The worst case
-  costs about a quarter of a render quantum, in WASM as native.
+  presets in the crate's `tests/fixtures/audio/presets.f32`; regenerate it with `UPDATE_GOLDEN=1` and say why in the commit.
+  The worst case costs about a quarter of a render quantum, in WASM as native.
 
 - **The band limit follows the pitch** (`band.rs`). A pitch route moves a note's frequency while it sounds, so once per
   segment (at most 128 frames) the voice takes the table for the highest frequency the note can reach (its own, its highest
@@ -229,6 +229,13 @@ The rules for `mt-synth` and everything on the audio render path.
   kernel, the reverb, the chorus and delay (`effects`, from version 2) and every patch setting, mute and solo included. A
   setting that reaches the synth through the transport therefore reaches the download. Never add a second path by which the
   page changes the sound.
+
+- **`web/src/audio/` is the synth's library, not the page's** ([plans/synth-split.md](../plans/synth-split.md)). It imports
+  only itself and `generated/synth_params.ts`, whose `SynthNote` and `TempoChange` are its note and tempo types; its tests may
+  also import `testing/seeded.ts`. `no-restricted-imports` in `.oxlintrc.json` holds the boundary. The page passes in what is
+  its own: where the module and the worklet file are served (`web/src/sound/files.ts`), what follows the synth in the audio
+  graph (`web/src/sound/output.ts`: the volume and the meter), and the server's `PlaybackView`, which a type test holds to be
+  a `SynthNote`.
 
 - **Band-limiting has two Nyquist limits.** Both are property-tested.
   - Output: the wavetable chosen for a frequency f contains no harmonic h with h·f > sr/2. This preserves the invariant of the
