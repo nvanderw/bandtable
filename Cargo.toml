@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
 
 [workspace.package]
 version = "0.0.0"
@@ -102,17 +102,17 @@ unsafe_code = "deny"
 unused_lifetimes = "deny"
 unused_qualifications = "deny"
 
-# `libm`'s functions are not generic, so they are compiled in `libm` itself: at opt-level 0 its
-# `pow`, `log10` and `sin` were most of the time of building a wavetable. Optimization does not
-# change a float result in Rust, so the samples stay bit for bit.
-[profile.dev.package.libm]
-opt-level = 3
-
 # The synth's tests render seconds of audio and build wavetables by FFT: at opt-level 0 the Rust
 # tests take minutes, at 3 about ten seconds (docs/testing.md, "Test speed"). Debug assertions and
 # overflow checks stay on, so checked arithmetic is still tested. `rustfft`'s own dependencies need
 # no entry: its generic code is instantiated in the synth's test crates.
 [profile.dev.package.bandtable]
+opt-level = 3
+
+# `libm`'s functions are not generic, so they are compiled in `libm` itself: at opt-level 0 its
+# `pow`, `log10` and `sin` were most of the time of building a wavetable. Optimization does not
+# change a float result in Rust, so the samples stay bit for bit.
+[profile.dev.package.libm]
 opt-level = 3
 
 [profile.dev.package.rustfft]

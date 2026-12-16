@@ -1,6 +1,6 @@
 // Runs the real WASM module in Node, the way the worklet does. The module is built by
-// `cargo xtask wasm` into public/, which is git-ignored, so the test is skipped (with a message)
-// until it exists. `cargo xtask check` builds it before the web checks, so there it always runs.
+// `cargo xtask wasm` into public/, which is git-ignored. Without it the file fails, never skips:
+// the module is what this package delivers. `cargo xtask check` builds it before the web checks.
 
 import { existsSync, readFileSync } from "node:fs";
 
@@ -24,7 +24,9 @@ const PARAM_GAIN = param("gain");
 const PARAM_PAN = param("pan");
 
 const WASM = new URL("../../public/bandtable.wasm", import.meta.url);
-const built = existsSync(WASM);
+if (!existsSync(WASM)) {
+  throw new Error(`${WASM.pathname} is not built: run \`cargo xtask wasm\``);
+}
 
 function note(key: number, start: number, end: number, frequency: number, patch = 0): SynthNote {
   return synthNote({
@@ -71,7 +73,7 @@ function renderQuanta(synth: Player, count: number): Float32Array {
   return renderStereo(synth, count).left;
 }
 
-describe.skipIf(!built)("SynthEngine over the real WASM module", () => {
+describe("SynthEngine over the real WASM module", () => {
   const sampleRate = 8000;
 
   function engine(): Player {

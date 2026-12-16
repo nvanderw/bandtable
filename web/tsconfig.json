@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM for the transport's Web Audio types and AudioWorklet globals; node for the tests' file reads.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["src", "vitest.config.ts"]
+}

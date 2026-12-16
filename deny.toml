@@ -1,0 +1,59 @@
+# cargo-deny configuration: advisories, licenses, bans and sources.
+
+[graph]
+all-features = true
+
+[advisories]
+# Fail on vulnerabilities, unmaintained crates and yanked versions.
+yanked = "deny"
+unmaintained = "workspace"
+
+[licenses]
+# Licenses that third-party dependencies may carry. `libm`, `rustfft` and its crates are MIT, alone
+# or as one choice of an `OR` expression, so no other is listed (cargo-deny warns of one never met).
+allow = ["MIT"]
+
+[licenses.private]
+# Our own crates are `publish = false` and the project has no license yet. Revisit when one is
+# chosen (it will then belong in `[workspace.package]`).
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# A path dependency between our own crates (`bandtable = { path = "../bandtable" }`) has no version
+# and counts as a wildcard. Without this, `cargo deny check` fails the moment one workspace crate
+# depends on another. It applies only to path dependencies of private (`publish = false`) crates,
+# so a registry wildcard is still rejected.
+allow-wildcard-paths = true
+
+# The dependency ledger. When `allow` is non-empty, cargo-deny rejects every crate that is not
+# listed, so a third-party dependency cannot arrive by accident. It lists our own crates, then the
+# approved third-party crates and their transitive dependencies, each with the reason and the
+# approval in a comment.
+allow = [
+  { name = "bandtable" },
+  { name = "bandtable-wasm" },
+  { name = "bandtable-proptest" },
+  { name = "xtask" },
+
+  # Numerical math libraries, approved by the project owner on 2026-11-25: they do arithmetic on
+  # numbers and know nothing about music or audio.
+  # `libm`: `sin` and `pow` in `no_std`, used by `bandtable` only to build its wavetables.
+  { name = "libm" },
+  # `rustfft` (a dev-dependency of `bandtable`, for the alias-spectrum tests) and its crates:
+  { name = "rustfft" },
+  { name = "num-complex" },
+  { name = "num-integer" },
+  { name = "num-traits" },
+  { name = "autocfg" },
+  { name = "primal-check" },
+  { name = "strength_reduce" },
+  { name = "transpose" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

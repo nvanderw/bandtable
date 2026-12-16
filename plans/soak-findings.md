@@ -1,16 +1,19 @@
 # Soak findings
 
-> **Parent:** [plans/README.md](README.md) (side track) · **Index:** [plans/README.md](README.md)
-> **Status:** In progress (steps F.1 and F.2) · **Last updated:** 2026-12-08
+> **Parent:** [plans/README.md](README.md) · **Index:** [plans/README.md](README.md)
+> **Status:** In progress (steps F.1 and F.2) · **Last updated:** 2026-12-15
 
 Failures that `cargo xtask soak` finds once [property search](property-search.md) G.4 is in place. Each one is recorded
 as a known failure (docs/testing.md, "Known failures") in the commit that adds its step here, and is fixed by that step,
 in a change of its own. The owner's choice (2026-12-08): record each failure and keep soaking to find more, rather than
 stop at the first.
 
+Both rounds below ran in the music-synthesis repository, before the synth moved here; the commits named are that
+repository's, and the variables that replay a round are written with today's names.
+
 ## F.1 A stuck note after preset changes
 
-Soak round 2 (`MT_PROP_SEED=8589934592 MT_PROP_CASES=4096`, on commit 1142ab7) failed
+Soak round 2 (`BANDTABLE_PROP_SEED=8589934592 BANDTABLE_PROP_CASES=4096`, on commit 1142ab7) failed
 `no_stuck_notes_with_preset_choices` at random case 1357, not in the search (the property gives no score). Shrunk:
 
 ```text
@@ -30,9 +33,9 @@ stealing; this case suggests a third, in how a preset choice treats a voice that
 
 ## F.2 The filter's drawn response against a sine of three samples a period
 
-Soak round 4 (`MT_PROP_SEED=25769803776 MT_PROP_CASES=4096`, on commit 1a4c223) failed `filter_response_matches_render`
-at random case 3865: the low-pass at 837 Hz with no resonance, measured at 16 kHz, differs from the drawn response by
-more than 0.5 dB. Shrunk: `(1, 837, 0, 16000)`.
+Soak round 4 (`BANDTABLE_PROP_SEED=25769803776 BANDTABLE_PROP_CASES=4096`, on commit 1a4c223) failed
+`filter_response_matches_render` at random case 3865: the low-pass at 837 Hz with no resonance, measured at 16 kHz, differs
+from the drawn response by more than 0.5 dB. Shrunk: `(1, 837, 0, 16000)`.
 
 The drawn response there is about −60 dB, just above the floor under which the test does not compare. The likelier
 cause is the test's measurement, not the filter: at 16 kHz and 48 kHz a period is exactly 3 samples, so the samples

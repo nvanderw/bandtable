@@ -1,14 +1,14 @@
 # Piano voice track: a piano fitted from recordings, in the wavetable synth
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md) **Status:** In
-> progress (V.3 and V.4 done; step V.1 next; open questions below wait for the owner) · **Last updated:** 2026-12-05
+> **Parent:** [plans/README.md](README.md) · **Index:** [plans/README.md](README.md)
+> **Status:** In progress (V.3 and V.4 done; step V.1 next; open questions below wait for the owner) · **Last updated:**
+> 2026-12-15
 
-This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and
-scores the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain
-wavetable cannot play: the stretched tuning of a piano and the sharp overtones of its strings. It is a **side track, not a
-roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sharp overtones, are recorded in
-[instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there. Pieces shared with the other synth tracks
-(envelopes, filter, unison, noise, modulation) are each built once; see
+This track gives the synth a piano. It measures recordings of a real piano, builds wavetables from what it measures, and scores
+the result against the recordings with a comparison tool of our own. Two independent settings recover what a plain wavetable
+cannot play: the stretched tuning of a piano and the sharp overtones of its strings. Easier instruments, which have no sharp
+overtones, are recorded in [instruments.md](instruments.md); its open question 1 may move V.1 to V.5 there. Pieces shared with
+the other synth tracks (envelopes, filter, unison, noise, modulation) are each built once; see
 [synth-sounds.md, "Shared building blocks"](archive/synth-sounds.md#shared-building-blocks).
 
 ## Decisions taken with the owner (2026-12-04)
@@ -29,8 +29,8 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
   Group g of a note sounds at f_temperament(note) × s(note) × r_g(note), so either can be off while the other is on.
 
 - **Stretch belongs to the instrument, not the temperament.** It is a synth patch setting computed from the frequency the
-  synth receives, never a change to `mt-core::tuning`, whose law that octaves are exactly 2:1 in every temperament stays
-  (plans/archive/player.md, P.11). A piano tuned in meantone still has wide octaves.
+  synth receives, never a change to a host's temperaments, which keep octaves exactly 2:1 (music-synthesis holds that as a
+  law; plans/archive/player.md, P.11). A piano tuned in meantone still has wide octaves.
 
 - **Measure what can be measured; search only the rest.** One fitted curve, B for every key, drives both settings. The stretch
   is derived from B by a tuning rule, not read off the Railsback chart; the recorded piano's own fundamentals check the
@@ -44,8 +44,10 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
      no room to fit out. Its terms of use must be read and recorded before download.
    - **Salamander Grand Piano** (CC BY 3.0): 16 velocity layers, every third key, with the room in the recording.
 
-   Neither license is in the fixed list of docs/data.md, so the chosen one adds an ID. The fitted numbers ship inside
-   `mt-synth`, so they are a derived artifact that carries a license set and an attribution (docs/data.md).
+   Neither license is in the fixed list of music-synthesis's
+   [data rules](https://github.com/nvanderw/music-synthesis/blob/main/docs/data.md), so the chosen one adds an ID there. The
+   fitted numbers ship inside `bandtable`, so they are a derived artifact that carries a license set and an attribution,
+   which this repository must then state too (its own license is not chosen yet).
 
 2. **Which tuning rule derives the stretch?** An overtone-pair rule (recommended first: simple and easy to test) or
    entropy-based tuning (Hinrichsen 2012). See V.7.
@@ -53,29 +55,34 @@ roadmap phase**, and runs next to Phase 1. Easier instruments, which have no sha
 3. **How does velocity change the tone?** Separate frames per dynamic layer (three times the table memory) or one set of frames
    plus a velocity-driven brightness. V.5 measures both and proposes one.
 
-4. **Where does the fitting code live?** A new crate `mt-timbre` (recommended: it is a few thousand lines of measurement and
-   fitting, and both `mt-cli` and tests use it) or a module of `mt-cli`. A new crate adds a row to docs/workspace.md.
+4. **Where do the recordings and the fitting code live?** The plan was written when the synth was part of music-synthesis,
+   whose manifest, fetcher with checksums and `data/` directory already handle licensed files that are never committed; the
+   fitting code was to be a new crate there (a few thousand lines of measurement and fitting) or a module of its CLI. Since
+   the synth is its own repository (2026-12-15), the choice is between fitting there and bringing only the fitted numbers
+   here (recommended: no fetcher and no licensed data here), and a tool crate in this repository with a fetcher of its own.
+   The steps below call it "the fitting crate".
 
 5. **Which noise generator does the synth use for the hammer?** Decided with the owner on 2026-12-04
    ([synth-sounds.md, decision 7](archive/synth-sounds.md#decisions-taken-with-the-owner-2026-12-04)): a small generator of our
-   own in `mt-synth`, built in synth-sounds S.3, because audio noise needs no cryptographic quality and ChaCha8 lives only in
-   `mt-proptest` (test support). Each note is seeded from a synth seed, its key and its start frame, so rendering stays
+   own in `bandtable`, built in synth-sounds S.3, because audio noise needs no cryptographic quality and ChaCha8 lives only in
+   `bandtable-proptest` (test support). Each note is seeded from a synth seed, its key and its start frame, so rendering stays
    deterministic and does not depend on voice allocation. See V.9.
 
 ## How to work through this plan
 
-- One `cargo xtask check`-green commit on `main` per step ([docs/git-workflow.md](../docs/git-workflow.md)). The commit
-  ticks the step's boxes and updates this status line and [plans/README.md](README.md).
-- **Dependencies.** Only `rustfft`, already approved as a math library (docs/dependencies.md), in the fitting code; and in
-  `mt-synth` only if it builds under `no_std` + `alloc`, else a radix-2 real inverse FFT of our own (V.4). The audio file
+- One `cargo xtask check`-green commit on `main` per step. The commit ticks the step's boxes and updates this status line
+  and [plans/README.md](README.md).
+- **Dependencies.** Only `rustfft`, already approved as a math library (the owner, 2026-11-25), in the fitting code; and in
+  `bandtable` only if it builds under `no_std` + `alloc`, else a radix-2 real inverse FFT of our own (V.4). The audio file
   reader is ours, because audio file formats are ours.
-- **Data.** Recordings go in `data/`, are recorded in the manifest with checksums like the corpora, and are never committed.
-  Only the fitted numbers are committed.
+- **Data.** Recordings go in a `data/` directory beside the fitting crate (open question 4), are recorded in a manifest with
+  checksums, and are never committed. Only the fitted numbers are committed.
 - **A held-out split.** Before any fitting, a fixed set of keys (for example every fourth recorded key) is held out. Fitting
   uses the other keys; the held-out keys are only scored and reported. Nothing is tuned on them
-  ([docs/evaluation.md](../docs/evaluation.md)). Held-out keys fall between the fitted keys, so their score is also the test
+  (as in music-synthesis's [evaluation rules](https://github.com/nvanderw/music-synthesis/blob/main/docs/evaluation.md)).
+  Held-out keys fall between the fitted keys, so their score is also the test
   of how well the fitted values interpolate across the keyboard.
-- **Today's sound stays.** Every new setting goes into the one patch table (`mt-synth/src/patch/params.rs`) and through
+- **Today's sound stays.** Every new setting goes into the one patch table (`crates/bandtable/src/patch/params.rs`) and through
   `cargo xtask codegen`. Its default is today's sound bit for bit, so the golden audio files do not change until a step says
   why they do.
 - **Real time.** Nothing new allocates while rendering (docs/synth.md). Tables are built at startup or in the background a few
@@ -105,14 +112,14 @@ if one is zero; render cost and WASM size stay within budget; and the owner has 
 
 ## V.1 Recordings and the held-out split
 
-- Read the chosen source's terms of use, record the URL and date, and add its license ID to the fixed list (docs/data.md).
-- A manifest row for the source and one row per file with its checksum, fetched by `mt-cli ingest` into `data/`.
+- Read the chosen source's terms of use, record the URL and date, and add its license ID to the fixed list of licenses.
+- A manifest row for the source and one row per file with its checksum, fetched into `data/` (open question 4).
 - Name every file by key, layer and source; record the held-out keys in the manifest so the split is fixed and committed.
 
 ### Acceptance
 
-- [ ] The license is verified and recorded; the license audit in `cargo xtask check` passes.
-- [ ] `mt-cli ingest` fetches every file and verifies its checksum.
+- [ ] The license is verified and recorded; the license audit of the repository that holds the data passes.
+- [ ] The fetcher fetches every file and verifies its checksum.
 - [ ] The held-out keys are recorded, and every later step reads the split from the manifest.
 
 ## V.2 The comparison tool and a baseline
@@ -131,12 +138,12 @@ against each other within a few cycles, so even a perfect copy would score badly
 
 **Code.**
 
-- `mt-io`: a reader for the source's audio format (PCM WAV, and AIFF if the source ships it), total and fuzzed like every
-  reader of untrusted bytes.
-- `mt-timbre` (or a module of `mt-cli`; open question 4): onset detection, STFT, band scale, the loss and the measures. It
-  renders single notes with `mt-synth` directly.
-- `mt-cli timbre score <patch or preset> [--keys ...]` prints the loss and the measures per note, per register (bass, middle,
-  treble), per layer, for the fitted and held-out keys separately.
+- A reader for the source's audio format (PCM WAV, and AIFF if the source ships it), total and fuzzed like every reader of
+  untrusted bytes.
+- The fitting crate (open question 4): onset detection, STFT, band scale, the loss and the measures. It renders single notes
+  with `bandtable` directly.
+- A command `timbre score <patch or preset> [--keys ...]` prints the loss and the measures per note, per register (bass,
+  middle, treble), per layer, for the fitted and held-out keys separately.
 
 ### Acceptance
 
@@ -164,11 +171,11 @@ that plan also adds the choice settings the curve is the first of
       times; retriggering from any level starts from that level (no click); every note reaches idle.
 - [x] Golden audio unchanged.
 
-**Done as built:** `Curve` and `AdsrConfig::curve` in `mt-synth/src/envelope.rs`; `amp_curve` (14) and `morph_curve` (15) in
-the patch table; `ABI_VERSION` 6. An exponential release takes `release_seconds` to fall from the level at note-off to the −80
-dB floor, as the linear one takes it to fall to zero, so the time is the same in both curves and the dB per second is lower
-when released from a lower level. A sustain slider moved on a held note still glides linearly. Rounding can leave the last
-sample of the release a hair above the floor, so the release ends within one sample of its time.
+**Done as built:** `Curve` and `AdsrConfig::curve` in `crates/bandtable/src/envelope.rs`; `amp_curve` (14) and `morph_curve`
+(15) in the patch table; `ABI_VERSION` 6. An exponential release takes `release_seconds` to fall from the level at note-off to
+the −80 dB floor, as the linear one takes it to fall to zero, so the time is the same in both curves and the dB per second is
+lower when released from a lower level. A sustain slider moved on a held note still glides linearly. Rounding can leave the
+last sample of the release a hair above the floor, so the release ends within one sample of its time.
 
 ## V.4 Tables from any spectrum, by inverse FFT
 

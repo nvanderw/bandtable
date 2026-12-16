@@ -1,4 +1,4 @@
-// A small seeded generator for property tests. `fast-check` is not approved (docs/dependencies.md), and
+// A small seeded generator for property tests. `fast-check` is not approved (docs/workspace.md), and
 // the tests only need reproducible numbers: the same seed gives the same sequence on every
 // platform. This is SplitMix64's 32-bit sibling (mulberry32), which is enough for test data.
 

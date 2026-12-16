@@ -13,6 +13,10 @@ web/dist/
 # The WASM module, built by `cargo xtask wasm` (never committed)
 web/public/*.wasm
 
+# The Python tools of `cargo xtask check toml` and `check docs` (requirements-dev.txt)
+.venv/
+__pycache__/
+
 # Secrets and local settings
 .env
 .env.*

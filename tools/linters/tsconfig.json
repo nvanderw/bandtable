@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["./**/*.ts"],
+  "compilerOptions": {
+    "rootDir": ".",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "target": "ESNext",
+    // Node 22.18+ native type-stripping runs `tools/linters/` directly without a build step.
+    "erasableSyntaxOnly": true,
+    "types": ["node"]
+  }
+}

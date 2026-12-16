@@ -1,13 +1,13 @@
 # Instruments track: easier instruments from recordings, before the piano
 
-> **Parent:** [plans/README.md, "Side tracks"](README.md#phases) · **Index:** [plans/README.md](README.md)
-> **Status:** Not started (ideas recorded; steps not yet planned in detail) · **Last updated:** 2026-12-04
+> **Parent:** [plans/README.md](README.md) · **Index:** [plans/README.md](README.md)
+> **Status:** Not started (ideas recorded; steps not yet planned in detail) · **Last updated:** 2026-12-15
 
 The [Piano voice](piano-voice.md) track is the hard case: a piano string's overtones run sharp, and a wavetable can only play
 exact harmonics. This track records the instruments that do not have that problem, the order to try them in, and the one new
-piece of synth they need (a body-resonance filter). It is a **side track, not a roadmap phase**. Its steps are named here but
-not yet planned in detail; each gets acceptance items before work on it starts. The filter, unison, noise and modulation it
-uses are built once, in the synth sounds track; see
+piece of synth they need (a body-resonance filter). Its steps are named here but not yet planned in detail; each gets
+acceptance items before work on it starts. The filter, unison, noise and modulation it uses are built once, in the synth sounds
+track; see
 [synth-sounds.md, "Shared building blocks"](archive/synth-sounds.md#shared-building-blocks).
 
 ## Which instruments are easy, and why
@@ -59,10 +59,11 @@ wrong place. Unlike sharp overtones this is fixable, because it is a matter of o
    and zones) do not depend on the instrument. If the organ goes first, those steps move here as shared foundation steps and
    the piano track keeps V.6 onward. Recommended, once the order is agreed.
 2. **Recordings.** University of Iowa MIS has many orchestral instruments (winds, brass, strings) besides the piano; organ and
-   harpsichord recordings need other sources. Every source's terms are read and recorded before download (docs/data.md).
-3. **Choosing a sound from the score.** Each musical voice already gets its own patch; a score with more voices than patches is
-   gathered by part (`mt_playback::playback::PatchLayout`). A later step could pick the preset from the score's
-   instrumentation: organ for chorales, strings for quartets, harpsichord for keyboard works before about 1770.
+   harpsichord recordings need other sources. Every source's terms are read and recorded before download, as the
+   [music-synthesis data rules](https://github.com/nvanderw/music-synthesis/blob/main/docs/data.md) do for scores.
+3. **Choosing a sound from the score** is a host's work: music-synthesis gives each musical voice its own patch and gathers a
+   score with more voices than patches by part. A later step there could pick the preset from the score's instrumentation:
+   organ for chorales, strings for quartets, harpsichord for keyboard works before about 1770.
 
 ## Steps
 

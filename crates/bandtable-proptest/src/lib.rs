@@ -1,7 +1,7 @@
 //! In-house test support: a seeded ChaCha8 generator and a property-test harness.
 //!
 //! Layering (docs/workspace.md): depends on no other crate, and has no third-party dependencies
-//! (docs/dependencies.md). Any crate may use it, as a dev-dependency or behind its `testing` feature.
+//! (docs/workspace.md, "Dependencies"). Any crate may use it, as a dev-dependency or behind its `testing` feature.
 //!
 //! # How a property test works
 //!

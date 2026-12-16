@@ -1,28 +1,27 @@
 # Synth and real-time code
 
-The rules for `mt-synth` and everything on the audio render path.
+The rules for `bandtable` and everything on the audio render path.
 
-- `mt-synth` is `#![no_std]` + `alloc`. The render callback does **no allocation, no locks, no I/O, no panics**.
+- `bandtable` is `#![no_std]` + `alloc`. The render callback does **no allocation, no locks, no I/O, no panics**.
 
-- **Stereo, with patches.** Each note names one of 16 patches (`mt-synth/src/patch`), and the synth mixes each voice into left
-  and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ, so a
-  centred voice is −3 dB on each side. A host gives each musical voice its own patch, so the two hands of a piano piece can
-  differ; only a score with more voices than patches (a symphony) is gathered by part (staff or instrument), the voices of one
-  part sharing a patch (`mt_playback::playback::PatchLayout`).
+- **Stereo, with patches.** Each note names one of 16 patches (`crates/bandtable/src/patch`), and the synth mixes each voice
+  into left and right with its patch's gain and its pan. The pan law is constant power: θ = (p + 1)·π/4, gains cos θ and sin θ,
+  so a centred voice is −3 dB on each side. A host can give each musical voice its own patch, so the two hands of a piano piece
+  can differ, and gather a score with more voices than patches (a symphony) by part, the voices of one part sharing a patch.
 
 - **A patch is the whole sound of a voice**: gain, pan and the `VoiceConfig` (the wavetable position, level, noise, pulse
-  width, filter and unison, up to four envelopes and four LFOs, and sixteen modulation slots). `mt-synth/src/patch/params.rs`
-  is the one table of patch settings (number, key, range, scale); the C ABI addresses settings by its numbers and
-  `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is never added anywhere else first. A
-  setting's scale is linear, logarithmic, integer or a choice; the last two take whole numbers only (`Patch::with` refuses any
-  other), and a choice's labels are written by codegen, so the page shows it as a segmented control without hard-coding a
-  label.
+  width, filter and unison, up to four envelopes and four LFOs, and sixteen modulation slots).
+  `crates/bandtable/src/patch/params.rs` is the one table of patch settings (number, key, range, scale); the C ABI addresses
+  settings by its numbers and `cargo xtask codegen` writes it to `web/src/generated/synth_params.ts`. A setting is never added
+  anywhere else first. A setting's scale is linear, logarithmic, integer or a choice; the last two take whole numbers only
+  (`Patch::with` refuses any other), and a choice's labels are written by codegen, so a host's editor can show it as a
+  segmented control without hard-coding a label.
 
 - **An envelope's decay and release are linear or exponential** (`eg1_curve` … `eg4_curve`). Linear is today's sound bit for
   bit. Exponential falls by equal decibels per sample (a string's decay) and ends at the −80 dB floor: the decay at the
   sustain level, the release at silence. The attack stays linear, and a retrigger starts from the current level either way.
 
-- **The filter** (`filter_*`, `mt-synth/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin,
+- **The filter** (`filter_*`, `crates/bandtable/src/filter.rs`) is a zero-delay-feedback state-variable filter (Zavalishin,
   *The Art of VA Filter Design*, ch. 4; Simper's arrangement): low-pass, band-pass or high-pass, one per voice, after the
   oscillator and before the level. Mode Off skips it, so today's sound is bit for bit. The cutoff is summed in octaves (its
   setting, key tracking from the frequency the synth receives relative to middle C, velocity, what the modulation slots add; a
@@ -36,9 +35,9 @@ The rules for `mt-synth` and everything on the audio render path.
   levels never exceed the square's. At a width of one half the square table itself is read (today's sound). The ratio that
   turns the saw's sum into the square's is read off the tables at a quarter cycle, so it holds for every kernel.
 
-- **Unison** (`unison`, `unison_detune`, `unison_spread`; `mt-synth/src/unison.rs`) is up to seven copies of the note inside
-  one pool voice (a fixed array of oscillators), spaced evenly in cents from −d to +d (one exact copy when the count is odd),
-  starting a golden-ratio step apart in phase, summed at 1/√N. The count is read when a note starts (so changing it never
+- **Unison** (`unison`, `unison_detune`, `unison_spread`; `crates/bandtable/src/unison.rs`) is up to seven copies of the note
+  inside one pool voice (a fixed array of oscillators), spaced evenly in cents from −d to +d (one exact copy when the count is
+  odd), starting a golden-ratio step apart in phase, summed at 1/√N. The count is read when a note starts (so changing it never
   clicks a sounding note); detune and spread glide. The table is chosen for the highest copy (the note's frequency times the
   ratio of a 50-cent detune), so no harmonic of any copy passes Nyquist; `tests/alias_spectrum.rs` holds it.
   **Every voice renders in stereo** into a left and a right scratch buffer: a voice with one copy writes the same sample to
@@ -129,34 +128,34 @@ The rules for `mt-synth` and everything on the audio render path.
   a new sustain level. A voice re-reads its envelopes only when its patch's version changes, because re-reading every block
   would bend a linear decay into a curve.
 
-- **The chain is fixed: voices → patch gain and pan → (dry mix + chorus and delay returns) → master gain → reverb →
-  limiter.** The reverb (`mt-synth/src/reverb`, a feedback delay network) allocates its delay lines in `Synth::new`; with it
-  off its output is its input, bit for bit, so switching it off can never change a golden file. Its settings form a table like
-  the patches' (`REVERB_PARAMS`), set through `synth_set_reverb`.
+- **The chain is fixed: voices → patch gain and pan → (dry mix + chorus and delay returns) → master gain → reverb → limiter.**
+  The reverb (`crates/bandtable/src/reverb`, a feedback delay network) allocates its delay lines in `Synth::new`; with it off
+  its output is its input, bit for bit, so switching it off can never change a golden file. Its settings form a table like the
+  patches' (`REVERB_PARAMS`), set through `synth_set_reverb`.
 
-- **Chorus and delay are per-patch sends** (`mt-synth/src/effects`). Each patch has `chorus_send` and `delay_send`, taken after
-  its gain and pan and smoothed like them; the voices fill a dry bus and two send buses. The chorus (two swept Hermite-read
-  delays in opposite phase, Juno style) and the stereo delay (a note value times the seconds per quarter, a tone low-pass in
-  the loop, optional ping-pong, feedback at most 0.95) allocate their lines in `Synth::new`. A unit whose send bus has been
-  silent for longer than its tail is skipped, so with every send at 0 the output is the same bit for bit. Their settings are
-  a table (`EFFECT_PARAMS`, `synth_set_effect`). The delay's time follows `EventKind::Tempo` events
+- **Chorus and delay are per-patch sends** (`crates/bandtable/src/effects`). Each patch has `chorus_send` and `delay_send`,
+  taken after its gain and pan and smoothed like them; the voices fill a dry bus and two send buses. The chorus (two swept
+  Hermite-read delays in opposite phase, Juno style) and the stereo delay (a note value times the seconds per quarter, a tone
+  low-pass in the loop, optional ping-pong, feedback at most 0.95) allocate their lines in `Synth::new`. A unit whose send bus
+  has been silent for longer than its tail is skipped, so with every send at 0 the output is the same bit for bit. Their
+  settings are a table (`EFFECT_PARAMS`, `synth_set_effect`). The delay's time follows `EventKind::Tempo` events
   (`synth_schedule_tempo`; 120 quarters a minute until the first), and a new time is reached by sliding the read position at
-  most 0.2 samples per sample, a tape-like bend, never a jump. A host schedules the tempo of the performance as played:
-  the page from `RollView.tempos`, the WAV render from `PianoRoll::tempos`, so both put the echoes in the same places.
+  most 0.2 samples per sample, a tape-like bend, never a jump. A host schedules the tempo of the performance as played, the
+  same tempos live and offline, so both put the echoes in the same places.
 
 - **The mix is never waveshaped.** A clamp or soft-clipping curve on a dense texture adds distortion that is heard as crackle.
-  Loud passages are turned down by the look-ahead limiter in `mt-synth/src/limiter`, which changes only the level, and the
-  master gain leaves headroom so that most music never reaches it. The limiter is last in the chain and linked: one gain, from
-  the louder channel, for both, so the stereo image never shifts.
+  Loud passages are turned down by the look-ahead limiter in `crates/bandtable/src/limiter`, which changes only the level, and
+  the master gain leaves headroom so that most music never reaches it. The limiter is last in the chain and linked: one gain,
+  from the louder channel, for both, so the stereo image never shifts.
 
 - Rendering is deterministic for a given event list, sample rate and seed. Golden-audio tests compare against reference buffers
   with a tolerance, never bit-exact float equality across platforms.
 
-- **A summation kernel weights the harmonics of every table** (`mt-synth/src/wavetable/kernel`, plans/archive/player.md, P.13).
-  A table cut off at harmonic M is the ideal waveform convolved with the Dirichlet kernel, which rings at a jump (the Gibbs
-  phenomenon, about 18 % of the half-height of a square). A tapering kernel (Fejér, Lanczos σ, raised cosine, Jackson,
-  Gaussian) weights harmonic h by w(h) instead, reaching 0 at the first harmonic the table leaves out. Table invariants, all
-  property-tested for every kernel:
+- **A summation kernel weights the harmonics of every table** (`crates/bandtable/src/wavetable/kernel`,
+  plans/archive/player.md, P.13). A table cut off at harmonic M is the ideal waveform convolved with the Dirichlet kernel,
+  which rings at a jump (the Gibbs phenomenon, about 18 % of the half-height of a square). A tapering kernel (Fejér, Lanczos σ,
+  raised cosine, Jackson, Gaussian) weights harmonic h by w(h) instead, reaching 0 at the first harmonic the table leaves out.
+  Table invariants, all property-tested for every kernel:
   - the weight is divided by w(1), so harmonic 1 has weight 1: the fundamental keeps its Dirichlet level, a sine is identical
     under every kernel, and high notes do not lose 3 to 6 dB;
   - 0 ≤ w ≤ 1 and w does not increase with h;
@@ -180,19 +179,19 @@ The rules for `mt-synth` and everything on the audio render path.
   little quieter. A table played above 12.5 kHz, and a table of only rounding (a sync frame at a whole ratio whose harmonics
   all lie past it), have a gain of 1.
 
-  A voice reads its shapes with their gains **at its own pitch**, interpolated in log frequency between the reference notes
-  on either side and followed every four samples, so its level is smooth as the pitch glides or wavers. A gain in the
-  samples would step at every switch of table instead, by up to about 1.5 dB a table for a saw in the bass. The table read
-  is chosen for the note's highest reach and at the synth's own rate, so it may be brighter than the two the gain comes
-  from (above 48 kHz it also holds harmonics past hearing); each table keeps its ceiling, one over its peak, and a read
-  takes the smaller of the gain and the ceiling, so no table is read past 1 at any pitch or rate. Each frame of a
-  morph or family is read with its own gain; the pulse, read from the saw's table, takes the square's; a family not built
-  yet sounds as the classic shapes, with their gains. The sound editor's drawing reads the tables without gains, so it
-  shows the shape at full height. The default master gain makes up the saw's cut at middle C (`WAVETABLE_MAKE_UP_DB`,
-  13.47 dB), so a saw at middle C plays at the level of an unleveled saw and a sine that much louder. With it a four-voice
-  chord of the default patch at velocity 0.8 peaks at about 0.7 to 0.8, under the limiter's 0.9; denser textures, and the
-  presets that sit above the others' loudness, reach the limiter. The FM pair has no tables to level; its output is lowered
-  by the same make-up, so its level does not depend on it.
+  A voice reads its shapes with their gains **at its own pitch**, interpolated in log frequency between the reference notes on
+  either side and followed every four samples, so its level is smooth as the pitch glides or wavers. A gain in the samples
+  would step at every switch of table instead, by up to about 1.5 dB a table for a saw in the bass. The table read is chosen
+  for the note's highest reach and at the synth's own rate, so it may be brighter than the two the gain comes from (above 48
+  kHz it also holds harmonics past hearing); each table keeps its ceiling, one over its peak, and a read takes the smaller of
+  the gain and the ceiling, so no table is read past 1 at any pitch or rate. Each frame of a morph or family is read with its
+  own gain; the pulse, read from the saw's table, takes the square's; a family not built yet sounds as the classic shapes, with
+  their gains. A sound editor's drawing (`synth_wave_preview`) reads the tables without gains, so it shows the shape at full
+  height. The default master gain makes up the saw's cut at middle C (`WAVETABLE_MAKE_UP_DB`, 13.47 dB), so a saw at middle C
+  plays at the level of an unleveled saw and a sine that much louder. With it a four-voice chord of the default patch at
+  velocity 0.8 peaks at about 0.7 to 0.8, under the limiter's 0.9; denser textures, and the presets that sit above the others'
+  loudness, reach the limiter. The FM pair has no tables to level; its output is lowered by the same make-up, so its level does
+  not depend on it.
 
   **The bass floor.** From the first reference note below middle C (about 210 Hz) down, no table is read with a smaller
   gain than its frame's table there; above it a gain is as the rule gives it. By the rule alone a saw comes down about
@@ -224,18 +223,15 @@ The rules for `mt-synth` and everything on the audio render path.
   it by number (`synth_set_kernel`, reported by `synth_kernel`), and `cargo xtask codegen` writes the table of kernels to
   `web/src/generated/synth_params.ts`.
 
-- **The download sounds like the page.** The page's WAV link carries one `sound=` parameter (unpadded base64url of JSON, by
-  setting name; `crates/mt-server/src/routes/sound.rs`), written from everything the transport has sent to the synth: the
-  kernel, the reverb, the chorus and delay (`effects`, from version 2) and every patch setting, mute and solo included. A
-  setting that reaches the synth through the transport therefore reaches the download. Never add a second path by which the
-  page changes the sound.
+- **An offline render can sound like the live one.** The transport's `settings()` is a snapshot of everything it has sent to
+  the synth: the kernel, the reverb, the chorus and delay, and every patch setting. A host that keeps it and gives the same
+  settings to a native `Synth` renders the same sound, which is how a page offers a download of what it plays. Every setting
+  therefore goes through the transport; never add a second path by which a page changes the sound.
 
-- **`web/src/audio/` is the synth's library, not the page's** ([plans/synth-split.md](../plans/synth-split.md)). It imports
-  only itself and `generated/synth_params.ts`, whose `SynthNote` and `TempoChange` are its note and tempo types; its tests may
-  also import `testing/seeded.ts`. `no-restricted-imports` in `.oxlintrc.json` holds the boundary. The page passes in what is
-  its own: where the module and the worklet file are served (`web/src/sound/files.ts`), what follows the synth in the audio
-  graph (`web/src/sound/output.ts`: the volume and the meter), and the server's `PlaybackView`, which a type test holds to be
-  a `SynthNote`.
+- **`web/src/audio/` is the package's library.** It imports only itself and `generated/synth_params.ts`, whose `SynthNote`
+  and `TempoChange` are its note and tempo types; its tests may also import `testing/seeded.ts`. `no-restricted-imports` in
+  `.oxlintrc.json` holds the boundary. A host passes in what is its own: where the module and the worklet file are served
+  (`synthModule(url)` and `TransportOptions`), and what follows the synth in the audio graph (`TransportOptions.connect`).
 
 - **Band-limiting has two Nyquist limits.** Both are property-tested.
   - Output: the wavetable chosen for a frequency f contains no harmonic h with h·f > sr/2. This preserves the invariant of the
