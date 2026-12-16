@@ -1,37 +1,58 @@
-// The transport: an AudioContext, the compiled WASM module, the worklet node, the volume, the level
-// meter's analysers, and the playhead. The browser needs a user gesture before audio may start, so
-// everything is created on the first call to `play`.
+// The transport: an AudioContext, the compiled WASM module, the worklet node and the playhead. The
+// browser needs a user gesture before audio may start, so everything is created on the first call
+// to `play`.
 //
-// The graph is worklet (stereo) → gain (volume) → destination, and after the gain a splitter feeds
-// one analyser per channel, so the meter shows what is heard on each side.
+// It ends at the worklet node's stereo output. What follows (a volume, meters, the destination) is
+// the caller's, connected once by `TransportOptions.connect` when the audio starts. Where the WASM
+// module and the built worklet file are served is the caller's too, so no bundler is assumed.
 
 import { type SynthNote, type TempoChange } from "../generated/synth_params.ts";
-import { type SoundState } from "../sound/state.ts";
-import { volumeGain } from "./level.ts";
 import { synthModule } from "./module.ts";
-// oxlint-disable-next-line import/default -- Vite virtual ?worker&url export
-import workletUrl from "./synth-worklet.ts?worker&url";
 import { type FromWorklet, type SynthProcessorOptions, type ToWorklet } from "./synth-worklet.types.ts";
+
+/** Where the synth's files are served, and what follows the synth in the audio graph. */
+export interface TransportOptions {
+  /** The address of the WASM module. */
+  readonly moduleUrl: string;
+  /** The address of the worklet file (`synth-worklet.ts`, built to one file). */
+  readonly workletUrl: string;
+  /**
+   * Connects the synth's stereo output onward. Called once, when the audio starts; by default it
+   * connects the output to the context's destination.
+   */
+  readonly connect?: (output: AudioNode, context: AudioContext) => void;
+}
+
+/** One patch setting sent to the synth (`synth_set_param`). */
+export interface PatchSetting {
+  readonly patch: number;
+  readonly param: number;
+  readonly value: number;
+}
+
+/** Every setting the transport has sent to the synth, as it stood when asked. */
+export interface SynthSettings {
+  /** The kernel asked for (a number in `KERNELS`), if one was. */
+  readonly kernel: number | undefined;
+  /** Every reverb setting sent, by number. */
+  readonly reverb: ReadonlyMap<number, number>;
+  /** Every chorus and delay setting sent, by number. */
+  readonly effects: ReadonlyMap<number, number>;
+  /** Every patch setting sent, the last value of each. */
+  readonly params: readonly PatchSetting[];
+}
 
 interface Running {
   readonly context: AudioContext;
   readonly node: AudioWorkletNode;
-  readonly gain: GainNode;
-  readonly analysers: readonly [AnalyserNode, AnalyserNode];
-  readonly samples: Float32Array<ArrayBuffer>;
 }
 
-/** The RMS level of what an analyser last saw. */
-function rms(analyser: AnalyserNode, samples: Float32Array<ArrayBuffer>): number {
-  analyser.getFloatTimeDomainData(samples);
-  let sum = 0;
-  for (const sample of samples) {
-    sum += sample * sample;
-  }
-  return Math.sqrt(sum / samples.length);
+function toDestination(output: AudioNode, context: AudioContext): void {
+  output.connect(context.destination);
 }
 
 export class Transport {
+  private readonly options: TransportOptions;
   private running: Running | undefined;
   private starting: Promise<Running> | undefined;
   /** Monotonic generation incremented on play/stop/finish so superseded cold starts do not fire. */
@@ -42,9 +63,8 @@ export class Transport {
   private requested = false;
   private notes: readonly SynthNote[] = [];
   private tempos: readonly TempoChange[] = [];
-  private volume = 0.8;
   /** Every patch parameter set so far, by patch and parameter, so a new worklet gets them too. */
-  private readonly params = new Map<string, { patch: number; param: number; value: number }>();
+  private readonly params = new Map<string, PatchSetting>();
   /** Every reverb setting set so far, by number, likewise. */
   private readonly reverb = new Map<number, number>();
   /** Every chorus and delay setting set so far, by number, likewise. */
@@ -57,6 +77,10 @@ export class Transport {
   public onRefused: (count: number) => void = () => undefined;
   /** Called with the number of the summation kernel that is sounding, when it is known or changes. */
   public onKernel: (active: number) => void = () => undefined;
+
+  constructor(options: TransportOptions) {
+    this.options = options;
+  }
 
   /** Whether playing has been asked for and not stopped (the first notes may still be loading). */
   public get playing(): boolean {
@@ -143,26 +167,6 @@ export class Transport {
     this.offset = 0;
   }
 
-  /** Sets the volume, 0 to 1. Kept for the next start if the audio is not running yet. */
-  public setVolume(volume: number): void {
-    this.volume = volume;
-    if (this.running !== undefined) {
-      this.running.gain.gain.setTargetAtTime(volumeGain(volume), this.running.context.currentTime, 0.01);
-    }
-  }
-
-  /**
-   * The RMS level of what is heard on each side, left and right, over the analysers' last
-   * window; 0 before audio starts.
-   */
-  public levels(): [number, number] {
-    if (this.running === undefined) {
-      return [0, 0];
-    }
-    const { analysers, samples } = this.running;
-    return [rms(analysers[0], samples), rms(analysers[1], samples)];
-  }
-
   /**
    * Sets one parameter of one synth patch (`synth_set_param`). Kept, and sent again if the audio
    * starts later, so the synth always has every setting.
@@ -195,24 +199,20 @@ export class Transport {
   }
 
   /**
-   * How many settings have been sent to the synth. It changes whenever the sound does, so a
-   * download link made from `sound()` can be refreshed exactly when it has to be.
+   * How many settings have been sent to the synth. It changes whenever the sound does, so
+   * anything made from `settings()` can be refreshed exactly when it has to be.
    */
   public get settingsVersion(): number {
     return this.changes;
   }
 
-  /**
-   * Everything sent to the synth that makes the sound, for the download (`sound/state.ts`).
-   * `startingPans` is the pan a server starts each patch's voice at.
-   */
-  public sound(startingPans: ReadonlyMap<number, number>): SoundState {
+  /** A copy of every setting sent to the synth so far: everything that makes the sound but the notes. */
+  public settings(): SynthSettings {
     return {
       kernel: this.kernel,
-      reverb: this.reverb,
-      effects: this.effects,
-      params: this.params.values(),
-      startingPans,
+      reverb: new Map(this.reverb),
+      effects: new Map(this.effects),
+      params: [...this.params.values()],
     };
   }
 
@@ -236,8 +236,8 @@ export class Transport {
 
   private async startAudio(): Promise<Running> {
     const context = new AudioContext();
-    const module = await synthModule();
-    await context.audioWorklet.addModule(workletUrl);
+    const module = await synthModule(this.options.moduleUrl);
+    await context.audioWorklet.addModule(this.options.workletUrl);
     const processorOptions: SynthProcessorOptions = { module, sampleRate: context.sampleRate };
     const node = new AudioWorkletNode(context, "mt-synth", {
       numberOfInputs: 0,
@@ -249,18 +249,8 @@ export class Transport {
       this.receive(event.data);
     });
     node.port.start();
-    const gain = new GainNode(context, { gain: volumeGain(this.volume) });
-    node.connect(gain).connect(context.destination);
-    const splitter = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
-    gain.connect(splitter);
-    const analysers: [AnalyserNode, AnalyserNode] = [
-      new AnalyserNode(context, { fftSize: 2048 }),
-      new AnalyserNode(context, { fftSize: 2048 }),
-    ];
-    splitter.connect(analysers[0], 0);
-    splitter.connect(analysers[1], 1);
-    const samples = new Float32Array(analysers[0].fftSize);
-    this.running = { context, node, gain, analysers, samples };
+    (this.options.connect ?? toDestination)(node, context);
+    this.running = { context, node };
     for (const setting of this.params.values()) {
       this.post({ type: "param", ...setting });
     }

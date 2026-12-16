@@ -1,23 +1,27 @@
-// The synth's WASM module, fetched and compiled once and shared: the worklet instantiates it to
-// play, and the page instantiates it to draw waveform previews (plans/archive/player.md, P.7).
+// The synth's WASM module, fetched and compiled once per address and shared: the worklet
+// instantiates it to play, and a page may instantiate it again, for example to draw waveform
+// previews (plans/archive/player.md, P.7). Where the module is served is the caller's to say.
 
-const WASM_URL = "/mt_synth.wasm";
+const compiled = new Map<string, Promise<WebAssembly.Module>>();
 
-let compiled: Promise<WebAssembly.Module> | undefined;
-
-async function compile(): Promise<WebAssembly.Module> {
-  const response = await fetch(WASM_URL);
+async function compile(url: string): Promise<WebAssembly.Module> {
+  const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`cannot load ${WASM_URL}: HTTP ${String(response.status)}`);
+    throw new Error(`cannot load ${url}: HTTP ${String(response.status)}`);
   }
   return WebAssembly.compile(await response.arrayBuffer());
 }
 
-/** The compiled module. A failed load is forgotten, so the next call tries again. */
-export function synthModule(): Promise<WebAssembly.Module> {
-  compiled ??= compile().catch((error: unknown) => {
-    compiled = undefined;
+/** The module served at `url`, compiled. A failed load is forgotten, so the next call tries again. */
+export function synthModule(url: string): Promise<WebAssembly.Module> {
+  const known = compiled.get(url);
+  if (known !== undefined) {
+    return known;
+  }
+  const loading = compile(url).catch((error: unknown) => {
+    compiled.delete(url);
     throw error;
   });
-  return compiled;
+  compiled.set(url, loading);
+  return loading;
 }
