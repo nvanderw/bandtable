@@ -23,7 +23,7 @@ function param(key: string): number {
 const PARAM_GAIN = param("gain");
 const PARAM_PAN = param("pan");
 
-const WASM = new URL("../../public/mt_synth.wasm", import.meta.url);
+const WASM = new URL("../../public/bandtable.wasm", import.meta.url);
 const built = existsSync(WASM);
 
 function note(key: number, start: number, end: number, frequency: number, patch = 0): SynthNote {
