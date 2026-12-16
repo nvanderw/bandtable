@@ -66,7 +66,7 @@ macro_rules! check {
 ///
 /// This is a proof over the generator's domain, not a sample. It fails if a draw has no bound
 /// ([`Source::any_u64`]) or if the domain has more than 2²⁰ cases: a check that says "all" must
-/// not sample. The cases do not depend on `MT_PROP_SEED` or `MT_PROP_CASES`. Regression lines and
+/// not sample. The cases do not depend on `BANDTABLE_PROP_SEED` or `BANDTABLE_PROP_CASES`. Regression lines and
 /// known failures are replayed first, as by [`check!`]; the walk then skips only the listed known
 /// failures, and fails on any other failing case.
 #[macro_export]

@@ -3,8 +3,8 @@
 //! passes it prints its high watermark, and `--from N` starts a later run there, so soaking can stop
 //! and go on without running a round twice.
 //!
-//! `bandtable-proptest` seeds case `i` of a property with the hash of its name plus `MT_PROP_SEED` plus
-//! `i`. So round `r`, run with `MT_PROP_SEED = r * STRIDE` and `MT_PROP_CASES = CASES`, runs cases
+//! `bandtable-proptest` seeds case `i` of a property with the hash of its name plus `BANDTABLE_PROP_SEED` plus
+//! `i`. So round `r`, run with `BANDTABLE_PROP_SEED = r * STRIDE` and `BANDTABLE_PROP_CASES = CASES`, runs cases
 //! from `r * STRIDE` on of every property: new cases each round, every property the same share, and
 //! any round replays exactly from the two variables it prints. A failure is shrunk and saved to its
 //! crate's `tests/regressions/` as in any test run. A property checked whole with `check_all!` reads
@@ -89,19 +89,19 @@ pub(crate) fn run(options: &Options) -> Result<(), String> {
 fn run_round(root: &Path, test_args: &[&str], round: u64) -> Result<(), String> {
     let seed = round_seed(round).ok_or("soak: the seed offset overflowed")?;
     let number = round.saturating_add(1);
-    println!("xtask: soak round {number}: MT_PROP_SEED={seed} MT_PROP_CASES={CASES}");
+    println!("xtask: soak round {number}: BANDTABLE_PROP_SEED={seed} BANDTABLE_PROP_CASES={CASES}");
     let status = workspace::cargo(root)
         .args(test_args)
         .arg(NO_FAIL_FAST)
-        .env("MT_PROP_SEED", seed.to_string())
-        .env("MT_PROP_CASES", CASES.to_string())
+        .env("BANDTABLE_PROP_SEED", seed.to_string())
+        .env("BANDTABLE_PROP_CASES", CASES.to_string())
         .status()
         .map_err(|error| format!("failed to start cargo: {error}"))?;
     if status.success() {
         return Ok(());
     }
     Err(format!(
-        "soak round {number} failed. Replay it with MT_PROP_SEED={seed} MT_PROP_CASES={CASES} cargo {} {NO_FAIL_FAST}; a \
+        "soak round {number} failed. Replay it with BANDTABLE_PROP_SEED={seed} BANDTABLE_PROP_CASES={CASES} cargo {} {NO_FAIL_FAST}; a \
          failing property's shrunk case is saved in its crate's tests/regressions/. Once it is recorded, go on with \
          `cargo xtask soak --from {number}`.",
         test_args.join(" ")

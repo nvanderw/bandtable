@@ -1,8 +1,8 @@
 //! How a property is run: how many cases, from which seed, on how many threads, and where its
 //! files are.
 //!
-//! `MT_PROP_SEED` and `MT_PROP_CASES` override the seed and the case count, to explore further;
-//! they never make a green run depend on the environment. `MT_PROP_THREADS` sets the number of
+//! `BANDTABLE_PROP_SEED` and `BANDTABLE_PROP_CASES` override the seed and the case count, to explore further;
+//! they never make a green run depend on the environment. `BANDTABLE_PROP_THREADS` sets the number of
 //! threads (`1` for a debugger), which never changes a result.
 
 use core::num::NonZeroUsize;
@@ -32,7 +32,7 @@ pub struct Config {
     pub threads: NonZeroUsize,
 }
 
-/// The number of threads for the random cases: a positive `MT_PROP_THREADS` if given, otherwise
+/// The number of threads for the random cases: a positive `BANDTABLE_PROP_THREADS` if given, otherwise
 /// what the machine can run at once (it honors CPU affinity and cgroup quotas on Linux), otherwise one.
 fn thread_count(from_env: Option<&str>, available: Option<NonZeroUsize>) -> NonZeroUsize {
     from_env
@@ -44,28 +44,28 @@ fn thread_count(from_env: Option<&str>, available: Option<NonZeroUsize>) -> NonZ
 impl Config {
     /// The default configuration for a crate: its `tests/regressions/` and `tests/known_failures/`
     /// directories, with `cases`, the seed offset and the thread count overridable through
-    /// `MT_PROP_CASES`, `MT_PROP_SEED` and `MT_PROP_THREADS`.
+    /// `BANDTABLE_PROP_CASES`, `BANDTABLE_PROP_SEED` and `BANDTABLE_PROP_THREADS`.
     #[must_use]
     pub fn for_crate(manifest_dir: &str) -> Self {
         let from_env = |key: &str| std::env::var(key).ok().and_then(|text| text.parse::<u64>().ok());
         let tests = PathBuf::from(manifest_dir).join("tests");
         Self {
-            cases: from_env("MT_PROP_CASES")
+            cases: from_env("BANDTABLE_PROP_CASES")
                 .and_then(|cases| u32::try_from(cases).ok())
                 .unwrap_or(DEFAULT_CASES),
-            seed_offset: from_env("MT_PROP_SEED").unwrap_or(0),
+            seed_offset: from_env("BANDTABLE_PROP_SEED").unwrap_or(0),
             shrink_budget: DEFAULT_SHRINK_BUDGET,
             regression_dir: Some(tests.join("regressions")),
             known_failure_dir: Some(tests.join("known_failures")),
             threads: thread_count(
-                std::env::var("MT_PROP_THREADS").ok().as_deref(),
+                std::env::var("BANDTABLE_PROP_THREADS").ok().as_deref(),
                 thread::available_parallelism().ok(),
             ),
         }
     }
 
     /// A property's own number of random cases, in place of the default 256, scaled as the default
-    /// is: under `MT_PROP_CASES=4096` (a round of `cargo xtask soak`), 64 cases become 1024. A
+    /// is: under `BANDTABLE_PROP_CASES=4096` (a round of `cargo xtask soak`), 64 cases become 1024. A
     /// property that sets its own count names what covers the cases it no longer draws
     /// (docs/testing.md, "Test speed").
     #[must_use]
