@@ -1,5 +1,7 @@
 # bandtable
 
+Author's note: this is a mostly vibe coded port of a Typescript-based wavetable I wrote a little while ago, but this has a lot of improvements including compiling to WASM with a ready-to-go AudioWorklet. I've been integrating it into a few of my JS pet projects so I figured I may as well release it here. You're welcome, or, sorry about that.
+
 A band-limited wavetable synthesizer: an engine in Rust (`no_std` + `alloc`, no allocation while it renders), the same
 engine as a WebAssembly module behind a small C ABI, and an npm package that plays it in a page through an
 `AudioWorklet` or renders it in Node. It comes with the property-test harness that tests it, `bandtable-proptest`.
