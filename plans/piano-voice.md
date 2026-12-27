@@ -46,8 +46,8 @@ the other synth tracks (envelopes, filter, unison, noise, modulation) are each b
 
    Neither license is in the fixed list of music-synthesis's
    [data rules](https://github.com/nvanderw/music-synthesis/blob/main/docs/data.md), so the chosen one adds an ID there. The
-   fitted numbers ship inside `bandtable`, so they are a derived artifact that carries a license set and an attribution,
-   which this repository must then state too (its own license is not chosen yet).
+   fitted numbers ship inside `bandtable`. Check that the recording terms permit redistribution of those numbers with the
+   MIT-licensed synth and include any required attribution.
 
 2. **Which tuning rule derives the stretch?** An overtone-pair rule (recommended first: simple and easy to test) or
    entropy-based tuning (Hinrichsen 2012). See V.7.

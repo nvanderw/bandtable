@@ -1,14 +1,15 @@
 # bandtable
 
-Author's note: this is a mostly vibe coded port of a Typescript-based wavetable I wrote a little while ago, but this has a lot of improvements including compiling to WASM with a ready-to-go AudioWorklet. I've been integrating it into a few of my JS pet projects so I figured I may as well release it here. You're welcome, or, sorry about that.
+Author's note: this is a mostly vibe coded port of a Typescript-based wavetable I wrote a little while ago, but this has a lot
+of improvements including compiling to WASM with a ready-to-go AudioWorklet. I've been integrating it into a few of my JS pet
+projects so I figured I may as well release it here. You're welcome, or, sorry about that.
 
 A band-limited wavetable synthesizer: an engine in Rust (`no_std` + `alloc`, no allocation while it renders), the same
 engine as a WebAssembly module behind a small C ABI, and an npm package that plays it in a page through an
 `AudioWorklet` or renders it in Node. It comes with the property-test harness that tests it, `bandtable-proptest`.
 
-No license has been chosen yet, so nothing is published to crates.io or npm: both are taken from this repository by git
-tag. One release is one version: the tag `vX.Y.Z` for the crates, and `web-vX.Y.Z` for the built npm package
-([docs/workspace.md](docs/workspace.md), "Releases").
+Bandtable is licensed under the [MIT License](LICENSE). Install it from Git using the `vX.Y.Z` tag for the Rust crates
+or `web-vX.Y.Z` for the built npm package. Both tags share a [release version](docs/workspace.md#releases).
 
 ## In a Rust program
 

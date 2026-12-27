@@ -9,14 +9,8 @@ yanked = "deny"
 unmaintained = "workspace"
 
 [licenses]
-# Licenses that third-party dependencies may carry. `libm`, `rustfft` and its crates are MIT, alone
-# or as one choice of an `OR` expression, so no other is listed (cargo-deny warns of one never met).
+# All workspace crates and dependencies offer MIT, alone or as one choice of an `OR` expression.
 allow = ["MIT"]
-
-[licenses.private]
-# Our own crates are `publish = false` and the project has no license yet. Revisit when one is
-# chosen (it will then belong in `[workspace.package]`).
-ignore = true
 
 [bans]
 multiple-versions = "deny"

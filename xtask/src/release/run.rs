@@ -88,7 +88,7 @@ fn refuse_existing_tag(root: &Path, tag: &str) -> Result<(), String> {
 }
 
 /// Builds `web/dist/` from nothing and lays the package out in a directory of its own under the
-/// target directory: `package.json` without its build members, the README, and `dist/`.
+/// target directory with the license and notices for the code shipped in the module.
 fn build_package(root: &Path) -> Result<PathBuf, String> {
     let dist = root.join("web").join("dist");
     remove_if_present(&dist)?;
@@ -110,8 +110,10 @@ fn build_package(root: &Path) -> Result<PathBuf, String> {
     copy_tree(&dist, &package.join("dist"))?;
     let manifest = manifest::packaged_manifest(&read(&root.join("web").join("package.json"))?)?;
     write(&package.join("package.json"), &manifest)?;
-    std::fs::copy(root.join("README.md"), package.join("README.md"))
-        .map_err(|error| format!("cannot copy README.md: {error}"))?;
+    for (dir, file) in [("", "README.md"), ("", "LICENSE"), ("web", "THIRD-PARTY-NOTICES.txt")] {
+        std::fs::copy(root.join(dir).join(file), package.join(file))
+            .map_err(|error| format!("cannot copy {file}: {error}"))?;
+    }
     Ok(package)
 }
 
@@ -212,6 +214,8 @@ mod tests {
     fn the_build_scripts_exist_and_the_manifests_agree() {
         let root = workspace::root().unwrap();
         let package = read(&root.join("web").join("package.json")).unwrap();
+        let packaged = manifest::packaged_manifest(&package).unwrap();
+        assert!(packaged.contains(r#""license": "MIT""#));
         for script in BUILD_SCRIPTS {
             assert!(
                 package.contains(&format!("\"{script}\":")),

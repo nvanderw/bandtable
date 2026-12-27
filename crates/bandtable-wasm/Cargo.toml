@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "C ABI around bandtable for the browser's AudioWorklet (no wasm-bindgen)."
+license.workspace = true
 publish.workspace = true
 
 [lib]

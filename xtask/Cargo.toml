@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 description = "Project automation: checks, the generated tables, the WASM build and soaking."
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

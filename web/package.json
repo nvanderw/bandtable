@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "A band-limited wavetable synthesizer for the browser and Node: the WASM engine, a player, and an AudioWorklet transport.",
+  "license": "MIT",
   "files": [
-    "dist"
+    "dist",
+    "THIRD-PARTY-NOTICES.txt"
   ],
   "type": "module",
   "exports": {

@@ -28,8 +28,9 @@ tagged; runs every check; builds `web/dist/` from nothing; and makes two annotat
 
 - `vX.Y.Z` on the commit the crates are taken from, for a git dependency in Cargo;
 - `web-vX.Y.Z` on a commit, child of that one, whose tree is the built package and nothing else: `package.json` without
-  its `scripts` and `devDependencies` (npm would try to build a git dependency that has a `build` script), the README and
-  `dist/`. A project installs it by git, with no Rust toolchain.
+  its `scripts` and `devDependencies` (npm would try to build a git dependency that has a `build` script), the README,
+  the [MIT License](../LICENSE), the [notices for the bundled math library](../web/THIRD-PARTY-NOTICES.txt) and `dist/`.
+  A project installs it by git, with no Rust toolchain.
 
 It pushes nothing: `git push origin vX.Y.Z web-vX.Y.Z` is done by hand. The repository is private, so a project that
 takes it needs read access by SSH (`ssh://git@github.com/nvanderw/bandtable.git`).

@@ -8,7 +8,8 @@ edition = "2024"
 # The pinned toolchain in rust-toolchain.toml, the only version the checks run on. An older MSRV
 # would be a claim nothing tests. Bump both together.
 rust-version = "1.100"
-# No license is chosen yet, so nothing here may be published.
+license = "MIT"
+# Releases are installed from Git tags (docs/workspace.md).
 publish = false
 
 # Third-party crates are few, on purpose: the synth and its harness are our own code. An approved one
